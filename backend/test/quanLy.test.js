@@ -359,6 +359,74 @@ test('POST diem dung tra 409 khi thu tu bi trung trong tuyen', async () => {
   assert.equal(daChen, false);
 });
 
+test('PUT diem-dung-thu-tu sap xep day du cac diem trong mot giao dich', async () => {
+  const capNhatThuTu = [];
+  const ketQua = [
+    { id: 7, tuyen_id: 2, thu_tu: 1 },
+    { id: 5, tuyen_id: 2, thu_tu: 2 },
+    { id: 6, tuyen_id: 2, thu_tu: 3 },
+  ];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      if (/SELECT id FROM tuyen/.test(sql)) return { rows: [{ id: 2 }] };
+      if (/SELECT id, thu_tu FROM diem_dung/.test(sql)) {
+        return {
+          rows: [
+            { id: 5, thu_tu: 1 },
+            { id: 6, thu_tu: 2 },
+            { id: 7, thu_tu: 3 },
+          ],
+        };
+      }
+      if (/UPDATE diem_dung SET thu_tu/.test(sql)) {
+        capNhatThuTu.push(params);
+        return { rows: [] };
+      }
+      if (/SELECT \* FROM diem_dung/.test(sql)) return { rows: ketQua };
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/tuyen/2/diem-dung-thu-tu', {
+    method: 'PUT',
+    body: JSON.stringify({ danhSachIds: [7, 5, 6] }),
+  });
+
+  assert.equal(kq.status, 200);
+  assert.deepEqual(kq.body.map((diem) => diem.id), [7, 5, 6]);
+  assert.deepEqual(capNhatThuTu.map(([thuTu]) => thuTu), [4, 5, 6, 1, 2, 3]);
+  assert.ok(capNhatThuTu.every(([, id, tuyenId]) => tuyenId === 2 && [5, 6, 7].includes(id)));
+});
+
+test('PUT diem-dung-thu-tu tu choi danh sach trung lap hoac khong day du', async () => {
+  let soLanGiaoDich = 0;
+  hienTai.trongGiaoDich = async (callback) => {
+    soLanGiaoDich += 1;
+    return callback({
+      query: async (sql) => {
+        if (/SELECT id FROM tuyen/.test(sql)) return { rows: [{ id: 2 }] };
+        if (/SELECT id, thu_tu FROM diem_dung/.test(sql)) {
+          return { rows: [{ id: 5, thu_tu: 1 }, { id: 6, thu_tu: 2 }] };
+        }
+        throw new Error(`SQL khong mong doi: ${sql}`);
+      },
+    });
+  };
+
+  const trung = await goi('/api/quan-ly/tuyen/2/diem-dung-thu-tu', {
+    method: 'PUT',
+    body: JSON.stringify({ danhSachIds: [5, 5] }),
+  });
+  const khongDayDu = await goi('/api/quan-ly/tuyen/2/diem-dung-thu-tu', {
+    method: 'PUT',
+    body: JSON.stringify({ danhSachIds: [5] }),
+  });
+
+  assert.equal(trung.status, 400);
+  assert.equal(khongDayDu.status, 409);
+  assert.equal(soLanGiaoDich, 1);
+});
+
 // ================= GET /giam-sat =================
 
 test('GET /giam-sat lay vi tri va thoi diem tu cung mot ban ghi GPS moi nhat', async () => {

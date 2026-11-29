@@ -2,7 +2,7 @@
 
 **Nền tảng quản lý và giám sát đưa đón học sinh an toàn**: kết nối **Quản trị viên nhà trường**, **Tài xế**, **Bảo mẫu** và **Phụ huynh** theo thời gian thực qua định vị GPS, lộ trình điểm dừng và **cơ chế điểm danh hai chiều chống bỏ quên học sinh trên xe**.
 
-INT4211 – Lập trình trên các thiết bị di động · HK261 · Đồ án cuối kỳ · **Đề 07** · **Nhóm 01 (Nhóm 4 – Đại Bất Ổn)**
+INT4211 – Lập trình trên các thiết bị di động · HK261 · Đồ án cuối kỳ · **Đề 07** · **Nhóm Tứ Đại Bất Ổn**
 
 | | |
 |---|---|
@@ -27,135 +27,10 @@ Toàn bộ mã nguồn được tổ chức theo mô hình Monorepo trên kho l�
 | STT | Mã SV | Họ và tên | Vai trò & Nhiệm vụ phụ trách | Số Commit | Hệ số |
 | :---: | :---: | :--- | :--- | :---: | :---: |
 | 1 | `241A310088` | **Nguyễn Doãn Hoàng Khánh** *(Nhóm trưởng)* | **Backend & Database:** Thiết kế CSDL PostgreSQL Supabase ($\ge 8$ bảng có khóa ngoại); viết REST API (Node.js + Express), xác thực JWT; điểm nhấn kỹ thuật từ chối kết thúc chuyến khi chưa điểm danh đủ học sinh; deploy Backend lên Render Web Service | 22 | 1,0 |
-| 2 | `2201234568` | **Nguyễn Văn A** | **App Admin (Android – Java):** Màn hình Đăng nhập & phân quyền vai trò; quản lý xe, tài xế, tuyến đường và xếp học sinh vào điểm dừng; màn hình giám sát chuyến đi thời gian thực; báo cáo thống kê kèm biểu đồ MPAndroidChart | 18 | 1,0 |
-| 3 | `2201234569` | **Trần Thị B** | **App Admin (Android) & API Client:** Chức năng điểm danh lên/xuống xe tại từng điểm dừng; tích hợp Retrofit 2 + Gson gọi API; xử lý 3 trạng thái mạng (đang tải / thành công / lỗi); đóng gói APK release App Admin | 16 | 1,0 |
-| 4 | `2201234570` | **Lê Văn C** | **App Client (Flutter – Dart):** Ứng dụng dành cho Phụ huynh; đăng nhập, lưu token (`shared_preferences`), Scaffold + Navigation; theo dõi vị trí xe trên bản đồ & xem lịch trình con; nhận thông báo lên/xuống xe, đăng ký báo nghỉ có lý do; đóng gói APK release App Client | 17 | 1,0 |
+| 2 | `231A010025` | **Nguyễn Thịnh Phú** | **App Admin (Android – Java):** Màn hình Đăng nhập & phân quyền vai trò; quản lý xe, tài xế, tuyến đường và xếp học sinh vào điểm dừng; màn hình giám sát chuyến đi thời gian thực; báo cáo thống kê kèm biểu đồ MPAndroidChart | 18 | 1,0 |
+| 3 | `231A011125` | **Đỗ Thắng Lợi** | **App Admin (Android) & API Client:** Chức năng điểm danh lên/xuống xe tại từng điểm dừng; tích hợp Retrofit 2 + Gson gọi API; xử lý 3 trạng thái mạng (đang tải / thành công / lỗi); đóng gói APK release App Admin | 16 | 1,0 |
+| 4 | `231A010408` | **K' Khoa** | **App Client (Flutter – Dart):** Ứng dụng dành cho Phụ huynh; đăng nhập, lưu token (`shared_preferences`), Scaffold + Navigation; theo dõi vị trí xe trên bản đồ & xem lịch trình con; nhận thông báo lên/xuống xe, đăng ký báo nghỉ có lý do; đóng gói APK release App Client | 17 | 1,0 |
 
 ## Tài khoản kiểm thử (Mật khẩu chung: `123456`)
 
-Dữ liệu mẫu đã được khởi tạo qua `backend/src/seed.js` gồm thông tin trường, lớp, xe, tuyến đường, điểm dừng, học sinh và chuyến đi trong ngày:
-
-| Vai trò | Mã vai trò | Email đăng nhập | Mật khẩu | Phạm vi chức năng |
-| :--- | :---: | :--- | :---: | :--- |
-| **Quản trị viên** | `QUAN_LY` | `admin@xetruong.vn` | `123456` | Quản lý xe, tuyến đường, học sinh, giám sát chuyến và xem báo cáo |
-| **Tài xế** | `TAI_XE` | `taixe@xetruong.vn` | `123456` | Tiếp nhận ca xe, bắt đầu/kết thúc chuyến, phát tọa độ GPS Live |
-| **Bảo mẫu** | `BAO_MAU` | `baomau@xetruong.vn` | `123456` | Điểm danh học sinh lên/xuống xe tại từng điểm dừng, xem đơn báo nghỉ |
-| **Phụ huynh** | `PHU_HUYNH` | `phuhuynh@xetruong.vn` | `123456` | Theo dõi vị trí xe của con, xem lịch sử điểm danh, gửi đơn báo nghỉ |
-
----
-
-# Phân tích & Thiết kế hệ thống
-
-**Điểm nhấn kỹ thuật của Đề 07:**
-- ① **Ràng buộc an toàn chống bỏ quên học sinh (Safety Gate – HTTP 409):** Máy chủ kiểm tra đối soát trạng thái điểm danh hai chiều (`LEN_XE` và `XUONG_XE`). Nếu vẫn còn học sinh đã lên xe nhưng chưa điểm danh xuống xe, hệ thống chặn thao tác kết thúc chuyến và trả về mã lỗi `409 Conflict` kèm danh sách học sinh còn sót lại để hiển thị cảnh báo khẩn cấp trên ứng dụng.
-- ② **Giám sát hành trình GPS thời gian thực:** Xe đang vận hành (`DANG_CHAY`) liên tục cập nhật tọa độ định vị lên máy chủ để Quản lý và Phụ huynh theo dõi trực quan lộ trình và trạng thái đưa đón con em.
-
-## 1. Tác nhân hệ thống
-
-| Tác nhân | Ứng dụng sử dụng | Vai trò & Quyền hạn |
-| :--- | :--- | :--- |
-| **Phụ huynh** (`PHU_HUYNH`) | App Client (Flutter) | Đăng nhập & lưu phiên, xem lộ trình & điểm dừng, theo dõi vị trí xe (GPS), nhận thông báo lên/xuống xe, báo nghỉ cho con, xem lịch sử chuyến đi |
-| **Tài xế / Bảo mẫu** (`TAI_XE` / `BAO_MAU`) | App Admin / Vận hành | Đăng nhập phân quyền, bắt đầu chuyến đi, điểm danh `LEN_XE`, điểm danh `XUONG_XE`, cập nhật tọa độ xe, kết thúc chuyến đi (kiểm tra an toàn Lên = Xuống) |
-| **Quản trị viên** (`QUAN_LY`) | App Admin (Android) | Quản lý xe & hạn đăng kiểm, quản lý tuyến & điểm dừng, xếp học sinh vào tuyến/xe, giám sát chuyến đi thời gian thực, xem báo cáo thống kê & biểu đồ |
-
-Mọi quy tắc nghiệp vụ (xác thực JWT, phân quyền vai trò, kiểm tra ràng buộc kết thúc chuyến) do **máy chủ** quyết định tập trung.
-
-## 2. Sơ đồ Use Case
-
-![Sơ đồ Use Case Hệ thống Đưa đón Học sinh](designs/usecase.png)
-
-## 3. Mô tả các Use Case quan trọng
-
-<details>
-<summary><b>UC-01. Đăng nhập và phân quyền theo vai trò</b> (Tất cả tác nhân)</summary>
-
-- **Tiền điều kiện:** Người dùng đã có tài khoản hợp lệ trong hệ thống.
-- **Luồng chính:**
-  1. Nhập email và mật khẩu; ứng dụng kiểm tra dữ liệu rỗng và định dạng email.
-  2. Máy chủ đối chiếu email và mật khẩu mã hóa `bcryptjs` trong cơ sở dữ liệu.
-  3. Máy chủ trả về JWT token kèm thông tin hồ sơ và `vai_tro`.
-  4. Ứng dụng lưu token (`shared_preferences` / `SharedPreferences`) và điều hướng vào màn hình chức năng tương ứng với từng vai trò.
-- **Luồng lỗi:** Sai thông tin đăng nhập → trả về HTTP `401 Unauthorized` · Token hết hạn → Interceptor tự động đăng xuất và đưa về màn hình Đăng nhập.
-- **API:** `POST /api/auth/login`
-</details>
-
-<details>
-<summary><b>UC-02. Quản lý tuyến, điểm dừng và phân bổ học sinh</b> (Quản trị viên)</summary>
-
-- **Tiền điều kiện:** Đã đăng nhập với quyền Quản trị viên (`QUAN_LY`).
-- **Luồng chính:**
-  1. Quản lý thêm/sửa thông tin xe (biển số, sức chứa, hạn đăng kiểm), tài xế, bảo mẫu.
-  2. Tạo tuyến đường, thiết lập danh sách điểm dừng theo thứ tự (`thu_tu`, tọa độ, giờ dự kiến).
-  3. Xếp học sinh vào tuyến và điểm dừng tương ứng theo chiều đón/trả; tạo chuyến đi theo ngày.
-- **API:** `GET /api/quan-ly/tong-quan`, `GET / POST /api/quan-ly/tuyen`, `GET / POST /api/quan-ly/hoc-sinh`, `POST /api/quan-ly/chuyen-di`
-</details>
-
-<details>
-<summary><b>UC-03. Vận hành chuyến đi và phát tọa độ GPS</b> (Tài xế) · điểm nhấn ②</summary>
-
-- **Tiền điều kiện:** Tài xế có chuyến đi ở trạng thái `CHUA_CHAY`.
-- **Luồng chính:**
-  1. Tài xế chọn ca xe hôm nay và bấm **Bắt đầu chuyến** → máy chủ cập nhật `trang_thai` thành `DANG_CHAY`.
-  2. Ứng dụng kích hoạt dịch vụ GPS Live Tracking, định kỳ gửi tọa độ (`vi_do`, `kinh_do`) lên máy chủ.
-  3. Khi hoàn tất hành trình, tài xế bấm **Kết thúc chuyến** để chốt ca xe sang `HOAN_THANH` và tắt phát GPS.
-- **API:** `GET /api/van-hanh/chuyen-hom-nay`, `PATCH /api/van-hanh/chuyen-di/:id/trang-thai`, `POST /api/van-hanh/vi-tri`
-</details>
-
-<details>
-<summary><b>UC-04. Điểm danh lên/xuống xe & Cảnh báo an toàn</b> (Bảo mẫu / Tài xế) · điểm nhấn ①</summary>
-
-- **Tiền điều kiện:** Chuyến đi đang ở trạng thái `DANG_CHAY`.
-- **Luồng chính:**
-  1. Nhân viên xem danh sách học sinh theo từng điểm dừng (tự động khóa thao tác với học sinh đã có đơn báo nghỉ hợp lệ).
-  2. Bấm **LÊN XE** (`LEN_XE`) khi đón học sinh lên xe; bấm **XUỐNG XE** (`XUONG_XE`) khi trả học sinh tại trường hoặc trạm trả.
-  3. Khi bấm **Kết thúc chuyến**, máy chủ kiểm tra số lượng học sinh đã `LEN_XE` so với `XUONG_XE`.
-- **Luồng ngoại lệ (Safety Gate):** Còn học sinh chưa điểm danh xuống xe → máy chủ từ chối kết thúc và trả về HTTP `409 Conflict` kèm danh sách học sinh còn trên xe; ứng dụng bung hộp thoại **Cảnh báo an toàn trẻ em** yêu cầu kiểm tra lại các hàng ghế.
-- **API:** `POST /api/van-hanh/diem-danh`, `PATCH /api/van-hanh/chuyen-di/:id/trang-thai`
-</details>
-
-<details>
-<summary><b>UC-05. Theo dõi vị trí xe và báo nghỉ cho con</b> (Phụ huynh)</summary>
-
-- **Tiền điều kiện:** Phụ huynh đã đăng nhập và được liên kết với hồ sơ học sinh.
-- **Luồng chính:**
-  1. Phụ huynh xem thông tin tuyến xe, điểm dừng, vị trí GPS hiện tại của xe và trạng thái điểm danh lên/xuống xe trong ngày của con.
-  2. Trường hợp con nghỉ học, phụ huynh gửi đơn báo nghỉ kèm ngày nghỉ và lý do để hệ thống đồng bộ sang danh sách điểm danh của Tài xế/Bảo mẫu.
-- **API:** `GET /api/phu-huynh/theo-doi`
-</details>
-
-## 4. Thiết kế cơ sở dữ liệu
-
-Cơ sở dữ liệu **PostgreSQL trên Supabase** được thiết kế chuẩn hóa với các bảng cốt lõi và ràng buộc khóa ngoại chặt chẽ:
-
-![Sơ đồ ERD Cơ sở dữ liệu](designs/erd.png)
-
-| Bảng | Ý nghĩa & Vai trò lưu trữ |
-| :--- | :--- |
-| `nguoi_dung` | Tài khoản đăng nhập của các vai trò (`QUAN_LY`, `TAI_XE`, `BAO_MAU`, `PHU_HUYNH`), mật khẩu băm `bcrypt` |
-| `truong` | Thông tin các trường học trong hệ thống (`ten`, `dia_chi`) |
-| `lop` | Danh sách lớp học thuộc từng trường (`truong_id` FK) |
-| `hoc_sinh` | Hồ sơ học sinh (`ma_hs`, `ho_ten`, `lop_id` FK) |
-| `phu_huynh` / `phu_huynh_hoc_sinh` | Thông tin phụ huynh và liên kết quan hệ với học sinh |
-| `xe` | Thông tin phương tiện vận chuyển (`bien_so`, `suc_chua`, `han_dang_kiem`) |
-| `tai_xe` / `bao_mau` | Hồ sơ nghiệp vụ của tài xế và bảo mẫu phụ trách xe |
-| `tuyen` | Tuyến đường đưa đón (`ten_tuyen`, `xe_id` FK, `tai_xe_id` FK, `bao_mau_id` FK) |
-| `diem_dung` | Các trạm đón/trả thuộc tuyến (`tuyen_id` FK, `thu_tu`, `ten`, tọa độ GPS, giờ dự kiến) |
-| `dang_ky_tuyen` | Đăng ký tuyến và điểm dừng của từng học sinh theo chiều (`DON` / `TRA`) |
-| `chuyen_di` | Các chuyến xe vận hành theo ngày (`tuyen_id` FK, `ngay`, `chieu`, `trang_thai`) |
-| `diem_danh` | Nhật ký điểm danh từng học sinh trên mỗi chuyến (`chuyen_di_id` FK, `hoc_sinh_id` FK, `su_kien`, `thoi_diem`) |
-| `vi_tri_xe` | Lưu tọa độ GPS thời gian thực của xe trong quá trình chạy |
-
-**Ràng buộc toàn vẹn chính:**
-- `xe`: `suc_chua > 0`, biển số xe không trùng lặp (`UNIQUE`).
-- `chuyen_di` & `dang_ky_tuyen`: `chieu` chỉ nhận `'DON'` hoặc `'TRA'`; `trang_thai` chuyến chỉ nhận `'CHUA_CHAY'`, `'DANG_CHAY'`, `'HOAN_THANH'`.
-- `diem_danh`: `su_kien` chỉ nhận `'LEN_XE'` hoặc `'XUONG_XE'`; chỉ cho phép điểm danh `XUONG_XE` khi học sinh đã có bản ghi `LEN_XE` trong cùng chuyến.
-
-## 5. Hướng dẫn cài đặt & chạy dự án
-
-### 5.1. Backend API (`backend/`)
-```bash
-cd backend
-npm install
-# Tạo file .env chứa DATABASE_URL và JWT_SECRET
-node src/seed.js   # Nạp dữ liệu mẫu & tài khoản test
-npm start          # Khởi chạy server tại cổng 3000 / 10000
+Dữ liệu mẫu đã được khởi tạo qua `backend/src/seed.js` gồm thông tin trường, lớp, xe

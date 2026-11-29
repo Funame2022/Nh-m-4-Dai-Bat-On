@@ -62,8 +62,7 @@ Mọi quy tắc nghiệp vụ (xác thực JWT, phân quyền vai trò, kiểm t
 
 ## 2. Sơ đồ Use Case
 
-![Sơ đồ Use Case Hệ thống Đưa đón Học sinh](designs/usecase.png)
-
+![Sơ đồ Use Case Hệ thống Đưa đón Học sinh](designs/usecase.png.png)
 ## 3. Mô tả các Use Case quan trọng
 
 <details>
@@ -127,7 +126,7 @@ Mọi quy tắc nghiệp vụ (xác thực JWT, phân quyền vai trò, kiểm t
 
 Cơ sở dữ liệu **PostgreSQL trên Supabase** được thiết kế chuẩn hóa với các bảng cốt lõi và ràng buộc khóa ngoại chặt chẽ:
 
-![Sơ đồ ERD Cơ sở dữ liệu](designs/erd.png)
+![Sơ đồ ERD Cơ sở dữ liệu](designs/erd.png.png)
 
 | Bảng | Ý nghĩa & Vai trò lưu trữ |
 | :--- | :--- |

@@ -32,6 +32,28 @@ function laGioHopLe(giaTri) {
   return typeof giaTri === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(giaTri);
 }
 
+async function ganThuTuDiemDung(client, tuyenId, danhSachIds, thuTuCaoNhat) {
+  if (danhSachIds.length === 0) return;
+  if (thuTuCaoNhat + danhSachIds.length > 2147483647) {
+    const loi = new Error('Không thể sắp xếp điểm dừng do vượt giới hạn thứ tự.');
+    loi.trangThai = 409;
+    throw loi;
+  }
+
+  for (let index = 0; index < danhSachIds.length; index += 1) {
+    await client.query(
+      'UPDATE diem_dung SET thu_tu = $1 WHERE id = $2 AND tuyen_id = $3',
+      [thuTuCaoNhat + index + 1, danhSachIds[index], tuyenId],
+    );
+  }
+  for (let index = 0; index < danhSachIds.length; index += 1) {
+    await client.query(
+      'UPDATE diem_dung SET thu_tu = $1 WHERE id = $2 AND tuyen_id = $3',
+      [index + 1, danhSachIds[index], tuyenId],
+    );
+  }
+}
+
 // ================= 1. QUẢN LÝ TÀI XẾ & BẢO MẪU =================
 router.get('/tai-xe', async (req, res) => {
   const kq = await truyVan(`
@@ -265,6 +287,69 @@ router.put('/tuyen/:tuyenId/diem-dung/:diemDungId', async (req, res) => {
       return capNhat.rows[0];
     });
     res.json(kq);
+  } catch (e) {
+    res.status(e.trangThai || 400).json({ loi: e.message });
+  }
+});
+
+router.put('/tuyen/:tuyenId/diem-dung-thu-tu', async (req, res) => {
+  const { tuyenId } = req.params;
+  const danhSachNhap = req.body?.danhSachIds;
+  if (
+    !laIdDuong(tuyenId) ||
+    !Array.isArray(danhSachNhap) ||
+    danhSachNhap.length === 0 ||
+    danhSachNhap.some((id) => !laSoNguyenDuong(id)) ||
+    new Set(danhSachNhap.map(Number)).size !== danhSachNhap.length
+  ) {
+    return res.status(400).json({ loi: 'Danh sách điểm dừng không hợp lệ.' });
+  }
+
+  const soTuyenId = Number(tuyenId);
+  const danhSachIds = danhSachNhap.map(Number);
+  try {
+    const diemDungSapXep = await trongGiaoDich(async (client) => {
+      const tuyen = await client.query(
+        'SELECT id FROM tuyen WHERE id = $1 FOR UPDATE',
+        [soTuyenId],
+      );
+      if (!tuyen.rows[0]) {
+        const loi = new Error('Không tìm thấy tuyến.');
+        loi.trangThai = 404;
+        throw loi;
+      }
+
+      const hienTai = await client.query(
+        'SELECT id, thu_tu FROM diem_dung WHERE tuyen_id = $1 ORDER BY thu_tu, id FOR UPDATE',
+        [soTuyenId],
+      );
+      const idsHienTai = hienTai.rows.map((diem) => Number(diem.id));
+      if (
+        idsHienTai.length !== danhSachIds.length ||
+        danhSachIds.some((id) => !idsHienTai.includes(id))
+      ) {
+        const loi = new Error('Danh sách điểm dừng đã thay đổi. Hãy tải lại tuyến.');
+        loi.trangThai = 409;
+        throw loi;
+      }
+
+      const thuTuCaoNhat = hienTai.rows.reduce(
+        (caoNhat, diem) => Math.max(caoNhat, Number(diem.thu_tu)),
+        0,
+      );
+      await ganThuTuDiemDung(
+        client,
+        soTuyenId,
+        danhSachIds,
+        thuTuCaoNhat,
+      );
+      const ketQua = await client.query(
+        'SELECT * FROM diem_dung WHERE tuyen_id = $1 ORDER BY thu_tu, id',
+        [soTuyenId],
+      );
+      return ketQua.rows;
+    });
+    res.json(diemDungSapXep);
   } catch (e) {
     res.status(e.trangThai || 400).json({ loi: e.message });
   }

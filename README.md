@@ -1,13 +1,3 @@
-# 1. Cập nhật trang chủ API (GET /) trong backend/src/index.js
-$indexFile = "backend\src\index.js"
-$indexContent = Get-Content $indexFile -Raw
-if ($indexContent -notmatch "app\.get\(['\`"]/['\`"]") {
-    $routeCode = "app.get('/', (req, res) => { res.json({ name: 'BusCare API - De 07 (Nhom Tu Dai Bat On)', version: '1.0.0', status: 'Live', health: '/api/health' }); });`r`n`r`napp.listen"
-    $indexContent -replace "app\.listen", $routeCode | Set-Content $indexFile -Encoding UTF8
-}
-
-# 2. Ghi đè toàn bộ nội dung chuẩn vào README.md
-@'
 # BusCare – Hệ Thống Đưa Đón Học Sinh Bằng Xe Trường
 
 **Nền tảng quản lý và giám sát đưa đón học sinh an toàn**: kết nối **Quản trị viên nhà trường**, **Tài xế**, **Bảo mẫu** và **Phụ huynh** theo thời gian thực qua định vị GPS, lộ trình điểm dừng và **cơ chế điểm danh hai chiều chống bỏ quên học sinh trên xe**.
@@ -16,7 +6,7 @@ INT4211 – Lập trình trên các thiết bị di động · HK261 · Đồ á
 
 | | |
 |---|---|
-| API đang chạy | **https://nh-m-4-dai-bat-on.onrender.com** (kiểm tra: [`/api/health`](https://nh-m-4-dai-bat-on.onrender.com/api/health)) |
+| API đang chạy | **[https://nh-m-4-dai-bat-on.onrender.com](https://nh-m-4-dai-bat-on.onrender.com)** (kiểm tra: [`/api/health`](https://nh-m-4-dai-bat-on.onrender.com/api/health)) |
 | Kho lưu trữ chính | [github.com/Funame2022/Nh-m-4-Dai-Bat-On](https://github.com/Funame2022/Nh-m-4-Dai-Bat-On) |
 | Cơ sở dữ liệu | PostgreSQL trên Supabase (Pooler IPv4) |
 | Tài liệu vận hành | [HDSD_App_Admin_DiemDanh.md](HDSD_App_Admin_DiemDanh.md) |
@@ -169,11 +159,29 @@ npm install
 # Tạo file .env chứa DATABASE_URL và JWT_SECRET
 node src/seed.js   # Nạp dữ liệu mẫu & tài khoản test
 npm start          # Khởi chạy server tại cổng 3000 / 10000
-5.2. App Admin (admin-android/)Mở thư mục admin-android bằng Android Studio.Kiểm tra BASE_URL trỏ tới https://nh-m-4-dai-bat-on.onrender.com/.Nhấn Sync Project with Gradle Files và chạy trên máy ảo hoặc thiết bị thật (Android SDK $\ge 24$).
-5.3. App Client (client-flutter/)
-Bash
+```
+
+### 5.2. App Admin (`admin-android/`)
+```bash
+cd admin-android
+# Kiểm tra BASE_URL = "https://nh-m-4-dai-bat-on.onrender.com/"
+./gradlew assembleRelease   # Đóng gói file APK release
+./gradlew installDebug      # Cài đặt trực tiếp lên thiết bị / máy ảo (Android SDK >= 24)
+```
+
+### 5.3. App Client (`client-flutter/`)
+```bash
 cd client-flutter
 flutter pub get
 flutter run                     # Chạy chế độ debug
 flutter build apk --release     # Đóng gói file APK release
-6. Kế hoạch thực hiện theo tuầnTuầnHoàng Khánh (Backend)Thịnh Phú (Admin UI/Chart)Thắng Lợi (Điểm danh/API)K' Khoa (Flutter Phụ huynh)8–9Thiết kế CSDL Supabase, dựng khung Express, deploy RenderDựng khung Android Java, đăng nhập & phân quyềnCấu hình Retrofit 2 + Gson, xử lý 3 trạng thái mạngDựng khung Flutter, đăng nhập, lưu token shared_preferences10–11Hoàn thiện API Quản lý, Vận hành, Phụ huynh & seed.jsMàn hình quản lý xe, tài xế, tuyến, xếp học sinhMàn hình danh sách điểm dừng & điểm danh lên/xuống xeMàn hình lịch trình con & theo dõi vị trí xe trên bản đồ12–13Xây dựng Safety Gate HTTP 409 chống bỏ quên học sinhGiám sát chuyến thời gian thực & biểu đồ MPAndroidChartXử lý cảnh báo an toàn 409 & kiểm thử API thực tếThông báo lên/xuống xe & chức năng đăng ký báo nghỉ14–15Kiểm thử toàn luồng, rà soát bảo mật JWT & tài liệuKiểm thử chức năng, tối ưu giao diện AdminĐóng gói APK release App Admin & viết HDSD vận hànhĐóng gói APK release App Client & quay video demo'@Set-Content "README.md" -Encoding UTF8
+```
+
+## 6. Kế hoạch thực hiện theo tuần
+
+| Tuần | Hoàng Khánh (Backend) | Thịnh Phú (Admin UI/Chart) | Thắng Lợi (Điểm danh/API) | K' Khoa (Flutter Phụ huynh) |
+| :---: | :--- | :--- | :--- | :--- |
+| **8–9** | Thiết kế CSDL Supabase, dựng khung Express, deploy Render | Dựng khung Android Java, đăng nhập & phân quyền | Cấu hình Retrofit 2 + Gson, xử lý 3 trạng thái mạng | Dựng khung Flutter, đăng nhập, lưu token `shared_preferences` |
+| **10–11** | Hoàn thiện API Quản lý, Vận hành, Phụ huynh & `seed.js` | Màn hình quản lý xe, tài xế, tuyến, xếp học sinh | Màn hình danh sách điểm dừng & điểm danh lên/xuống xe | Màn hình lịch trình con & theo dõi vị trí xe trên bản đồ |
+| **12–13** | Xây dựng Safety Gate HTTP 409 chống bỏ quên học sinh | Giám sát chuyến thời gian thực & biểu đồ MPAndroidChart | Xử lý cảnh báo an toàn 409 & kiểm thử API thực tế | Thông báo lên/xuống xe & chức năng đăng ký báo nghỉ |
+| **14–15** | Kiểm thử toàn luồng, rà soát bảo mật JWT & tài liệu | Kiểm thử chức năng, tối ưu giao diện Admin | Đóng gói APK release App Admin & viết HDSD vận hành | Đóng gói APK release App Client & quay video demo |

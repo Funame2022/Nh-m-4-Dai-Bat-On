@@ -24,7 +24,13 @@ app.use('/api/quan-ly', require('./routes/quanLy'));
 app.use('/api/van-hanh', require('./routes/vanHanh'));
 app.use('/api/phu-huynh', require('./routes/phuHuynh'));
 app.use('/api/phu-huynh', require('./routes/thongBao'));
-
+app.get('/', (req, res) => {
+  res.json({
+    name: 'BusCare API - De 07 (Nhom Tu Dai Bat On)',
+    version: '1.0.0',
+    status: 'Live'
+  });
+});
 const PORT = process.env.PORT || 3000;
 const server = http.createServer(app);
 ganKenhGiamSat(server);

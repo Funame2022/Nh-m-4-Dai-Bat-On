@@ -118,6 +118,18 @@ class FakeOperationsBackend {
       }
     }
 
+    if (segments.length == 6 &&
+        segments[0] == 'api' &&
+        segments[1] == 'quan-ly' &&
+        segments[2] == 'dang-ky-tuyen' &&
+        method == 'DELETE') {
+      return _xoaDangKy(
+        int.parse(segments[3]),
+        int.parse(segments[4]),
+        segments[5],
+      );
+    }
+
     if (segments.length >= 4 &&
         segments[0] == 'api' &&
         segments[1] == 'quan-ly' &&
@@ -134,7 +146,9 @@ class FakeOperationsBackend {
           segments[4] == 'diem-dung' &&
           method == 'GET') {
         return _json(
-          diemDung.where((item) => item['tuyen_id'] == tuyenId).toList(),
+          diemDung.where((item) => item['tuyen_id'] == tuyenId).toList()..sort(
+            (a, b) => (a['thu_tu'] as int).compareTo(b['thu_tu'] as int),
+          ),
         );
       }
       if (segments.length == 5 &&
@@ -142,10 +156,20 @@ class FakeOperationsBackend {
           method == 'POST') {
         return _taoDiemDung(tuyenId, request);
       }
+      if (segments.length == 5 &&
+          segments[4] == 'diem-dung-thu-tu' &&
+          method == 'PUT') {
+        return _sapXepDiemDung(tuyenId, request);
+      }
       if (segments.length == 6 &&
           segments[4] == 'diem-dung' &&
           method == 'PUT') {
         return _capNhatDiemDung(tuyenId, int.parse(segments[5]), request);
+      }
+      if (segments.length == 6 &&
+          segments[4] == 'diem-dung' &&
+          method == 'DELETE') {
+        return _xoaDiemDung(tuyenId, int.parse(segments[5]));
       }
     }
 
@@ -205,27 +229,6 @@ class FakeOperationsBackend {
     return _json({'thongBao': 'Đã xóa tuyến'});
   }
 
-  http.Response _taoDiemDung(int tuyenId, http.Request request) {
-    final body = jsonDecode(request.body) as Map<String, dynamic>;
-    if (diemDung.any(
-      (item) => item['tuyen_id'] == tuyenId && item['thu_tu'] == body['thuTu'],
-    )) {
-      return _json({'loi': 'Thứ tự điểm dừng đã tồn tại trong tuyến'}, 409);
-    }
-
-    final item = <String, dynamic>{
-      'id': _idDiemDungTiepTheo++,
-      'tuyen_id': tuyenId,
-      'thu_tu': body['thuTu'],
-      'ten': body['ten'],
-      'vi_do': body['viDo'],
-      'kinh_do': body['kinhDo'],
-      'gio_du_kien': body['gioDuKien'],
-    };
-    diemDung.add(item);
-    return _json(item, 201);
-  }
-
   http.Response _capNhatDiemDung(
     int tuyenId,
     int diemDungId,
@@ -246,6 +249,68 @@ class FakeOperationsBackend {
       'gio_du_kien': body['gioDuKien'],
     };
     return _json(diemDung[viTri]);
+  }
+
+  http.Response _taoDiemDung(int tuyenId, http.Request request) {
+    final body = jsonDecode(request.body) as Map<String, dynamic>;
+    final thuTu = body['thuTu'];
+    if (diemDung.any(
+      (item) => item['tuyen_id'] == tuyenId && item['thu_tu'] == thuTu,
+    )) {
+      return _json({'loi': 'Thứ tự điểm dừng đã tồn tại trong tuyến'}, 409);
+    }
+
+    final item = {
+      'id': _idDiemDungTiepTheo++,
+      'tuyen_id': tuyenId,
+      'thu_tu': thuTu,
+      'ten': body['ten'],
+      'vi_do': body['viDo'],
+      'kinh_do': body['kinhDo'],
+      'gio_du_kien': body['gioDuKien'],
+    };
+    diemDung.add(item);
+    return _json(item, 201);
+  }
+
+  http.Response _sapXepDiemDung(int tuyenId, http.Request request) {
+    final body = jsonDecode(request.body) as Map<String, dynamic>;
+    final ids = (body['danhSachIds'] as List<dynamic>).cast<int>();
+    final stops = diemDung
+        .where((item) => item['tuyen_id'] == tuyenId)
+        .toList();
+    if (ids.length != stops.length ||
+        ids.toSet().length != ids.length ||
+        ids.any((id) => !stops.any((stop) => stop['id'] == id))) {
+      return _json({'loi': 'Danh sách điểm dừng đã thay đổi'}, 409);
+    }
+
+    for (var index = 0; index < ids.length; index++) {
+      final stop = stops.firstWhere((item) => item['id'] == ids[index]);
+      stop['thu_tu'] = index + 1;
+    }
+    return _json(
+      stops..sort((a, b) => (a['thu_tu'] as int).compareTo(b['thu_tu'] as int)),
+    );
+  }
+
+  http.Response _xoaDiemDung(int tuyenId, int diemDungId) {
+    final viTri = diemDung.indexWhere(
+      (item) => item['id'] == diemDungId && item['tuyen_id'] == tuyenId,
+    );
+    if (viTri == -1) return _json({'loi': 'Không tìm thấy điểm dừng'}, 404);
+    if (assignments.any((item) => item['diem_dung_id'] == diemDungId)) {
+      return _json({'loi': 'Điểm dừng đang được dùng trong đăng ký'}, 409);
+    }
+
+    diemDung.removeAt(viTri);
+    final conLai =
+        diemDung.where((item) => item['tuyen_id'] == tuyenId).toList()
+          ..sort((a, b) => (a['thu_tu'] as int).compareTo(b['thu_tu'] as int));
+    for (var index = 0; index < conLai.length; index++) {
+      conLai[index]['thu_tu'] = index + 1;
+    }
+    return _json({'thongBao': 'Đã xóa điểm dừng'});
   }
 
   http.Response _layDangKy(http.Request request) {
@@ -291,6 +356,20 @@ class FakeOperationsBackend {
       'diem_dung_id': body['diemDungId'],
       'chieu': chieu,
     }, 201);
+  }
+
+  http.Response _xoaDangKy(int hocSinhId, int tuyenId, String chieu) {
+    final index = assignments.indexWhere(
+      (item) =>
+          item['hoc_sinh_id'] == hocSinhId &&
+          item['tuyen_id'] == tuyenId &&
+          item['chieu'] == chieu,
+    );
+    if (index == -1) {
+      return _json({'loi': 'Không tìm thấy đăng ký'}, 404);
+    }
+    assignments.removeAt(index);
+    return _json({'thongBao': 'Đã xóa đăng ký'});
   }
 
   http.Response _json(Object body, [int status = 200]) => http.Response(

@@ -86,7 +86,7 @@ void main() {
             'tuyen_id': 2,
             'ngay': '2026-11-20',
             'chieu': 'DON_SANG',
-            'trang_thai': 'DA_HOAN_THANH',
+            'trang_thai': 'HOAN_THANH',
             'ten_tuyen': 'Tuyến 1',
             'bien_so': '51B-11111',
           }),

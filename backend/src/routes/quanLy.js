@@ -7,6 +7,34 @@ const router = express.Router();
 router.use(xacThuc, choPhep('QUAN_LY'));
 
 const DS_CHIEU = ['DON_SANG', 'TRA_CHIEU'];
+const CHIEU_TUONG_THICH = {
+  DON_SANG: 'DON',
+  TRA_CHIEU: 'TRA',
+};
+
+function laLoiRangBuocChieu(error) {
+  return (
+    error?.code === '23514' &&
+    /dang_ky_tuyen_chieu_check/.test(error.message || '')
+  );
+}
+
+async function luuDangKyTuyen(hocSinhId, tuyenId, diemDungId, chieu) {
+  const capNhat = await truyVan(`
+    UPDATE dang_ky_tuyen
+    SET tuyen_id = $2, diem_dung_id = $3
+    WHERE hoc_sinh_id = $1 AND chieu = $4
+    RETURNING *
+  `, [hocSinhId, tuyenId, diemDungId, chieu]);
+  if (capNhat.rows[0]) return capNhat.rows[0];
+
+  const chen = await truyVan(`
+    INSERT INTO dang_ky_tuyen (hoc_sinh_id, tuyen_id, diem_dung_id, chieu)
+    VALUES ($1, $2, $3, $4)
+    RETURNING *
+  `, [hocSinhId, tuyenId, diemDungId, chieu]);
+  return chen.rows[0];
+}
 
 function laIdDuong(giaTri) {
   if (typeof giaTri !== 'string' || !/^[1-9]\d*$/.test(giaTri)) return false;
@@ -423,6 +451,83 @@ router.post('/tuyen/:tuyenId/diem-dung', async (req, res) => {
   }
 });
 
+router.delete('/tuyen/:tuyenId/diem-dung/:diemDungId', async (req, res) => {
+  const { tuyenId, diemDungId } = req.params;
+  if (!laIdDuong(tuyenId) || !laIdDuong(diemDungId)) {
+    return res.status(400).json({ loi: 'Mã tuyến hoặc điểm dừng không hợp lệ.' });
+  }
+
+  const soTuyenId = Number(tuyenId);
+  const soDiemDungId = Number(diemDungId);
+  try {
+    await trongGiaoDich(async (client) => {
+      const tuyen = await client.query(
+        'SELECT id FROM tuyen WHERE id = $1 FOR UPDATE',
+        [soTuyenId],
+      );
+      if (!tuyen.rows[0]) {
+        const loi = new Error('Không tìm thấy tuyến.');
+        loi.trangThai = 404;
+        throw loi;
+      }
+
+      const diemDung = await client.query(
+        'SELECT id FROM diem_dung WHERE id = $1 AND tuyen_id = $2 FOR UPDATE',
+        [soDiemDungId, soTuyenId],
+      );
+      if (!diemDung.rows[0]) {
+        const loi = new Error('Không tìm thấy điểm dừng trong tuyến.');
+        loi.trangThai = 404;
+        throw loi;
+      }
+
+      const thamChieu = await client.query(
+        `SELECT
+          EXISTS(SELECT 1 FROM dang_ky_tuyen WHERE diem_dung_id = $1) AS co_dang_ky,
+          EXISTS(SELECT 1 FROM diem_danh WHERE diem_dung_id = $1) AS co_diem_danh`,
+        [soDiemDungId],
+      );
+      if (
+        thamChieu.rows[0].co_dang_ky ||
+        thamChieu.rows[0].co_diem_danh
+      ) {
+        const loi = new Error(
+          'Không thể xóa điểm dừng đang được dùng trong đăng ký hoặc điểm danh.',
+        );
+        loi.trangThai = 409;
+        throw loi;
+      }
+
+      await client.query(
+        'DELETE FROM diem_dung WHERE id = $1 AND tuyen_id = $2',
+        [soDiemDungId, soTuyenId],
+      );
+      const conLai = await client.query(
+        'SELECT id, thu_tu FROM diem_dung WHERE tuyen_id = $1 ORDER BY thu_tu, id FOR UPDATE',
+        [soTuyenId],
+      );
+      const thuTuCaoNhat = conLai.rows.reduce(
+        (caoNhat, diem) => Math.max(caoNhat, Number(diem.thu_tu)),
+        0,
+      );
+      await ganThuTuDiemDung(
+        client,
+        soTuyenId,
+        conLai.rows.map((diem) => Number(diem.id)),
+        thuTuCaoNhat,
+      );
+    });
+    res.json({ thongBao: 'Đã xóa điểm dừng.' });
+  } catch (e) {
+    if (e.code === '23503') {
+      return res.status(409).json({
+        loi: 'Không thể xóa điểm dừng đang được đăng ký hoặc điểm danh.',
+      });
+    }
+    res.status(e.trangThai || 400).json({ loi: e.message });
+  }
+});
+
 router.delete('/tuyen/:id', async (req, res) => {
   try {
     const ketQua = await trongGiaoDich(async (client) => {
@@ -539,15 +644,57 @@ router.get('/dang-ky-tuyen', async (req, res) => {
 
 router.post('/dang-ky-tuyen', async (req, res) => {
   try {
-    const { hocSinhId, tuyenId, diemDungId, chieu } = req.body;
-    const kq = await truyVan(`
-      INSERT INTO dang_ky_tuyen (hoc_sinh_id, tuyen_id, diem_dung_id, chieu)
-      VALUES ($1, $2, $3, $4)
-      ON CONFLICT (hoc_sinh_id, chieu) DO UPDATE SET tuyen_id = $2, diem_dung_id = $3
-      RETURNING *
-    `, [hocSinhId, tuyenId, diemDungId, chieu]);
-    res.status(201).json(kq.rows[0]);
+    const { hocSinhId, tuyenId, diemDungId, chieu } = req.body || {};
+    if (
+      !laSoNguyenDuong(hocSinhId) ||
+      !laSoNguyenDuong(tuyenId) ||
+      !laSoNguyenDuong(diemDungId) ||
+      !DS_CHIEU.includes(chieu)
+    ) {
+      return res.status(400).json({ loi: 'Thông tin phân công học sinh không hợp lệ' });
+    }
+
+    let banGhi;
+    try {
+      banGhi = await luuDangKyTuyen(hocSinhId, tuyenId, diemDungId, chieu);
+    } catch (error) {
+      if (!laLoiRangBuocChieu(error)) throw error;
+      banGhi = await luuDangKyTuyen(
+        hocSinhId,
+        tuyenId,
+        diemDungId,
+        CHIEU_TUONG_THICH[chieu],
+      );
+    }
+    res.status(201).json(banGhi);
   } catch (e) { res.status(400).json({ loi: e.message }); }
+});
+
+router.delete('/dang-ky-tuyen/:hocSinhId/:tuyenId/:chieu', async (req, res) => {
+  const { hocSinhId, tuyenId, chieu } = req.params;
+  if (
+    !laIdDuong(hocSinhId) ||
+    !laIdDuong(tuyenId) ||
+    (!DS_CHIEU.includes(chieu) &&
+      !Object.values(CHIEU_TUONG_THICH).includes(chieu))
+  ) {
+    return res.status(400).json({ loi: 'Thông tin đăng ký không hợp lệ.' });
+  }
+
+  try {
+    const kq = await truyVan(
+      `DELETE FROM dang_ky_tuyen
+       WHERE hoc_sinh_id = $1 AND tuyen_id = $2 AND chieu = $3
+       RETURNING hoc_sinh_id`,
+      [Number(hocSinhId), Number(tuyenId), chieu],
+    );
+    if (!kq.rows[0]) {
+      return res.status(404).json({ loi: 'Không tìm thấy đăng ký tuyến.' });
+    }
+    res.json({ thongBao: 'Đã xóa đăng ký tuyến.' });
+  } catch (e) {
+    res.status(500).json({ loi: e.message });
+  }
 });
 
 router.post('/chuyen-di', async (req, res) => {

@@ -273,7 +273,7 @@ class HocSinhItemWidget extends StatelessWidget {
       return CircleAvatar(
         radius: 22,
         backgroundImage: NetworkImage(hocSinh.anhUrl!),
-        onBackgroundImageError: (_, __) {},
+        onBackgroundImageError: (_, _) {},
         child: Text(
           _layChuCaiDau(hocSinh.hoTen),
           style: const TextStyle(fontWeight: FontWeight.bold),

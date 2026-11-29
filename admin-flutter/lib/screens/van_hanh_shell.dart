@@ -37,10 +37,7 @@ class VanHanhShell extends StatefulWidget {
 class _VanHanhShellState extends State<VanHanhShell> {
   int _currentIndex = 0;
 
-  static const List<String> _titles = [
-    'Ca xe hôm nay',
-    'Cài đặt & Hồ sơ',
-  ];
+  static const List<String> _titles = ['Ca xe hôm nay', 'Cài đặt & Hồ sơ'];
 
   Future<void> _xacNhanDangXuat() async {
     final xacNhan = await showDialog<bool>(
@@ -76,8 +73,8 @@ class _VanHanhShellState extends State<VanHanhShell> {
     }
   }
 
-  void _moChiTietChuyen(ChuyenDi chuyen) {
-    Navigator.of(context).push(
+  Future<void> _moChiTietChuyen(ChuyenDi chuyen) async {
+    await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => ChiTietChuyenPage(
           chuyenId: chuyen.id,
@@ -123,7 +120,6 @@ class _VanHanhShellState extends State<VanHanhShell> {
         final isWide = constraints.maxWidth >= 720;
 
         return Scaffold(
-          key: const Key('van-hanh-shell'),
           appBar: AppBar(
             elevation: 0,
             scrolledUnderElevation: 2,
@@ -131,7 +127,10 @@ class _VanHanhShellState extends State<VanHanhShell> {
               children: [
                 Container(
                   key: const Key('badge-role'),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: roleColor,
                     borderRadius: BorderRadius.circular(12),
@@ -205,9 +204,16 @@ class _VanHanhShellState extends State<VanHanhShell> {
                     value: 'logout',
                     child: Row(
                       children: [
-                        Icon(Icons.logout_rounded, size: 20, color: Colors.redAccent),
+                        Icon(
+                          Icons.logout_rounded,
+                          size: 20,
+                          color: Colors.redAccent,
+                        ),
                         SizedBox(width: 10),
-                        Text('Đăng xuất', style: TextStyle(color: Colors.redAccent)),
+                        Text(
+                          'Đăng xuất',
+                          style: TextStyle(color: Colors.redAccent),
+                        ),
                       ],
                     ),
                   ),

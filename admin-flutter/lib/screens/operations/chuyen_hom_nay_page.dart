@@ -15,7 +15,7 @@ class ChuyenHomNayPage extends StatefulWidget {
 
   final VanHanhService vanHanhService;
   final NguoiDung nguoiDung;
-  final ValueChanged<ChuyenDi> onChonChuyen;
+  final Future<void> Function(ChuyenDi) onChonChuyen;
 
   @override
   State<ChuyenHomNayPage> createState() => _ChuyenHomNayPageState();
@@ -25,6 +25,7 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
   bool _dangTai = true;
   String? _loi;
   List<ChuyenDi> _dsChuyen = [];
+  DateTime _ngayChon = DateTime.now();
 
   @override
   void initState() {
@@ -39,7 +40,9 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
     });
 
     try {
-      final ketQua = await widget.vanHanhService.layDanhSachChuyenHomNay();
+      final ketQua = await widget.vanHanhService.layDanhSachChuyenHomNay(
+        ngay: _ngayChon,
+      );
       if (!mounted) return;
       setState(() {
         _dsChuyen = ketQua;
@@ -60,8 +63,7 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
     }
   }
 
-  String _formatNgayHienTai() {
-    final now = DateTime.now();
+  String _formatNgay(DateTime ngay) {
     const thu = [
       'Thứ Hai',
       'Thứ Ba',
@@ -69,10 +71,33 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
       'Thứ Năm',
       'Thứ Sáu',
       'Thứ Bảy',
-      'Chủ Nhật'
+      'Chủ Nhật',
     ];
-    final tenThu = thu[now.weekday - 1];
-    return '$tenThu, ngày ${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}';
+    final tenThu = thu[ngay.weekday - 1];
+    return '$tenThu, ngày ${ngay.day.toString().padLeft(2, '0')}/'
+        '${ngay.month.toString().padLeft(2, '0')}/${ngay.year}';
+  }
+
+  Future<void> _chonNgay() async {
+    final ngay = await showDatePicker(
+      context: context,
+      initialDate: _ngayChon,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100, 12, 31),
+    );
+    if (!mounted || ngay == null) return;
+    if (ngay.year == _ngayChon.year &&
+        ngay.month == _ngayChon.month &&
+        ngay.day == _ngayChon.day) {
+      return;
+    }
+    setState(() => _ngayChon = ngay);
+    await _taiDuLieu();
+  }
+
+  Future<void> _moChiTiet(ChuyenDi chuyen) async {
+    await widget.onChonChuyen(chuyen);
+    await _taiDuLieu();
   }
 
   Widget _buildHeaderCard(ThemeData theme) {
@@ -87,9 +112,7 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
       color: colors.surfaceContainerLow,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
-        side: BorderSide(
-          color: colors.outlineVariant.withValues(alpha: 0.6),
-        ),
+        side: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.6)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(18),
@@ -174,11 +197,19 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
                   color: colors.primary,
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  _formatNgayHienTai(),
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
+                Expanded(
+                  child: Text(
+                    _formatNgay(_ngayChon),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
+                ),
+                IconButton(
+                  key: const Key('chuyen-chon-ngay'),
+                  tooltip: 'Chọn ngày chuyến',
+                  onPressed: _dangTai ? null : _chonNgay,
+                  icon: const Icon(Icons.calendar_month_outlined),
                 ),
               ],
             ),
@@ -229,7 +260,7 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
-        onTap: () => widget.onChonChuyen(chuyen),
+        onTap: () => _moChiTiet(chuyen),
         child: Padding(
           padding: const EdgeInsets.all(18),
           child: Column(
@@ -334,7 +365,7 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
                 child: laDangChay
                     ? FilledButton.icon(
                         key: Key('btn-chuyen-action-${chuyen.id}'),
-                        onPressed: () => widget.onChonChuyen(chuyen),
+                        onPressed: () => _moChiTiet(chuyen),
                         style: FilledButton.styleFrom(
                           backgroundColor: Colors.green.shade700,
                           shape: RoundedRectangleBorder(
@@ -345,28 +376,28 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
                         label: const Text('Tiếp tục ca xe & Điểm danh'),
                       )
                     : (laHoanThanh
-                        ? OutlinedButton.icon(
-                            key: Key('btn-chuyen-action-${chuyen.id}'),
-                            onPressed: () => widget.onChonChuyen(chuyen),
-                            style: OutlinedButton.styleFrom(
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
+                          ? OutlinedButton.icon(
+                              key: Key('btn-chuyen-action-${chuyen.id}'),
+                              onPressed: () => _moChiTiet(chuyen),
+                              style: OutlinedButton.styleFrom(
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
                               ),
-                            ),
-                            icon: const Icon(Icons.history_rounded),
-                            label: const Text('Xem lịch sử điểm danh'),
-                          )
-                        : FilledButton.tonalIcon(
-                            key: Key('btn-chuyen-action-${chuyen.id}'),
-                            onPressed: () => widget.onChonChuyen(chuyen),
-                            style: FilledButton.styleFrom(
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
+                              icon: const Icon(Icons.history_rounded),
+                              label: const Text('Xem lịch sử điểm danh'),
+                            )
+                          : FilledButton.tonalIcon(
+                              key: Key('btn-chuyen-action-${chuyen.id}'),
+                              onPressed: () => _moChiTiet(chuyen),
+                              style: FilledButton.styleFrom(
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
                               ),
-                            ),
-                            icon: const Icon(Icons.play_arrow_rounded),
-                            label: const Text('Mở ca xe & Điểm danh'),
-                          )),
+                              icon: const Icon(Icons.play_arrow_rounded),
+                              label: const Text('Mở ca xe & Điểm danh'),
+                            )),
               ),
             ],
           ),
@@ -404,7 +435,7 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
             TrangThaiRong(
               refreshKey: const Key('chuyen-refresh-empty'),
               icon: Icons.directions_bus_outlined,
-              thongDiep: 'Hôm nay bạn chưa có ca xe nào được phân công.',
+              thongDiep: 'Không có ca xe nào được phân công vào ngày này.',
               onLamMoi: _taiDuLieu,
             ),
           ],

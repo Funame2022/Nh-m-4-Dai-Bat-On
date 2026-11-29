@@ -49,6 +49,7 @@ void main() {
 
     return MaterialApp(
       home: VanHanhShell(
+        key: const Key('van-hanh-shell'),
         nguoiDung: nguoiDung,
         authService: authService,
         vanHanhService: vanHanhService,

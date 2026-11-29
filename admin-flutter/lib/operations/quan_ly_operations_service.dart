@@ -608,6 +608,37 @@ class QuanLyOperationsService {
     );
   }
 
+  Future<void> xoaDiemDung(int tuyenId, int diemDungId) async {
+    final headers = await _headers();
+    final response = await _goi(
+      () => _client.delete(
+        _uri('/api/quan-ly/tuyen/$tuyenId/diem-dung/$diemDungId'),
+        headers: headers,
+      ),
+    );
+    _kiemTraThanhCong(response, {200});
+  }
+
+  Future<List<DiemDung>> sapXepDiemDung(
+    int tuyenId,
+    List<int> danhSachIds,
+  ) async {
+    final headers = await _headers(json: true);
+    final response = await _goi(
+      () => _client.put(
+        _uri('/api/quan-ly/tuyen/$tuyenId/diem-dung-thu-tu'),
+        headers: headers,
+        body: jsonEncode({'danhSachIds': danhSachIds}),
+      ),
+    );
+    _kiemTraThanhCong(response, {200});
+    return _docDanhSach(
+      response,
+      DiemDung.fromJson,
+      'Danh sách điểm dừng sau khi sắp xếp không hợp lệ.',
+    );
+  }
+
   Future<List<BaoMau>> layDanhSachBaoMau() async {
     final headers = await _headers();
     final response = await _goi(
@@ -666,24 +697,60 @@ class QuanLyOperationsService {
     required String chieu,
   }) async {
     final headers = await _headers(json: true);
-    final response = await _goi(
-      () => _client.post(
-        _uri('/api/quan-ly/dang-ky-tuyen'),
-        headers: headers,
-        body: jsonEncode({
-          'hocSinhId': hocSinhId,
-          'tuyenId': tuyenId,
-          'diemDungId': diemDungId,
-          'chieu': chieu,
-        }),
-      ),
-    );
-    _kiemTraThanhCong(response, {201});
+    final uri = _uri('/api/quan-ly/dang-ky-tuyen');
+    Future<http.Response> gui(String giaTriChieu) {
+      return _goi(
+        () => _client.post(
+          uri,
+          headers: headers,
+          body: jsonEncode({
+            'hocSinhId': hocSinhId,
+            'tuyenId': tuyenId,
+            'diemDungId': diemDungId,
+            'chieu': giaTriChieu,
+          }),
+        ),
+      );
+    }
+
+    http.Response response;
+    try {
+      response = await gui(chieu);
+      _kiemTraThanhCong(response, {201});
+    } on QuanLyApiException catch (error) {
+      final chieuCu = switch (chieu) {
+        'DON_SANG' => 'DON',
+        'TRA_CHIEU' => 'TRA',
+        _ => null,
+      };
+      if (chieuCu == null ||
+          error.statusCode != 400 ||
+          !error.message.contains('dang_ky_tuyen_chieu_check')) {
+        rethrow;
+      }
+      response = await gui(chieuCu);
+      _kiemTraThanhCong(response, {201});
+    }
     return _docMot(
       response,
       DangKyTuyen.fromJson,
       'Phản hồi đăng ký tuyến không hợp lệ.',
     );
+  }
+
+  Future<void> xoaDangKyTuyen({
+    required int hocSinhId,
+    required int tuyenId,
+    required String chieu,
+  }) async {
+    final headers = await _headers();
+    final response = await _goi(
+      () => _client.delete(
+        _uri('/api/quan-ly/dang-ky-tuyen/$hocSinhId/$tuyenId/$chieu'),
+        headers: headers,
+      ),
+    );
+    _kiemTraThanhCong(response, {200});
   }
 
   Future<List<GiamSat>> layGiamSat() async {

@@ -4,18 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:xe_truong_admin/models/nguoi_dung.dart';
-import 'package:xe_truong_admin/models/van_hanh.dart';
 import 'package:xe_truong_admin/operations/van_hanh_service.dart';
 import 'package:xe_truong_admin/screens/operations/chi_tiet_chuyen_page.dart';
 
-class FakeTokenStorage implements TokenStorage {
-  @override
-  Future<String?> readToken() async => 'test-token';
-  @override
-  Future<void> writeToken(String token) async {}
-  @override
-  Future<void> deleteToken() async {}
-}
+import '../support/fake_token_storage.dart';
 
 void main() {
   const testUser = NguoiDung(
@@ -78,7 +70,7 @@ void main() {
       );
     });
 
-    final storage = FakeTokenStorage();
+    final storage = FakeTokenStorage('test-token');
     final service = VanHanhService(client: client, storage: storage, baseUrl: 'http://api.test');
 
     return MaterialApp(
@@ -109,7 +101,10 @@ void main() {
     await tester.pumpAndSettle();
 
     // Kiểm tra bố cục ngang xuất hiện thanh cuộn header và hiển thị đầy đủ thông tin
-    expect(find.byKey(const Key('landscape-header-scroll')), findsOneWidget);
+    expect(
+      find.byKey(const PageStorageKey<String>('landscape-header-scroll')),
+      findsOneWidget,
+    );
     expect(find.byKey(const Key('card-chuyen-overview')), findsOneWidget);
     expect(find.text('Điểm dừng (2)'), findsOneWidget);
     expect(find.text('Học sinh (1)'), findsOneWidget);

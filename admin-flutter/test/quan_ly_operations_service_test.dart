@@ -324,6 +324,67 @@ void main() {
     expect(diemDung.thuTu, 3);
   });
 
+  test('sapXepDiemDung gửi danh sách id và đọc thứ tự mới', () async {
+    final storage = FakeTokenStorage('saved-token');
+    late http.Request request;
+    final client = MockClient((req) async {
+      request = req;
+      return jsonResponse([
+        {
+          'id': 10,
+          'tuyen_id': 5,
+          'thu_tu': 1,
+          'ten': 'Điểm B',
+          'vi_do': 10.3,
+          'kinh_do': 106.4,
+        },
+        {
+          'id': 9,
+          'tuyen_id': 5,
+          'thu_tu': 2,
+          'ten': 'Điểm A',
+          'vi_do': 10.1,
+          'kinh_do': 106.2,
+        },
+      ]);
+    });
+
+    final danhSach = await taoService(
+      client,
+      storage,
+    ).sapXepDiemDung(5, [10, 9]);
+
+    expect(request.method, 'PUT');
+    expect(
+      request.url.toString(),
+      'http://api.test/api/quan-ly/tuyen/5/diem-dung-thu-tu',
+    );
+    expect(request.headers['Authorization'], 'Bearer saved-token');
+    expect(jsonDecode(request.body), {
+      'danhSachIds': [10, 9],
+    });
+    expect(danhSach.map((diem) => diem.id).toList(), [10, 9]);
+    expect(danhSach.map((diem) => diem.thuTu).toList(), [1, 2]);
+  });
+
+  test('xoaDiemDung gửi DELETE tới điểm dừng trong tuyến', () async {
+    final storage = FakeTokenStorage('saved-token');
+    late http.Request request;
+    final client = MockClient((req) async {
+      request = req;
+      return jsonResponse({'thongBao': 'Đã xóa điểm dừng'});
+    });
+
+    await taoService(client, storage).xoaDiemDung(5, 10);
+
+    expect(request.method, 'DELETE');
+    expect(
+      request.url.toString(),
+      'http://api.test/api/quan-ly/tuyen/5/diem-dung/10',
+    );
+    expect(request.headers['Authorization'], 'Bearer saved-token');
+  });
+
   test('layDanhSachBaoMau đọc snake_case và bearer token', () async {
     final storage = FakeTokenStorage('saved-token');
     late http.Request request;
@@ -486,6 +547,59 @@ void main() {
     expect(dangKy.diemDungId, 9);
     expect(dangKy.chieu, 'DON_SANG');
     expect(dangKy.tenTuyen, isNull);
+  });
+
+  test('xoaDangKyTuyen xoa dung hoc sinh, tuyen va chieu', () async {
+    final storage = FakeTokenStorage('saved-token');
+    late http.Request request;
+    final client = MockClient((req) async {
+      request = req;
+      return jsonResponse({'thongBao': 'Đã xóa đăng ký'});
+    });
+
+    await taoService(
+      client,
+      storage,
+    ).xoaDangKyTuyen(hocSinhId: 7, tuyenId: 2, chieu: 'TRA_CHIEU');
+
+    expect(request.method, 'DELETE');
+    expect(
+      request.url.toString(),
+      'http://api.test/api/quan-ly/dang-ky-tuyen/7/2/TRA_CHIEU',
+    );
+    expect(request.headers['Authorization'], 'Bearer saved-token');
+  });
+
+  test('taoDangKyTuyen fallback về DON/TRA khi DB còn ràng buộc cũ', () async {
+    final storage = FakeTokenStorage('saved-token');
+    final cacChieu = <Object?>[];
+    final client = MockClient((req) async {
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      cacChieu.add(body['chieu']);
+      if (cacChieu.length == 1) {
+        return jsonResponse({
+          'loi':
+              'new row for relation "dang_ky_tuyen" violates check '
+              'constraint "dang_ky_tuyen_chieu_check"',
+        }, 400);
+      }
+      return jsonResponse({
+        'hoc_sinh_id': 1,
+        'tuyen_id': 5,
+        'diem_dung_id': 9,
+        'chieu': body['chieu'],
+      }, 201);
+    });
+
+    final dangKy = await taoService(client, storage).taoDangKyTuyen(
+      hocSinhId: 1,
+      tuyenId: 5,
+      diemDungId: 9,
+      chieu: 'DON_SANG',
+    );
+
+    expect(cacChieu, ['DON_SANG', 'DON']);
+    expect(dangKy.chieu, 'DON');
   });
 
   test('layGiamSat đọc snapshot GPS và null timestamp', () async {

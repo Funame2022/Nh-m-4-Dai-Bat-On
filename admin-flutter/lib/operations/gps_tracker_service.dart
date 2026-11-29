@@ -1,17 +1,18 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../models/van_hanh.dart';
 import 'van_hanh_service.dart';
 
-/// Dữ liệu tọa độ GPS tại một thời điểm
 @immutable
 class ViTriGps {
   const ViTriGps({
     required this.viDo,
     required this.kinhDo,
     required this.thoiDiem,
-    this.tocDo = 25.0, // km/h mặc định
+    this.tocDo = 0,
   });
 
   final double viDo;
@@ -26,142 +27,196 @@ class ViTriGps {
   String toString() => 'ViTriGps($viDo, $kinhDo, $thoiDiem)';
 }
 
-/// Dịch vụ theo dõi và truyền tọa độ GPS xe thời gian thực
+@immutable
+class GpsCoordinates {
+  const GpsCoordinates({
+    required this.latitude,
+    required this.longitude,
+    this.speedKmh = 0,
+  });
+
+  final double latitude;
+  final double longitude;
+  final double speedKmh;
+}
+
+abstract interface class GpsLocationSource {
+  Future<bool> isLocationServiceEnabled();
+  Future<LocationPermission> checkPermission();
+  Future<LocationPermission> requestPermission();
+  Stream<GpsCoordinates> get positions;
+}
+
+class _GeolocatorGpsLocationSource implements GpsLocationSource {
+  static final AndroidSettings _androidSettings = AndroidSettings(
+    accuracy: LocationAccuracy.high,
+    distanceFilter: 20,
+    intervalDuration: Duration(seconds: 5),
+    foregroundNotificationConfig: ForegroundNotificationConfig(
+      notificationTitle: 'BusCare đang chia sẻ vị trí xe',
+      notificationText: 'Vị trí được cập nhật trong chuyến đi đang chạy.',
+      notificationChannelName: 'Theo dõi GPS xe',
+      enableWakeLock: true,
+      setOngoing: true,
+    ),
+  );
+
+  @override
+  Future<bool> isLocationServiceEnabled() =>
+      Geolocator.isLocationServiceEnabled();
+
+  @override
+  Future<LocationPermission> checkPermission() =>
+      Geolocator.checkPermission();
+
+  @override
+  Future<LocationPermission> requestPermission() =>
+      Geolocator.requestPermission();
+
+  @override
+  Stream<GpsCoordinates> get positions {
+    final settings = defaultTargetPlatform == TargetPlatform.android
+        ? _androidSettings
+        : const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 20,
+          );
+    return Geolocator.getPositionStream(locationSettings: settings).map(
+      (position) => GpsCoordinates(
+        latitude: position.latitude,
+        longitude: position.longitude,
+        speedKmh: position.speed.isFinite && position.speed > 0
+            ? position.speed * 3.6
+            : 0,
+      ),
+    );
+  }
+}
+
 class GpsTrackerService {
   GpsTrackerService({
     required this.vanHanhService,
-    this.chuKy = const Duration(seconds: 5),
-  });
+    GpsLocationSource? locationSource,
+  }) : _locationSource = locationSource ?? _GeolocatorGpsLocationSource();
 
   final VanHanhService vanHanhService;
-  final Duration chuKy;
+  final GpsLocationSource _locationSource;
 
-  Timer? _timer;
+  StreamSubscription<GpsCoordinates>? _locationSubscription;
   int? _chuyenIdHienTai;
-  List<DiemDung> _loTrinh = [];
-  int _chiSoDiemHienTai = 0;
   ViTriGps? _viTriHienTai;
   bool _dangTamDung = false;
+  String? _loiGps;
 
   final StreamController<ViTriGps> _viTriController =
       StreamController<ViTriGps>.broadcast();
   final StreamController<bool> _trangThaiController =
       StreamController<bool>.broadcast();
 
-  bool get dangTracking => _timer != null && _timer!.isActive && !_dangTamDung;
+  bool get dangTracking => _locationSubscription != null && !_dangTamDung;
   bool get dangTamDung => _dangTamDung;
   ViTriGps? get viTriHienTai => _viTriHienTai;
+  String? get loiGps => _loiGps;
   Stream<ViTriGps> get viTriStream => _viTriController.stream;
   Stream<bool> get trangThaiStream => _trangThaiController.stream;
 
-  /// Bắt đầu phát tọa độ GPS theo chu kỳ cho chuyến đi
-  void batDauTracking({
+  Future<bool> batDauTracking({
     required int chuyenId,
     List<DiemDung> loTrinh = const [],
     ViTriGps? viTriBanDau,
-  }) {
-    dungTracking();
-
-    _chuyenIdHienTai = chuyenId;
-    _loTrinh = loTrinh;
-    _chiSoDiemHienTai = 0;
-    _dangTamDung = false;
-
-    // Thiết lập vị trí khởi đầu
-    if (viTriBanDau != null) {
-      _viTriHienTai = viTriBanDau;
-    } else if (loTrinh.isNotEmpty) {
-      _viTriHienTai = ViTriGps(
-        viDo: loTrinh.first.viDo,
-        kinhDo: loTrinh.first.kinhDo,
-        thoiDiem: DateTime.now(),
-      );
-    } else {
-      // Tọa độ trung tâm TP.HCM mặc định nếu không có lộ trình
-      _viTriHienTai = ViTriGps(
-        viDo: 10.7769,
-        kinhDo: 106.7009,
-        thoiDiem: DateTime.now(),
-      );
+  }) async {
+    if (_chuyenIdHienTai == chuyenId && _locationSubscription != null) {
+      return true;
     }
+    await _dungTracking();
+    _loiGps = null;
+    _viTriHienTai = null;
 
-    _viTriController.add(_viTriHienTai!);
-    _trangThaiController.add(true);
+    try {
+      if (!await _locationSource.isLocationServiceEnabled()) {
+        _loiGps = 'Hãy bật dịch vụ vị trí trên thiết bị để chia sẻ GPS.';
+        return false;
+      }
 
-    // Gửi tọa độ ban đầu ngay lập tức
-    _guiToaDoHienTai();
+      var permission = await _locationSource.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await _locationSource.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever ||
+          permission == LocationPermission.unableToDetermine) {
+        _loiGps = 'Cần cấp quyền vị trí khi dùng ứng dụng để gửi GPS.';
+        return false;
+      }
 
-    // Thiết lập timer định kỳ
-    _timer = Timer.periodic(chuKy, (_) => _buocTiepTheo());
+      _chuyenIdHienTai = chuyenId;
+      _locationSubscription = _locationSource.positions.listen(
+        _nhanToaDo,
+        onError: _xuLyLoiViTri,
+        cancelOnError: true,
+      );
+      _trangThaiController.add(true);
+      return true;
+    } catch (error) {
+      _loiGps = 'Không thể khởi động GPS: $error';
+      await _dungTracking();
+      return false;
+    }
   }
 
-  /// Tạm dừng phát GPS (ví dụ tài xế tắt tạm thời)
   void tamDung() {
+    if (_locationSubscription == null || _dangTamDung) return;
     _dangTamDung = true;
     _trangThaiController.add(false);
   }
 
-  /// Tiếp tục phát GPS
   void tiepTuc() {
-    if (_chuyenIdHienTai == null) return;
+    if (_locationSubscription == null || !_dangTamDung) return;
     _dangTamDung = false;
     _trangThaiController.add(true);
-    _guiToaDoHienTai();
   }
 
-  /// Dừng hoàn toàn việc phát tọa độ GPS
-  void dungTracking() {
-    _timer?.cancel();
-    _timer = null;
+  Future<void> dungTracking() => _dungTracking();
+
+  Future<void> _dungTracking() async {
+    final subscription = _locationSubscription;
+    _locationSubscription = null;
     _chuyenIdHienTai = null;
     _dangTamDung = false;
-    _trangThaiController.add(false);
+    if (!_trangThaiController.isClosed) _trangThaiController.add(false);
+    await subscription?.cancel();
   }
 
-  /// Tính toán tọa độ bước tiếp theo dọc theo lộ trình các trạm dừng
-  void _buocTiepTheo() {
-    if (_dangTamDung || _chuyenIdHienTai == null) return;
-
-    if (_loTrinh.length > 1) {
-      _chiSoDiemHienTai = (_chiSoDiemHienTai + 1) % _loTrinh.length;
-      final diem = _loTrinh[_chiSoDiemHienTai];
-      // Thêm một chút dao động thực tế (+- 0.0001 độ)
-      final offset = ((_chiSoDiemHienTai % 3) - 1) * 0.00008;
-      _viTriHienTai = ViTriGps(
-        viDo: diem.viDo + offset,
-        kinhDo: diem.kinhDo + offset,
-        thoiDiem: DateTime.now(),
-      );
-    } else if (_viTriHienTai != null) {
-      // Di chuyển tịnh tiến nhẹ
-      _viTriHienTai = ViTriGps(
-        viDo: _viTriHienTai!.viDo + 0.0002,
-        kinhDo: _viTriHienTai!.kinhDo + 0.0002,
-        thoiDiem: DateTime.now(),
-      );
-    }
-
-    if (_viTriHienTai != null) {
-      _viTriController.add(_viTriHienTai!);
-      _guiToaDoHienTai();
-    }
+  void _nhanToaDo(GpsCoordinates coordinates) {
+    final chuyenId = _chuyenIdHienTai;
+    if (_dangTamDung || chuyenId == null) return;
+    _viTriHienTai = ViTriGps(
+      viDo: coordinates.latitude,
+      kinhDo: coordinates.longitude,
+      thoiDiem: DateTime.now(),
+      tocDo: coordinates.speedKmh,
+    );
+    if (!_viTriController.isClosed) _viTriController.add(_viTriHienTai!);
+    unawaited(_guiToaDo(chuyenId, _viTriHienTai!));
   }
 
-  /// Gửi tọa độ hiện tại lên server qua VanHanhService
-  Future<void> _guiToaDoHienTai() async {
-    if (_chuyenIdHienTai == null || _viTriHienTai == null) return;
+  void _xuLyLoiViTri(Object error, [StackTrace? stackTrace]) {
+    _loiGps = 'Không thể nhận vị trí GPS: $error';
+    unawaited(_dungTracking());
+  }
+
+  Future<void> _guiToaDo(int chuyenId, ViTriGps viTri) async {
     try {
       await vanHanhService.capNhatViTriGps(
-        chuyenId: _chuyenIdHienTai!,
-        viDo: _viTriHienTai!.viDo,
-        kinhDo: _viTriHienTai!.kinhDo,
+        chuyenId: chuyenId,
+        viDo: viTri.viDo,
+        kinhDo: viTri.kinhDo,
       );
-    } catch (e) {
-      debugPrint('[GPS Tracker] Gửi vị trí thất bại: $e');
+    } catch (error) {
+      debugPrint('[GPS Tracker] Gửi vị trí thất bại: $error');
     }
   }
 
-  /// Gửi thủ công tọa độ chỉ định
   Future<void> guiToaDoThuCong({
     required int chuyenId,
     required double viDo,
@@ -172,18 +227,13 @@ class GpsTrackerService {
       kinhDo: kinhDo,
       thoiDiem: DateTime.now(),
     );
-    _viTriController.add(_viTriHienTai!);
-
-    await vanHanhService.capNhatViTriGps(
-      chuyenId: chuyenId,
-      viDo: viDo,
-      kinhDo: kinhDo,
-    );
+    if (!_viTriController.isClosed) _viTriController.add(_viTriHienTai!);
+    await _guiToaDo(chuyenId, _viTriHienTai!);
   }
 
-  void dispose() {
-    dungTracking();
-    _viTriController.close();
-    _trangThaiController.close();
+  Future<void> dispose() async {
+    await _dungTracking();
+    await _viTriController.close();
+    await _trangThaiController.close();
   }
 }

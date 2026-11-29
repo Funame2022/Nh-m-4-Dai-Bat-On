@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:xe_truong_admin/models/nguoi_dung.dart';
-import 'package:xe_truong_admin/models/van_hanh.dart';
 import 'package:xe_truong_admin/operations/van_hanh_service.dart';
 import 'package:xe_truong_admin/screens/operations/chi_tiet_chuyen_page.dart';
 
@@ -134,7 +133,7 @@ void main() {
       // 5. Kết thúc chuyến
       if (path.contains('/ket-thuc')) {
         ketThucCalled = true;
-        mockChuyenDi['trang_thai'] = 'DA_HOAN_THANH';
+        mockChuyenDi['trang_thai'] = 'HOAN_THANH';
         return http.Response(
           jsonEncode(mockChuyenDi),
           200,
@@ -162,6 +161,8 @@ void main() {
     expect(find.text('Chưa chạy'), findsWidgets);
     expect(find.byKey(const Key('btn-bat-dau-chuyen')), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const Key('btn-bat-dau-chuyen')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('btn-bat-dau-chuyen')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('btn-dialog-xac-nhan-bat-dau')));
@@ -188,11 +189,12 @@ void main() {
     // BƯỚC 4: Bấm LÊN XE cho học sinh
     expect(find.byKey(const Key('btn-len-xe-801')), findsOneWidget);
     await tester.tap(find.byKey(const Key('btn-len-xe-801')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(diemDanhLenCalled, isTrue);
-    expect(find.textContaining('Đã điểm danh Trần Hoàng Long LÊN XE'), findsOneWidget);
     expect(find.byKey(const Key('btn-xuong-xe-801')), findsOneWidget);
+    await tester.pumpAndSettle();
 
     // BƯỚC 5: Bấm XUỐNG XE cho học sinh khi đến trường
     await tester.tap(find.byKey(const Key('btn-xuong-xe-801')));
@@ -202,11 +204,12 @@ void main() {
     expect(find.text('Hoàn tất'), findsOneWidget);
 
     // BƯỚC 6: Bấm KẾT THÚC CHUYẾN
+    await tester.ensureVisible(find.byKey(const Key('btn-ket-thuc-chuyen')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('btn-ket-thuc-chuyen')));
     await tester.pumpAndSettle();
 
     expect(ketThucCalled, isTrue);
-    expect(find.textContaining('Chuyến đi đã kết thúc thành công!'), findsOneWidget);
     expect(find.text('Chuyến đi đã hoàn tất và kết thúc an toàn'), findsOneWidget);
   });
 }

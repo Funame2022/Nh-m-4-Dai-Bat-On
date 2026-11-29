@@ -6,9 +6,15 @@ import '../../operations/van_hanh_service.dart';
 import '../../operations/gps_tracker_service.dart';
 import '../../widgets/trang_thai_danh_sach.dart';
 import 'widgets/diem_dung_timeline_widget.dart';
-import 'widgets/hoc_sinh_item_widget.dart';
 import 'widgets/hoc_sinh_list_tab_widget.dart';
 import 'widgets/gps_live_status_widget.dart';
+
+String _formatNgay(String value) {
+  final ngay = DateTime.tryParse(value);
+  if (ngay == null) return value;
+  return '${ngay.day.toString().padLeft(2, '0')}/'
+      '${ngay.month.toString().padLeft(2, '0')}/${ngay.year}';
+}
 
 class ChiTietChuyenPage extends StatefulWidget {
   const ChiTietChuyenPage({
@@ -38,6 +44,7 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
   late TabController _tabController;
   final Set<int> _dangXuLyHocSinh = {};
   bool _dangXuLyChuyen = false;
+  bool _dangCapNhatNgay = false;
   late final GpsTrackerService _gpsTracker;
   bool _soHuuGpsTracker = false;
 
@@ -101,6 +108,59 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
     }
   }
 
+  Future<void> _doiNgayChuyen() async {
+    final chiTiet = _chiTiet;
+    if (_dangCapNhatNgay ||
+        chiTiet == null ||
+        !widget.nguoiDung.laQuanLy ||
+        !chiTiet.chuyenDi.laChuaChay) {
+      return;
+    }
+
+    final ngayHienTai =
+        DateTime.tryParse(chiTiet.chuyenDi.ngay) ?? DateTime.now();
+    final ngayMoi = await showDatePicker(
+      context: context,
+      initialDate: ngayHienTai,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100, 12, 31),
+    );
+    if (!mounted || ngayMoi == null) return;
+    if (ngayMoi.year == ngayHienTai.year &&
+        ngayMoi.month == ngayHienTai.month &&
+        ngayMoi.day == ngayHienTai.day) {
+      return;
+    }
+
+    setState(() => _dangCapNhatNgay = true);
+    try {
+      final ketQua = await widget.vanHanhService.capNhatNgayChuyen(
+        widget.chuyenId,
+        ngayMoi,
+      );
+      if (!mounted) return;
+      setState(() {
+        _chiTiet = chiTiet.copyWith(
+          chuyenDi: chiTiet.chuyenDi.copyWith(ngay: ketQua.ngay),
+        );
+      });
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Đã cập nhật ngày chuyến.')));
+    } on VanHanhApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Không thể cập nhật ngày chuyến.')),
+      );
+    } finally {
+      if (mounted) setState(() => _dangCapNhatNgay = false);
+    }
+  }
+
   /// Ghi nhận điểm danh LÊN XE cho học sinh
   Future<void> _diemDanhLenXe(HocSinhDiemDanh hs) async {
     if (_dangXuLyHocSinh.contains(hs.id)) return;
@@ -115,7 +175,7 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
       return;
     }
 
-    if (_chiTiet?.chuyenDi.trangThai == TrangThaiChuyen.daKetThuc) {
+    if (_chiTiet?.chuyenDi.trangThai == TrangThaiChuyen.hoanThanh) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Chuyến đi đã kết thúc, không thể điểm danh thêm.'),
@@ -187,7 +247,9 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
     if (!hs.daLenXe) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('${hs.hoTen} chưa lên xe, không thể điểm danh xuống xe!'),
+          content: Text(
+            '${hs.hoTen} chưa lên xe, không thể điểm danh xuống xe!',
+          ),
           backgroundColor: Colors.orange.shade800,
           behavior: SnackBarBehavior.floating,
         ),
@@ -205,7 +267,7 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
       return;
     }
 
-    if (_chiTiet?.chuyenDi.trangThai == TrangThaiChuyen.daKetThuc) {
+    if (_chiTiet?.chuyenDi.trangThai == TrangThaiChuyen.hoanThanh) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Chuyến đi đã kết thúc, không thể điểm danh thêm.'),
@@ -320,7 +382,9 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
       );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text('Chuyến đi đã bắt đầu! Chúc bạn có lộ trình an toàn.'),
+          content: const Text(
+            'Chuyến đi đã bắt đầu! Chúc bạn có lộ trình an toàn.',
+          ),
           backgroundColor: Colors.blue.shade700,
           behavior: SnackBarBehavior.floating,
         ),
@@ -346,10 +410,10 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
     final List<String> danhSachHienThi = dsChuaXuong.isNotEmpty
         ? dsChuaXuong
         : (_chiTiet?.hocSinh
-                .where((h) => !h.coDonBaoNghi && (!h.daLenXe || !h.daXuongXe))
-                .map((h) => '${h.hoTen} (${h.tenLop})')
-                .toList() ??
-            []);
+                  .where((h) => !h.coDonBaoNghi && (!h.daLenXe || !h.daXuongXe))
+                  .map((h) => '${h.hoTen} (${h.tenLop})')
+                  .toList() ??
+              []);
 
     final xacNhanBoQua = await showDialog<bool>(
       context: context,
@@ -383,9 +447,7 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                canhBao.isNotEmpty
-                    ? canhBao
-                    : 'Còn học sinh chưa được xác nhận xuống xe! Hãy kiểm tra kỹ tất cả các hàng ghế trước khi rời xe để đảm bảo không bỏ quên học sinh!',
+                canhBao.isNotEmpty ? canhBao : 'Còn học sinh chưa được xác nhận xuống xe! Hãy kiểm tra kỹ tất cả các hàng ghế trước khi rời xe để đảm bảo không bỏ quên học sinh!',
                 style: const TextStyle(fontWeight: FontWeight.w500),
               ),
               if (danhSachHienThi.isNotEmpty) ...[
@@ -410,8 +472,11 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
                             padding: const EdgeInsets.symmetric(vertical: 2),
                             child: Row(
                               children: [
-                                Icon(Icons.error_outline_rounded,
-                                    size: 14, color: Colors.red.shade700),
+                                Icon(
+                                  Icons.error_outline_rounded,
+                                  size: 14,
+                                  color: Colors.red.shade700,
+                                ),
                                 const SizedBox(width: 6),
                                 Expanded(
                                   child: Text(
@@ -442,9 +507,7 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
           ),
           FilledButton(
             key: const Key('btn-dialog-bo-qua-ket-thuc'),
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.red.shade700,
-            ),
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Bỏ qua & Kết thúc'),
           ),
@@ -624,14 +687,21 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.check_circle_rounded, color: Colors.teal.shade700, size: 18),
+            Icon(
+              Icons.check_circle_rounded,
+              color: Colors.teal.shade700,
+              size: 18,
+            ),
             const SizedBox(width: 8),
-            Text(
-              'Chuyến đi đã hoàn tất và kết thúc an toàn',
-              style: TextStyle(
-                color: Colors.teal.shade900,
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
+            Flexible(
+              child: Text(
+                'Chuyến đi đã hoàn tất và kết thúc an toàn',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.teal.shade900,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                ),
               ),
             ),
           ],
@@ -666,9 +736,7 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
       color: colors.surfaceContainerLowest,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
-        side: BorderSide(
-          color: colors.outlineVariant.withValues(alpha: 0.5),
-        ),
+        side: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.5)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -718,45 +786,86 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
               ],
             ),
             const SizedBox(height: 16),
-
-            // Lưới 4 ô thống kê học sinh
-            GridView.count(
-              crossAxisCount: 2,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: 2.5,
-              crossAxisSpacing: 8,
-              mainAxisSpacing: 8,
+            Row(
               children: [
-                _buildThongKeItem(
-                  context: context,
-                  tieuDe: 'Tổng học sinh',
-                  giaTri: '${chiTiet.tongSoHocSinh}',
-                  icon: Icons.people_alt_outlined,
+                Icon(
+                  Icons.calendar_today_outlined,
+                  size: 18,
                   color: colors.primary,
                 ),
-                _buildThongKeItem(
-                  context: context,
-                  tieuDe: 'Báo nghỉ học',
-                  giaTri: '${chiTiet.soHocSinhBaoNghi}',
-                  icon: Icons.event_busy_outlined,
-                  color: Colors.orange.shade800,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Ngày ${DateTime.tryParse(chuyen.ngay) == null ? chuyen.ngay : _formatNgay(chuyen.ngay)}',
+                    key: const Key('chuyen-ngay'),
+                    style: theme.textTheme.bodyMedium,
+                  ),
                 ),
-                _buildThongKeItem(
-                  context: context,
-                  tieuDe: 'Đang trên xe',
-                  giaTri: '${chiTiet.soHocSinhTrenXe}',
-                  icon: Icons.airline_seat_recline_normal_rounded,
-                  color: Colors.blue.shade700,
-                ),
-                _buildThongKeItem(
-                  context: context,
-                  tieuDe: 'Đã xuống xe',
-                  giaTri: '${chiTiet.soHocSinhDaXuong}',
-                  icon: Icons.check_circle_outline_rounded,
-                  color: Colors.green.shade700,
-                ),
+                if (widget.nguoiDung.laQuanLy && chuyen.laChuaChay)
+                  TextButton.icon(
+                    key: const Key('chuyen-doi-ngay'),
+                    onPressed: _dangCapNhatNgay ? null : _doiNgayChuyen,
+                    icon: _dangCapNhatNgay
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.edit_calendar_outlined),
+                    label: const Text('Đổi ngày'),
+                  ),
               ],
+            ),
+            const SizedBox(height: 16),
+
+            // Lưới 4 ô thống kê học sinh
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final soCot = constraints.maxWidth < 320 ? 1 : 2;
+                final cacO = [
+                  _buildThongKeItem(
+                    context: context,
+                    tieuDe: 'Tổng học sinh',
+                    giaTri: '${chiTiet.tongSoHocSinh}',
+                    icon: Icons.people_alt_outlined,
+                    color: colors.primary,
+                  ),
+                  _buildThongKeItem(
+                    context: context,
+                    tieuDe: 'Báo nghỉ học',
+                    giaTri: '${chiTiet.soHocSinhBaoNghi}',
+                    icon: Icons.event_busy_outlined,
+                    color: Colors.orange.shade800,
+                  ),
+                  _buildThongKeItem(
+                    context: context,
+                    tieuDe: 'Đang trên xe',
+                    giaTri: '${chiTiet.soHocSinhTrenXe}',
+                    icon: Icons.airline_seat_recline_normal_rounded,
+                    color: Colors.blue.shade700,
+                  ),
+                  _buildThongKeItem(
+                    context: context,
+                    tieuDe: 'Đã xuống xe',
+                    giaTri: '${chiTiet.soHocSinhDaXuong}',
+                    icon: Icons.check_circle_outline_rounded,
+                    color: Colors.green.shade700,
+                  ),
+                ];
+
+                return GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: soCot,
+                    mainAxisExtent: 80,
+                    crossAxisSpacing: 8,
+                    mainAxisSpacing: 8,
+                  ),
+                  itemCount: cacO.length,
+                  itemBuilder: (context, index) => cacO[index],
+                );
+              },
             ),
 
             const SizedBox(height: 16),
@@ -772,14 +881,13 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
                       viDo: vt.viDo,
                       kinhDo: vt.kinhDo,
                     );
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Đã cập nhật tọa độ GPS lên hệ thống.'),
-                          duration: Duration(seconds: 1),
-                        ),
-                      );
-                    }
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Đã cập nhật tọa độ GPS lên hệ thống.'),
+                        duration: Duration(seconds: 1),
+                      ),
+                    );
                   }
                 },
               ),
@@ -812,7 +920,8 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final initial = widget.initialChuyen;
-    final tieuDe = _chiTiet?.chuyenDi.tenTuyen ?? initial?.tenTuyen ?? 'Chi tiết ca xe';
+    final tieuDe =
+        _chiTiet?.chuyenDi.tenTuyen ?? initial?.tenTuyen ?? 'Chi tiết ca xe';
 
     return Scaffold(
       key: const Key('chi-tiet-chuyen-page'),
@@ -830,76 +939,113 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
       body: _dangTai
           ? const TrangThaiDangTai(thongDiep: 'Đang tải dữ liệu ca xe...')
           : _loi != null
-              ? TrangThaiLoi(
-                  retryKey: const Key('chi-tiet-retry'),
-                  thongDiep: _loi!,
-                  onThuLai: _taiDuLieu,
-                )
-              : _chiTiet == null
-                  ? const Center(child: Text('Không tìm thấy thông tin ca xe.'))
-                  : OrientationBuilder(
-                      builder: (context, orientation) {
-                        final laNgang = orientation == Orientation.landscape;
+          ? TrangThaiLoi(
+              retryKey: const Key('chi-tiet-retry'),
+              thongDiep: _loi!,
+              onThuLai: _taiDuLieu,
+            )
+          : _chiTiet == null
+          ? const Center(child: Text('Không tìm thấy thông tin ca xe.'))
+          : OrientationBuilder(
+              builder: (context, orientation) {
+                final laNgang = orientation == Orientation.landscape;
 
-                        final tabBar = TabBar(
-                          controller: _tabController,
-                          tabs: [
-                            Tab(
-                              icon: const Icon(Icons.alt_route_rounded, size: 20),
-                              text: 'Điểm dừng (${_chiTiet!.diemDung.length})',
-                            ),
-                            Tab(
-                              icon: const Icon(Icons.people_alt_outlined, size: 20),
-                              text: 'Học sinh (${_chiTiet!.hocSinh.length})',
-                            ),
-                          ],
-                        );
+                final tabBar = TabBar(
+                  controller: _tabController,
+                  tabs: [
+                    Tab(
+                      icon: const Icon(Icons.alt_route_rounded, size: 20),
+                      text: 'Điểm dừng (${_chiTiet!.diemDung.length})',
+                    ),
+                    Tab(
+                      icon: const Icon(Icons.people_alt_outlined, size: 20),
+                      text: 'Học sinh (${_chiTiet!.hocSinh.length})',
+                    ),
+                  ],
+                );
 
-                        final tabViews = TabBarView(
-                          controller: _tabController,
+                final tabViews = TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _buildDiemDungTab(_chiTiet!, theme),
+                    _buildHocSinhTab(_chiTiet!, theme),
+                  ],
+                );
+
+                if (laNgang) {
+                  // Bố cục tối ưu xoay ngang (Landscape Mode)
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Cột trái: Thông tin tổng quan ca xe & Nút thao tác
+                      SizedBox(
+                        width: 360,
+                        child: SingleChildScrollView(
+                          key: const PageStorageKey<String>(
+                            'landscape-header-scroll',
+                          ),
+                          child: _buildOverviewHeader(_chiTiet!, theme),
+                        ),
+                      ),
+                      const VerticalDivider(width: 1),
+                      // Cột phải: TabBar và TabBarView
+                      Expanded(
+                        child: Column(
                           children: [
-                            _buildDiemDungTab(_chiTiet!, theme),
-                            _buildHocSinhTab(_chiTiet!, theme),
-                          ],
-                        );
-
-                        if (laNgang) {
-                          // Bố cục tối ưu xoay ngang (Landscape Mode)
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              // Cột trái: Thông tin tổng quan ca xe & Nút thao tác
-                              SizedBox(
-                                width: 360,
-                                child: SingleChildScrollView(
-                                  key: const PageStorageKey<String>('landscape-header-scroll'),
-                                  child: _buildOverviewHeader(_chiTiet!, theme),
-                                ),
-                              ),
-                              const VerticalDivider(width: 1),
-                              // Cột phải: TabBar và TabBarView
-                              Expanded(
-                                child: Column(
-                                  children: [
-                                    tabBar,
-                                    Expanded(child: tabViews),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          );
-                        }
-
-                        // Bố cục xoay dọc mặc định (Portrait Mode)
-                        return Column(
-                          children: [
-                            _buildOverviewHeader(_chiTiet!, theme),
                             tabBar,
                             Expanded(child: tabViews),
                           ],
-                        );
-                      },
-                    ),
+                        ),
+                      ),
+                    ],
+                  );
+                }
+
+                // Bố cục xoay dọc mặc định (Portrait Mode)
+                return NestedScrollView(
+                  headerSliverBuilder: (context, innerBoxIsScrolled) {
+                    return [
+                      SliverToBoxAdapter(
+                        child: _buildOverviewHeader(_chiTiet!, theme),
+                      ),
+                      SliverPersistentHeader(
+                        pinned: true,
+                        delegate: _TabBarHeaderDelegate(tabBar: tabBar),
+                      ),
+                    ];
+                  },
+                  body: tabViews,
+                );
+              },
+            ),
     );
   }
+}
+
+class _TabBarHeaderDelegate extends SliverPersistentHeaderDelegate {
+  _TabBarHeaderDelegate({required this.tabBar});
+
+  final TabBar tabBar;
+
+  @override
+  double get minExtent => tabBar.preferredSize.height;
+
+  @override
+  double get maxExtent => tabBar.preferredSize.height;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return Material(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: tabBar,
+    );
+  }
+
+  @override
+  bool shouldRebuild(_TabBarHeaderDelegate oldDelegate) =>
+      oldDelegate.tabBar != tabBar;
 }

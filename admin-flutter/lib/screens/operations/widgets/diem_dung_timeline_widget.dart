@@ -267,11 +267,15 @@ class _DiemDungTimelineWidgetState extends State<DiemDungTimelineWidget>
                                   color: colors.onSurfaceVariant,
                                 ),
                                 const SizedBox(width: 2),
-                                Text(
-                                  '${d.viDo.toStringAsFixed(4)}, ${d.kinhDo.toStringAsFixed(4)}',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontSize: 11,
-                                    color: colors.onSurfaceVariant,
+                                Expanded(
+                                  child: Text(
+                                    '${d.viDo.toStringAsFixed(4)}, ${d.kinhDo.toStringAsFixed(4)}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      fontSize: 11,
+                                      color: colors.onSurfaceVariant,
+                                    ),
                                   ),
                                 ),
                               ],

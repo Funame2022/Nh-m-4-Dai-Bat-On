@@ -17,27 +17,7 @@ class GpsLiveStatusWidget extends StatefulWidget {
   State<GpsLiveStatusWidget> createState() => _GpsLiveStatusWidgetState();
 }
 
-class _GpsLiveStatusWidgetState extends State<GpsLiveStatusWidget>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _animController;
-  late Animation<double> _pulseAnim;
-
-  @override
-  void initState() {
-    super.initState();
-    _animController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 1),
-    )..repeat(reverse: true);
-    _pulseAnim = Tween<double>(begin: 0.5, end: 1.0).animate(_animController);
-  }
-
-  @override
-  void dispose() {
-    _animController.dispose();
-    super.dispose();
-  }
-
+class _GpsLiveStatusWidgetState extends State<GpsLiveStatusWidget> {
   String _dinhDangGio(DateTime dt) {
     final h = dt.hour.toString().padLeft(2, '0');
     final m = dt.minute.toString().padLeft(2, '0');
@@ -79,28 +59,28 @@ class _GpsLiveStatusWidgetState extends State<GpsLiveStatusWidget>
                 // Hàng 1: Huy hiệu GPS LIVE & Nút Bật/Tắt phát
                 Row(
                   children: [
-                    FadeTransition(
-                      opacity: dangPhat ? _pulseAnim : const AlwaysStoppedAnimation(1.0),
-                      child: Container(
-                        width: 10,
-                        height: 10,
-                        decoration: BoxDecoration(
-                          color: primaryColor,
-                          shape: BoxShape.circle,
-                        ),
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: primaryColor,
+                        shape: BoxShape.circle,
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      'GPS LIVE TRACKING',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.5,
-                        color: primaryColor,
+                    Expanded(
+                      child: Text(
+                        'GPS LIVE TRACKING',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.5,
+                          color: primaryColor,
+                        ),
                       ),
                     ),
-                    const Spacer(),
                     // Nút chuyển trạng thái Bật / Tạm dừng
                     TextButton.icon(
                       key: const Key('btn-toggle-gps-tracking'),
@@ -158,7 +138,9 @@ class _GpsLiveStatusWidgetState extends State<GpsLiveStatusWidget>
                             ),
                           ),
                           const SizedBox(height: 2),
-                          Row(
+                          Wrap(
+                            spacing: 4,
+                            runSpacing: 2,
                             children: [
                               Text(
                                 'Tốc độ: ${viTri?.tocDo.toStringAsFixed(0) ?? 0} km/h',
@@ -167,15 +149,14 @@ class _GpsLiveStatusWidgetState extends State<GpsLiveStatusWidget>
                                   fontSize: 11,
                                 ),
                               ),
-                              if (viTri != null) ...[
+                              if (viTri != null)
                                 Text(
-                                  ' • Cập nhật: ${_dinhDangGio(viTri.thoiDiem)}',
+                                  '• Cập nhật: ${_dinhDangGio(viTri.thoiDiem)}',
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: colors.onSurfaceVariant,
                                     fontSize: 11,
                                   ),
                                 ),
-                              ],
                             ],
                           ),
                         ],

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
-import '../widgets/ui_effects.dart';
 
 /// Màn hình Lịch sử đi xe theo tháng (ListView.builder từ API)
 class HistoryScreen extends StatefulWidget {
@@ -57,9 +56,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         return false;
       }
       final hsId = tb['hoc_sinh_id'];
-      if (hsId != null && int.tryParse(hsId.toString()) != widget.hocSinhId) {
-        return false;
-      }
+      if (hsId != null && hsId != widget.hocSinhId) return false;
 
       final taoLuc = tb['tao_luc'] as String?;
       if (taoLuc == null) return false;
@@ -146,7 +143,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               future: _futureThongBao,
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const ShimmerListPlaceholder(itemCount: 4);
+                  return const Center(child: CircularProgressIndicator());
                 }
                 if (snapshot.hasError) {
                   return Center(

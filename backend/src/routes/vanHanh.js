@@ -20,7 +20,20 @@ async function kiemTraQuyenChuyen(chuyenId, nguoiDung) {
   return kq.rows.length > 0;
 }
 
+function ngayIsoHopLe(ngay) {
+  if (typeof ngay !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(ngay)) {
+    return false;
+  }
+  const parsed = new Date(`${ngay}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === ngay;
+}
+
 router.get('/chuyen-hom-nay', async (req, res) => {
+  const ngay = req.query.ngay;
+  if (ngay !== undefined && !ngayIsoHopLe(ngay)) {
+    return res.status(400).json({ loi: 'Ngày phải theo định dạng YYYY-MM-DD hợp lệ.' });
+  }
+
   const kq = await truyVan(`
     SELECT cd.*, t.ten_tuyen, x.bien_so
     FROM chuyen_di cd
@@ -28,11 +41,45 @@ router.get('/chuyen-hom-nay', async (req, res) => {
     JOIN xe x ON t.xe_id = x.id
     LEFT JOIN tai_xe tx ON t.tai_xe_id = tx.id
     LEFT JOIN bao_mau bm ON t.bao_mau_id = bm.id
-    WHERE cd.ngay = CURRENT_DATE
+    WHERE cd.ngay = COALESCE($3::date, CURRENT_DATE)
       AND (tx.nguoi_dung_id = $1 OR bm.nguoi_dung_id = $1 OR $2 = 'QUAN_LY')
     ORDER BY cd.chieu ASC
-  `, [req.nguoiDung.id, req.nguoiDung.vaiTro]);
+  `, [req.nguoiDung.id, req.nguoiDung.vaiTro, ngay || null]);
   res.json(kq.rows);
+});
+
+router.put('/chuyen/:id/ngay', async (req, res) => {
+  if (req.nguoiDung.vaiTro !== 'QUAN_LY') {
+    return res.status(403).json({ loi: 'Chỉ quản lý được đổi ngày chuyến.' });
+  }
+
+  const { id } = req.params;
+  const { ngay } = req.body || {};
+  if (!/^[1-9]\d*$/.test(id) || !ngayIsoHopLe(ngay)) {
+    return res.status(400).json({ loi: 'Mã chuyến hoặc ngày không hợp lệ.' });
+  }
+
+  try {
+    const capNhat = await truyVan(
+      `UPDATE chuyen_di
+       SET ngay = $1::date
+       WHERE id = $2 AND trang_thai = 'CHUA_CHAY'
+       RETURNING *`,
+      [ngay, id],
+    );
+    if (capNhat.rows[0]) return res.json(capNhat.rows[0]);
+
+    const hienTai = await truyVan(
+      'SELECT trang_thai FROM chuyen_di WHERE id = $1',
+      [id],
+    );
+    if (!hienTai.rows[0]) {
+      return res.status(404).json({ loi: 'Không tìm thấy chuyến đi.' });
+    }
+    return res.status(409).json({ loi: 'Chỉ có thể đổi ngày chuyến chưa chạy.' });
+  } catch (_) {
+    return res.status(500).json({ loi: 'Không thể cập nhật ngày chuyến.' });
+  }
 });
 
 router.get('/chuyen/:id', async (req, res) => {
@@ -93,6 +140,9 @@ router.post('/chuyen/:id/ket-thuc', async (req, res) => {
     return res.status(403).json({ loi: 'Không có quyền kết thúc chuyến này' });
   }
 
+  const boQua =
+    req.query.boQua === 'true' || req.body?.boQua === true;
+
   // Kiểm tra TẤT CẢ học sinh đăng ký trên chuyến: phải (Đã lên & Đã xuống) HOẶC (Có đơn báo nghỉ)
   const chuaHoanTat = await truyVan(`
     SELECT hs.ho_ten,
@@ -110,7 +160,7 @@ router.post('/chuyen/:id/ket-thuc', async (req, res) => {
       )
   `, [req.params.id]);
 
-  if (chuaHoanTat.rows.length > 0) {
+  if (!boQua && chuaHoanTat.rows.length > 0) {
     const chiTiet = chuaHoanTat.rows.map(
       (r) => `${r.ho_ten} (${r.da_len ? 'chưa xuống xe' : 'chưa điểm danh lên xe'})`
     );

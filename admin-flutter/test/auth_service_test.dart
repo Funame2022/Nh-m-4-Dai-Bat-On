@@ -194,11 +194,30 @@ void main() {
       expect(storage.clearCount, 1);
     });
 
-    test('vai trò không phải QUAN_LY bị xóa phiên', () async {
+    test('vai trò không có quyền admin bị xóa phiên', () async {
       final storage = FakeTokenStorage('saved-token');
       final client = MockClient(
         (_) async => jsonResponse({
           'id': 2,
+          'email': 'phuhuynh@xetruong.vn',
+          'ho_ten': 'Nguyễn Thị Phụ Huynh',
+          'sdt': '0901000002',
+          'vai_tro': 'PHU_HUYNH',
+        }, 200),
+      );
+
+      final nguoiDung = await taoAuthService(client, storage).restoreSession();
+
+      expect(nguoiDung, isNull);
+      expect(storage.token, isNull);
+      expect(storage.clearCount, 1);
+    });
+
+    test('vai trò tài xế được khôi phục phiên trên app vận hành', () async {
+      final storage = FakeTokenStorage('saved-token');
+      final client = MockClient(
+        (_) async => jsonResponse({
+          'id': 5,
           'email': 'taixe@xetruong.vn',
           'ho_ten': 'Trần Văn Tài Xế',
           'sdt': '0901000002',
@@ -208,9 +227,9 @@ void main() {
 
       final nguoiDung = await taoAuthService(client, storage).restoreSession();
 
-      expect(nguoiDung, isNull);
-      expect(storage.token, isNull);
-      expect(storage.clearCount, 1);
+      expect(nguoiDung?.vaiTro, 'TAI_XE');
+      expect(storage.token, 'saved-token');
+      expect(storage.clearCount, 0);
     });
 
     test('lỗi mạng là retryable và giữ token để thử lại', () async {

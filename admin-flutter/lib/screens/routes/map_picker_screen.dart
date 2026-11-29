@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
+/// Màn hình chọn vị trí điểm dừng bằng cách kéo bản đồ dưới ghim cố định.
 class MapPickerScreen extends StatefulWidget {
   const MapPickerScreen({super.key, this.initial});
 

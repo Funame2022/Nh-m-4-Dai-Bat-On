@@ -86,6 +86,11 @@ void main() {
     expect(find.text('Nguyễn Văn An'), findsOneWidget);
     expect(find.text('Trần Bảo Ngọc'), findsOneWidget);
     expect(find.text('Lê Hoàng Nam'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Phạm Minh Khôi'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('Phạm Minh Khôi'), findsOneWidget);
   });
 
@@ -136,6 +141,7 @@ void main() {
     expect(find.text('Lê Hoàng Nam'), findsNothing);
 
     // 2. Lọc Báo nghỉ
+    await tester.ensureVisible(find.byKey(const Key('filter-chip-bao-nghi')));
     await tester.tap(find.byKey(const Key('filter-chip-bao-nghi')));
     await tester.pumpAndSettle();
 
@@ -156,6 +162,11 @@ void main() {
     expect(find.text('Nguyễn Văn An'), findsOneWidget);
     expect(find.text('Trần Bảo Ngọc'), findsOneWidget);
     expect(find.text('Lê Hoàng Nam'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Phạm Minh Khôi'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('Phạm Minh Khôi'), findsOneWidget);
   });
 }

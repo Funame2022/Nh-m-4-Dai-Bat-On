@@ -7,6 +7,11 @@ import '../auth/token_storage.dart';
 import '../config/api_config.dart';
 import '../models/van_hanh.dart';
 
+String _ngayIso(DateTime value) =>
+    '${value.year.toString().padLeft(4, '0')}-'
+    '${value.month.toString().padLeft(2, '0')}-'
+    '${value.day.toString().padLeft(2, '0')}';
+
 /// Lỗi xảy ra khi gọi API Vận hành & Điểm danh
 class VanHanhApiException implements Exception {
   const VanHanhApiException(this.statusCode, this.message);
@@ -37,10 +42,15 @@ class VanHanhService {
     required http.Client client,
     required TokenStorage storage,
     required String baseUrl,
+    Future<void> Function()? onTokenExpired,
+  }) : this._(client, storage, baseUrl.trim(), onTokenExpired);
+
+  VanHanhService._(
+    this._client,
+    this._storage,
+    this._baseUrl,
     this.onTokenExpired,
-  })  : _client = client,
-        _storage = storage,
-        _baseUrl = baseUrl.trim();
+  );
 
   final http.Client _client;
   final TokenStorage _storage;
@@ -92,9 +102,8 @@ class VanHanhService {
         // Xử lý cảnh báo 409 khi kết thúc chuyến
         if (response.statusCode == 409 && json['canhBao'] != null) {
           final canhBao = json['canhBao'].toString();
-          final rawList = json['danhSachChuaHoanTat'] ??
-              json['danhSachChuaXuong'] ??
-              [];
+          final rawList =
+              json['danhSachChuaHoanTat'] ?? json['danhSachChuaXuong'] ?? [];
           final dsChuaXuong = (rawList as List)
               .map((e) => e.toString())
               .toList();
@@ -114,7 +123,7 @@ class VanHanhService {
   }
 
   /// Lấy danh sách các chuyến đi được phân công trong ngày hôm nay
-  Future<List<ChuyenDi>> layDanhSachChuyenHomNay() async {
+  Future<List<ChuyenDi>> layDanhSachChuyenHomNay({DateTime? ngay}) async {
     if (!daCauHinh) {
       throw const VanHanhApiException(0, ApiConfig.thongDiepChuaCauHinh);
     }
@@ -122,8 +131,14 @@ class VanHanhService {
     final headers = await _headers();
     http.Response response;
     try {
+      final uri = _uri('/api/van-hanh/chuyen-hom-nay');
       response = await _client
-          .get(_uri('/api/van-hanh/chuyen-hom-nay'), headers: headers)
+          .get(
+            ngay == null
+                ? uri
+                : uri.replace(queryParameters: {'ngay': _ngayIso(ngay)}),
+            headers: headers,
+          )
           .timeout(_timeout);
     } on Exception catch (e) {
       throw VanHanhApiException(0, 'Lỗi kết nối máy chủ: $e');
@@ -142,6 +157,40 @@ class VanHanhService {
       throw const VanHanhApiException(
         500,
         'Dữ liệu danh sách chuyến đi không đúng định dạng.',
+      );
+    }
+  }
+
+  Future<ChuyenDi> capNhatNgayChuyen(int chuyenId, DateTime ngay) async {
+    if (!daCauHinh) {
+      throw const VanHanhApiException(0, ApiConfig.thongDiepChuaCauHinh);
+    }
+
+    final headers = await _headers();
+    http.Response response;
+    try {
+      response = await _client
+          .put(
+            _uri('/api/van-hanh/chuyen/$chuyenId/ngay'),
+            headers: headers,
+            body: jsonEncode({'ngay': _ngayIso(ngay)}),
+          )
+          .timeout(_timeout);
+    } on Exception catch (e) {
+      throw VanHanhApiException(0, 'Lỗi kết nối máy chủ: $e');
+    }
+
+    if (response.statusCode != 200) {
+      _xuLyLoi(response);
+    }
+
+    try {
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
+      return ChuyenDi.fromJson(json);
+    } catch (_) {
+      throw const VanHanhApiException(
+        500,
+        'Dữ liệu phản hồi cập nhật ngày chuyến không hợp lệ.',
       );
     }
   }
@@ -187,7 +236,10 @@ class VanHanhService {
     http.Response response;
     try {
       response = await _client
-          .post(_uri('/api/van-hanh/chuyen/$chuyenId/bat-dau'), headers: headers)
+          .post(
+            _uri('/api/van-hanh/chuyen/$chuyenId/bat-dau'),
+            headers: headers,
+          )
           .timeout(_timeout);
     } on Exception catch (e) {
       throw VanHanhApiException(0, 'Lỗi kết nối máy chủ: $e');
@@ -217,9 +269,10 @@ class VanHanhService {
     final headers = await _headers();
     http.Response response;
     try {
+      final uri = _uri('/api/van-hanh/chuyen/$chuyenId/ket-thuc');
       response = await _client
           .post(
-            _uri('/api/van-hanh/chuyen/$chuyenId/ket-thuc'),
+            boQua ? uri.replace(queryParameters: const {'boQua': 'true'}) : uri,
             headers: headers,
             body: jsonEncode({'boQua': boQua}),
           )

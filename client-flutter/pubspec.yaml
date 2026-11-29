@@ -1,5 +1,5 @@
 name: school_bus_client
-description: "BusCare Parent - Ứng dụng phụ huynh theo dõi xe đưa đón học sinh (Nhóm 09 - Đề 7)."
+description: "BusCare Parent - Ứng dụng phụ huynh theo dõi xe đưa đón học sinh (Nhóm 01 - Đề 7)."
 publish_to: 'none'
 
 version: 1.0.0+1
@@ -13,10 +13,9 @@ dependencies:
   cupertino_icons: ^1.0.8
   shared_preferences: ^2.2.0
   http: ^1.2.0
+  web_socket_channel: ^3.0.3
   flutter_map: ^7.0.2
   latlong2: ^0.9.1
-  image_picker: ^1.1.2
-  qr_flutter: ^4.1.0
 
 dev_dependencies:
   flutter_test:

@@ -100,7 +100,6 @@ class _AdminShellState extends State<AdminShell> {
         final noiDung = _trangHienTai();
 
         return Scaffold(
-          key: const Key('admin-shell'),
           appBar: AppBar(
             leading: rong
                 ? null

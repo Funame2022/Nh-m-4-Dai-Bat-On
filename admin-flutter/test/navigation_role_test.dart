@@ -163,6 +163,10 @@ void main() {
     await tester.tap(find.byIcon(Icons.logout_rounded));
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const Key('dialog-logout-confirm')), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Đăng xuất'));
+    await tester.pumpAndSettle();
+
     expect(find.byKey(const Key('van-hanh-shell')), findsNothing);
     expect(find.byKey(const Key('login-submit')), findsOneWidget);
     expect(storage.token, isNull);

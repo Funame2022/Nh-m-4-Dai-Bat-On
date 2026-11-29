@@ -11,9 +11,13 @@ class AuthHttpInterceptor extends http.BaseClient {
     required http.Client inner,
     required TokenStorage storage,
     required void Function() onSessionExpired,
-  })  : _inner = inner,
-        _storage = storage,
-        _onSessionExpired = onSessionExpired;
+  }) : this._(inner, storage, onSessionExpired);
+
+  AuthHttpInterceptor._(
+    this._inner,
+    this._storage,
+    this._onSessionExpired,
+  );
 
   final http.Client _inner;
   final TokenStorage _storage;

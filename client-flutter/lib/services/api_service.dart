@@ -1,5 +1,4 @@
 import 'dart:convert';
-
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -14,6 +13,7 @@ class SessionExpiredException implements Exception {
 
 class ApiService {
   static const String baseUrl = 'https://nh-m-4-dai-bat-on.onrender.com';
+  static const String logTag = 'BusCare_Nhom09';
   static const Duration _timeout = Duration(seconds: 90);
 
   // ─── Headers tự động gắn Token ────────────────────────────────────────────
@@ -21,7 +21,7 @@ class ApiService {
     final prefs = await SharedPreferences.getInstance();
     final token = prefs.getString('token') ?? '';
     return {
-      'Content-Type': 'application/json',
+      'Content-Type': 'application/json; charset=utf-8',
       if (token.isNotEmpty) 'Authorization': 'Bearer $token',
     };
   }
@@ -30,11 +30,6 @@ class ApiService {
     final prefs = await SharedPreferences.getInstance();
     final token = prefs.getString('token') ?? '';
     return token.isNotEmpty;
-  }
-
-  static Future<String?> readToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('token');
   }
 
   // ─── Theme Mode (đồng bộ với admin-flutter) ───────────────────────────────
@@ -48,11 +43,25 @@ class ApiService {
     await prefs.setString('theme_mode', mode);
   }
 
+  // ─── Ảnh đại diện phụ huynh (lưu base64 cục bộ) ────────────────────────────
+  static Future<String?> getParentAvatarBase64() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('parent_avatar_b64');
+  }
+
+  static Future<void> saveParentAvatarBase64(String b64) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('parent_avatar_b64', b64);
+  }
+
+  static Future<void> clearParentAvatar() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('parent_avatar_b64');
+  }
+
   // ─── 1. Đăng nhập ─────────────────────────────────────────────────────────
   static Future<Map<String, dynamic>> login(
-    String email,
-    String matKhau,
-  ) async {
+      String email, String matKhau) async {
     try {
       final response = await http
           .post(
@@ -67,9 +76,7 @@ class ApiService {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('token', decoded['token'] ?? '');
         await prefs.setString(
-          'nguoiDung',
-          jsonEncode(decoded['nguoiDung'] ?? {}),
-        );
+            'nguoiDung', jsonEncode(decoded['nguoiDung'] ?? {}));
         return {'ok': true, 'data': decoded};
       }
       return {
@@ -108,16 +115,13 @@ class ApiService {
       final data =
           jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        'nguoiDung',
-        jsonEncode({
-          'id': data['id'],
-          'email': data['email'],
-          'hoTen': data['ho_ten'],
-          'sdt': data['sdt'],
-          'vaiTro': data['vai_tro'],
-        }),
-      );
+      await prefs.setString('nguoiDung', jsonEncode({
+        'id': data['id'],
+        'email': data['email'],
+        'hoTen': data['ho_ten'],
+        'sdt': data['sdt'],
+        'vaiTro': data['vai_tro'],
+      }));
       return data;
     }
     return null;
@@ -136,16 +140,13 @@ class ApiService {
       final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       if (response.statusCode == 200) {
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(
-          'nguoiDung',
-          jsonEncode({
-            'id': decoded['id'],
-            'email': decoded['email'],
-            'hoTen': decoded['ho_ten'],
-            'sdt': decoded['sdt'],
-            'vaiTro': decoded['vai_tro'],
-          }),
-        );
+        await prefs.setString('nguoiDung', jsonEncode({
+          'id': decoded['id'],
+          'email': decoded['email'],
+          'hoTen': decoded['ho_ten'],
+          'sdt': decoded['sdt'],
+          'vaiTro': decoded['vai_tro'],
+        }));
         return null;
       }
       return decoded['loi']?.toString() ?? 'Không thể cập nhật tên';
@@ -157,9 +158,7 @@ class ApiService {
   }
 
   static Future<String?> changePassword(
-    String matKhauHienTai,
-    String matKhauMoi,
-  ) async {
+      String matKhauHienTai, String matKhauMoi) async {
     try {
       final response = await http
           .patch(
@@ -218,10 +217,7 @@ class ApiService {
 
   // ─── 6. Gửi đơn báo nghỉ ──────────────────────────────────────────────────
   static Future<bool> postBaoNghi(
-    int hocSinhId,
-    String ngay,
-    String lyDo,
-  ) async {
+      int hocSinhId, String ngay, String lyDo) async {
     final response = await http
         .post(
           Uri.parse('$baseUrl/api/phu-huynh/bao-nghi'),
@@ -293,8 +289,7 @@ class ApiService {
   }
 
   static Future<Map<String, bool>> updateNotificationSettings(
-    Map<String, bool> preferences,
-  ) async {
+      Map<String, bool> preferences) async {
     final response = await http
         .put(
           Uri.parse('$baseUrl/api/phu-huynh/thong-bao/cai-dat'),
@@ -311,37 +306,89 @@ class ApiService {
     throw Exception('Không thể lưu cài đặt thông báo');
   }
 
-  // ─── 9. Ghi chú một chiều tới bảo mẫu (lưu theo học sinh + ngày) ───────────
+  // ─── 9. Ghi chú một chiều tới bảo mẫu (ưu tiên API server, fallback cục bộ) ─
   static Future<List<Map<String, String>>> getNotesForChild(
-    int hocSinhId,
-  ) async {
+      int hocSinhId) async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString('notes_hs_$hocSinhId');
-    if (raw == null || raw.isEmpty) return [];
-    final List list = jsonDecode(raw) as List;
-    return list.map((e) => Map<String, String>.from(e as Map)).toList();
+    final localNotes = (raw == null || raw.isEmpty)
+        ? <Map<String, String>>[]
+        : (jsonDecode(raw) as List)
+            .map((e) => Map<String, String>.from(e as Map))
+            .toList();
+
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/api/phu-huynh/ghi-chu?hocSinhId=$hocSinhId'),
+            headers: await _headers(),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) {
+        final List serverList =
+            jsonDecode(utf8.decode(res.bodyBytes)) as List;
+        return serverList.map((e) {
+          final m = e as Map<String, dynamic>;
+          return {
+            'noiDung': m['noi_dung']?.toString() ?? m['noiDung']?.toString() ?? '',
+            'nguoiNhan': m['nguoi_nhan']?.toString() ?? 'Bảo mẫu',
+            'thoiGian': m['tao_luc']?.toString() ?? '',
+            'synced': 'true',
+          };
+        }).toList();
+      }
+    } catch (_) {}
+
+    return localNotes;
   }
 
-  static Future<void> addNoteForChild(
-    int hocSinhId,
-    String noiDung,
-    String nguoiNhan,
-  ) async {
-    final notes = await getNotesForChild(hocSinhId);
+  static Future<bool> addNoteForChild(
+      int hocSinhId, String noiDung, String nguoiNhan) async {
+    bool synced = false;
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/api/phu-huynh/ghi-chu'),
+            headers: await _headers(),
+            body: jsonEncode({
+              'hocSinhId': hocSinhId,
+              'noiDung': noiDung,
+              'nguoiNhan': nguoiNhan,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200 || res.statusCode == 201) {
+        synced = true;
+      }
+    } catch (_) {}
+
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('notes_hs_$hocSinhId');
+    final notes = (raw == null || raw.isEmpty)
+        ? <Map<String, String>>[]
+        : (jsonDecode(raw) as List)
+            .map((e) => Map<String, String>.from(e as Map))
+            .toList();
+
     notes.insert(0, {
       'noiDung': noiDung,
       'nguoiNhan': nguoiNhan,
       'thoiGian': DateTime.now().toIso8601String(),
+      'synced': synced ? 'true' : 'false',
     });
-    final prefs = await SharedPreferences.getInstance();
     await prefs.setString('notes_hs_$hocSinhId', jsonEncode(notes));
+    return synced;
   }
 
   static Future<void> deleteNoteForChild(int hocSinhId, int index) async {
-    final notes = await getNotesForChild(hocSinhId);
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('notes_hs_$hocSinhId');
+    if (raw == null || raw.isEmpty) return;
+    final notes = (jsonDecode(raw) as List)
+        .map((e) => Map<String, String>.from(e as Map))
+        .toList();
     if (index >= 0 && index < notes.length) {
       notes.removeAt(index);
-      final prefs = await SharedPreferences.getInstance();
       await prefs.setString('notes_hs_$hocSinhId', jsonEncode(notes));
     }
   }

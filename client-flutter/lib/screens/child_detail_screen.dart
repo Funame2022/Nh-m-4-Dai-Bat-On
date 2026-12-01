@@ -1,12 +1,9 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
-
 import '../services/api_service.dart';
-import '../services/parent_realtime_service.dart';
-import '../services/parent_tracking_data.dart';
+import '../theme/app_theme.dart';
+import '../widgets/ui_effects.dart';
 import 'bao_nghi_screen.dart';
 import 'bus_map_screen.dart';
 import 'history_screen.dart';
@@ -21,8 +18,6 @@ class ChildDetailScreen extends StatefulWidget {
   final String? tenLop;
   final String? tenTruong;
   final Future<void> Function() onSessionExpired;
-  final Future<List<dynamic>> Function(int hocSinhId)? trackingLoader;
-  final ParentRealtimeService? realtimeService;
 
   const ChildDetailScreen({
     super.key,
@@ -32,141 +27,46 @@ class ChildDetailScreen extends StatefulWidget {
     this.tenLop,
     this.tenTruong,
     required this.onSessionExpired,
-    this.trackingLoader,
-    this.realtimeService,
   });
 
   @override
   State<ChildDetailScreen> createState() => _ChildDetailScreenState();
 }
 
-class _ChildDetailScreenState extends State<ChildDetailScreen>
-    with WidgetsBindingObserver {
+class _ChildDetailScreenState extends State<ChildDetailScreen> {
   late Future<List<dynamic>> _futureTracking;
-  List<dynamic>? _trackingData;
-  ParentRealtimeService? _realtimeService;
-  StreamSubscription<ParentRealtimeEvent>? _realtimeSubscription;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _futureTracking = _loadTracking();
-    _realtimeService = widget.realtimeService ?? _createRealtimeService();
-    unawaited(_connectAfterSnapshot());
   }
-
-  @override
-  void didUpdateWidget(covariant ChildDetailScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.hocSinhId != widget.hocSinhId) {
-      unawaited(_closeRealtime());
-      _trackingData = null;
-      _futureTracking = _loadTracking();
-      _realtimeService = widget.realtimeService ?? _createRealtimeService();
-      unawaited(_connectAfterSnapshot());
-    }
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    unawaited(_closeRealtime());
-    super.dispose();
-  }
-
-  ParentRealtimeService _createRealtimeService() => ParentRealtimeService(
-    hocSinhId: widget.hocSinhId,
-    baseUrl: ApiService.baseUrl,
-    tokenProvider: ApiService.readToken,
-  );
 
   Future<List<dynamic>> _loadTracking() async {
     try {
-      final loader = widget.trackingLoader;
-      final tracking =
-          await (loader?.call(widget.hocSinhId) ??
-              ApiService.getTracking(widget.hocSinhId));
-      _trackingData = tracking;
-      return tracking;
+      return await ApiService.getTracking(widget.hocSinhId);
     } on SessionExpiredException {
       await widget.onSessionExpired();
-      _trackingData = [];
       return [];
     }
   }
 
-  Future<void> _refresh() async {
-    if (!mounted) return;
-    final request = _loadTracking();
-    setState(() {
-      _futureTracking = request;
-    });
-    try {
-      await request;
-    } catch (_) {}
-  }
-
-  Future<void> _connectAfterSnapshot() async {
-    try {
-      await _futureTracking;
-    } catch (_) {}
-    if (!mounted) return;
-    final realtime = _realtimeService;
-    if (realtime == null) return;
-    _realtimeSubscription = realtime.events.listen(_handleRealtimeEvent);
-    realtime.connect();
-  }
-
-  Future<void> _closeRealtime() async {
-    final subscription = _realtimeSubscription;
-    _realtimeSubscription = null;
-    final realtime = _realtimeService;
-    _realtimeService = null;
-    await subscription?.cancel();
-    await realtime?.close();
-  }
-
-  void _handleRealtimeEvent(ParentRealtimeEvent event) {
-    switch (event.type) {
-      case 'connected':
-      case 'trip_updated':
-      case 'attendance_updated':
-      case 'absence_updated':
-        unawaited(_refresh());
-        break;
-      case 'gps_updated':
-        _applyGpsUpdate(event.data);
-        break;
-    }
-  }
-
-  void _applyGpsUpdate(Map<String, dynamic> data) {
-    final current = _trackingData;
-    if (current == null) return;
-    final updated = applyGpsUpdateToTracking(current, data);
-    if (identical(updated, current)) return;
-    _trackingData = updated;
+  void _refresh() {
     if (!mounted) return;
     setState(() {
-      _futureTracking = Future.value(updated);
+      _futureTracking = _loadTracking();
     });
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) return;
-    unawaited(_refresh());
-    unawaited(_realtimeService?.reconnect() ?? Future<void>.value());
   }
 
   Future<void> _openBaoNghi() async {
     // Điều hướng và nhận kết quả trả về từ màn hình BaoNghiScreen (tiêu chí C.2.2)
     final submitted = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(
-        builder: (_) =>
-            BaoNghiScreen(hocSinhId: widget.hocSinhId, hoTen: widget.hoTen),
+      SmoothPageRoute(
+        page: BaoNghiScreen(
+          hocSinhId: widget.hocSinhId,
+          hoTen: widget.hoTen,
+        ),
       ),
     );
     if (!mounted) return;
@@ -200,23 +100,21 @@ class _ChildDetailScreenState extends State<ChildDetailScreen>
       body: FutureBuilder<List<dynamic>>(
         future: _futureTracking,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting &&
-              !snapshot.hasData &&
-              _trackingData == null) {
-            return const Center(child: CircularProgressIndicator());
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Padding(
+              padding: EdgeInsets.only(top: 16),
+              child: ShimmerListPlaceholder(itemCount: 4, itemHeight: 100),
+            );
           }
-          if (snapshot.hasError && !snapshot.hasData && _trackingData == null) {
+          if (snapshot.hasError) {
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(
-                      Icons.wifi_off_rounded,
-                      size: 56,
-                      color: scheme.outline,
-                    ),
+                    Icon(Icons.wifi_off_rounded,
+                        size: 56, color: scheme.outline),
                     const SizedBox(height: 12),
                     const Text('Lỗi kết nối máy chủ'),
                     const SizedBox(height: 12),
@@ -231,13 +129,13 @@ class _ChildDetailScreenState extends State<ChildDetailScreen>
             );
           }
 
-          final trackingList = _trackingData ?? snapshot.data ?? [];
+          final trackingList = snapshot.data ?? [];
           final firstTrip = trackingList.isNotEmpty
               ? trackingList.first as Map<String, dynamic>
               : null;
 
           return RefreshIndicator(
-            onRefresh: _refresh,
+            onRefresh: () async => _refresh(),
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
               children: [
@@ -261,8 +159,8 @@ class _ChildDetailScreenState extends State<ChildDetailScreen>
                       onTap: () {
                         Navigator.push(
                           context,
-                          MaterialPageRoute(
-                            builder: (_) => RouteDetailScreen(
+                          SmoothPageRoute(
+                            page: RouteDetailScreen(
                               hocSinhId: widget.hocSinhId,
                               hoTen: widget.hoTen,
                               trackingList: trackingList,
@@ -278,8 +176,8 @@ class _ChildDetailScreenState extends State<ChildDetailScreen>
                       onTap: () {
                         Navigator.push(
                           context,
-                          MaterialPageRoute(
-                            builder: (_) => HistoryScreen(
+                          SmoothPageRoute(
+                            page: HistoryScreen(
                               hocSinhId: widget.hocSinhId,
                               hoTen: widget.hoTen,
                               onSessionExpired: widget.onSessionExpired,
@@ -295,8 +193,8 @@ class _ChildDetailScreenState extends State<ChildDetailScreen>
                       onTap: () {
                         Navigator.push(
                           context,
-                          MaterialPageRoute(
-                            builder: (_) => NoteBaoMauScreen(
+                          SmoothPageRoute(
+                            page: NoteBaoMauScreen(
                               hocSinhId: widget.hocSinhId,
                               hoTen: widget.hoTen,
                               tenTuyen: firstTrip?['ten_tuyen']?.toString(),
@@ -326,10 +224,8 @@ class _ChildDetailScreenState extends State<ChildDetailScreen>
                       padding: const EdgeInsets.all(20),
                       child: Row(
                         children: [
-                          Icon(
-                            Icons.info_outline_rounded,
-                            color: scheme.primary,
-                          ),
+                          Icon(Icons.info_outline_rounded,
+                              color: scheme.primary),
                           const SizedBox(width: 12),
                           const Expanded(
                             child: Text(
@@ -341,7 +237,8 @@ class _ChildDetailScreenState extends State<ChildDetailScreen>
                     ),
                   )
                 else
-                  ...trackingList.map((item) => _buildTripCard(context, item)),
+                  ...trackingList
+                      .map((item) => _buildTripCard(context, item)),
               ],
             ),
           );
@@ -357,50 +254,48 @@ class _ChildDetailScreenState extends State<ChildDetailScreen>
         padding: const EdgeInsets.all(14),
         child: Row(
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: url.isEmpty
-                  ? Container(
-                      width: 56,
-                      height: 56,
-                      color: scheme.primaryContainer,
-                      child: Icon(
-                        Icons.face_rounded,
-                        size: 32,
-                        color: scheme.onPrimaryContainer,
-                      ),
-                    )
-                  : Image.network(
-                      url,
-                      width: 56,
-                      height: 56,
-                      fit: BoxFit.cover,
-                      loadingBuilder: (ctx, child, progress) {
-                        if (progress == null) return child;
-                        return Container(
-                          width: 56,
-                          height: 56,
-                          color: scheme.surfaceContainerHighest,
-                          child: const Center(
-                            child: SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          ),
-                        );
-                      },
-                      errorBuilder: (ctx, err, st) => Container(
+            Hero(
+              tag: 'student_avatar_${widget.hocSinhId}',
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: url.isEmpty
+                    ? Container(
                         width: 56,
                         height: 56,
                         color: scheme.primaryContainer,
-                        child: Icon(
-                          Icons.face_rounded,
-                          size: 32,
-                          color: scheme.onPrimaryContainer,
+                        child: Icon(Icons.face_rounded,
+                            size: 32, color: scheme.onPrimaryContainer),
+                      )
+                    : Image.network(
+                        url,
+                        width: 56,
+                        height: 56,
+                        fit: BoxFit.cover,
+                        loadingBuilder: (ctx, child, progress) {
+                          if (progress == null) return child;
+                          return Container(
+                            width: 56,
+                            height: 56,
+                            color: scheme.surfaceContainerHighest,
+                            child: const Center(
+                              child: SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2),
+                              ),
+                            ),
+                          );
+                        },
+                        errorBuilder: (ctx, err, st) => Container(
+                          width: 56,
+                          height: 56,
+                          color: scheme.primaryContainer,
+                          child: Icon(Icons.face_rounded,
+                              size: 32, color: scheme.onPrimaryContainer),
                         ),
                       ),
-                    ),
+              ),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -410,9 +305,7 @@ class _ChildDetailScreenState extends State<ChildDetailScreen>
                   Text(
                     widget.hoTen,
                     style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 17,
-                    ),
+                        fontWeight: FontWeight.bold, fontSize: 17),
                   ),
                   if ((widget.tenLop ?? '').isNotEmpty ||
                       (widget.tenTruong ?? '').isNotEmpty)
@@ -481,18 +374,14 @@ class _ChildDetailScreenState extends State<ChildDetailScreen>
                       const Text(
                         'Vị trí xe trên bản đồ',
                         style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                        ),
+                            fontWeight: FontWeight.bold, fontSize: 15),
                       ),
                       Text(
                         hasGps
                             ? '${bienSo ?? 'Xe trường'} · Cập nhật ${_formatTime(capNhatLuc)}'
                             : 'Chưa có tín hiệu GPS trực tiếp (hiển thị TP.HCM)',
                         style: TextStyle(
-                          fontSize: 12,
-                          color: scheme.onSurfaceVariant,
-                        ),
+                            fontSize: 12, color: scheme.onSurfaceVariant),
                       ),
                     ],
                   ),
@@ -528,8 +417,9 @@ class _ChildDetailScreenState extends State<ChildDetailScreen>
               ),
               children: [
                 TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.nhom01.school_bus_client',
+                  urlTemplate:
+                      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'com.nhom09.school_bus_client',
                 ),
                 if (hasGps)
                   MarkerLayer(
@@ -544,7 +434,10 @@ class _ChildDetailScreenState extends State<ChildDetailScreen>
                             shape: BoxShape.circle,
                             border: Border.all(color: Colors.white, width: 3),
                             boxShadow: const [
-                              BoxShadow(color: Colors.black26, blurRadius: 6),
+                              BoxShadow(
+                                color: Colors.black26,
+                                blurRadius: 6,
+                              ),
                             ],
                           ),
                           child: const Icon(
@@ -575,11 +468,12 @@ class _ChildDetailScreenState extends State<ChildDetailScreen>
     final tenDiemDung = item['ten_diem_dung']?.toString() ?? '';
     final gioDuKien = item['gio_du_kien']?.toString() ?? '';
     final chieu = item['chieu']?.toString() ?? '';
-    final List<dynamic> lichSu = item['lich_su_diem_danh'] is List
-        ? item['lich_su_diem_danh']
-        : [];
+    final List<dynamic> lichSu =
+        item['lich_su_diem_danh'] is List ? item['lich_su_diem_danh'] : [];
 
-    final chieuLabel = chieu == 'DON_SANG' ? 'Đón buổi sáng' : 'Trả buổi chiều';
+    final chieuLabel = (chieu == 'DON' || chieu == 'DON_SANG')
+        ? 'Đón buổi sáng'
+        : 'Trả buổi chiều';
     final statusColor = _colorForStatus(trangThai);
     final statusLabel = _labelForStatus(trangThai);
 
@@ -593,7 +487,7 @@ class _ChildDetailScreenState extends State<ChildDetailScreen>
             Row(
               children: [
                 Icon(
-                  chieu == 'DON_SANG'
+                  (chieu == 'DON' || chieu == 'DON_SANG')
                       ? Icons.wb_sunny_outlined
                       : Icons.nights_stay_outlined,
                   color: scheme.primary,
@@ -603,29 +497,28 @@ class _ChildDetailScreenState extends State<ChildDetailScreen>
                   child: Text(
                     chieuLabel,
                     style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                    ),
+                        fontWeight: FontWeight.bold, fontSize: 16),
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: statusColor.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    statusLabel,
-                    style: TextStyle(
-                      color: statusColor,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
+                if (trangThai == 'DANG_CHAY')
+                  const LivePulseBadge(label: 'LIVE')
+                else
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      statusLabel,
+                      style: TextStyle(
+                        color: statusColor,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
             const Divider(height: 20),
@@ -643,50 +536,29 @@ class _ChildDetailScreenState extends State<ChildDetailScreen>
             ),
             const SizedBox(height: 12),
             Text(
-              'Điểm danh hôm nay',
+              'Hành trình & Điểm danh hôm nay',
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 13,
                 color: scheme.onSurfaceVariant,
               ),
             ),
-            const SizedBox(height: 6),
-            if (lichSu.isEmpty)
-              Text(
-                'Chưa có lượt điểm danh nào.',
-                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
-              )
-            else
-              ...lichSu.map((dd) {
-                final suKien = dd['su_kien']?.toString() ?? '';
-                final thoiDiem = dd['thoi_diem']?.toString() ?? '';
-                final isLen = suKien == 'LEN_XE';
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    children: [
-                      Icon(
-                        isLen ? Icons.login_rounded : Icons.logout_rounded,
-                        size: 18,
-                        color: isLen ? Colors.green : Colors.orange,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        isLen ? 'Đã lên xe' : 'Đã xuống xe',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      const Spacer(),
-                      Text(
-                        _formatTime(thoiDiem),
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
+            const SizedBox(height: 12),
+            Builder(builder: (_) {
+              String? gioLen;
+              String? gioXuong;
+              for (final dd in lichSu) {
+                final sk = dd['su_kien']?.toString() ?? '';
+                final td = _formatTime(dd['thoi_diem']?.toString());
+                if (sk == 'LEN_XE') gioLen = td;
+                if (sk == 'XUONG_XE') gioXuong = td;
+              }
+              return TripTimeline(
+                trangThaiChuyen: trangThai,
+                gioLenXe: gioLen,
+                gioXuongXe: gioXuong,
+              );
+            }),
           ],
         ),
       ),
@@ -701,7 +573,8 @@ class _ChildDetailScreenState extends State<ChildDetailScreen>
         children: [
           Icon(icon, size: 16, color: Theme.of(context).colorScheme.primary),
           const SizedBox(width: 8),
-          Text('$label: ', style: const TextStyle(fontWeight: FontWeight.w600)),
+          Text('$label: ',
+              style: const TextStyle(fontWeight: FontWeight.w600)),
           Expanded(child: Text(value)),
         ],
       ),
@@ -781,10 +654,8 @@ class _QuickAction extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 label,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
+                style:
+                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

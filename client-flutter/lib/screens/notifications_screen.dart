@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/ui_effects.dart';
+import 'child_detail_screen.dart';
 import 'notification_settings_screen.dart';
 
 /// Màn hình Thông báo — ListView.builder + AlertDialog xác nhận xóa + SnackBar Hoàn tác
 class NotificationsScreen extends StatefulWidget {
+  final bool isActive;
   final Future<void> Function() onSessionExpired;
   final ValueChanged<int>? onUnreadChanged;
 
   const NotificationsScreen({
     super.key,
+    this.isActive = false,
     required this.onSessionExpired,
     this.onUnreadChanged,
   });
@@ -28,16 +33,38 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     _futureThongBao = _fetchAndStore();
   }
 
-  Future<Map<String, dynamic>> _fetchAndStore() async {
+  @override
+  void didUpdateWidget(covariant NotificationsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isActive && !oldWidget.isActive) {
+      _refreshAndClearBadge();
+    }
+  }
+
+  Future<void> _refreshAndClearBadge() async {
+    await _fetchAndStore(autoMarkRead: true);
+  }
+
+  Future<Map<String, dynamic>> _fetchAndStore({bool autoMarkRead = false}) async {
     try {
       final data = await ApiService.getThongBao(limit: 50);
       if (!mounted) return data;
       final list = (data['notifications'] as List?) ?? [];
+      final serverUnread =
+          int.tryParse(data['unreadCount']?.toString() ?? '') ?? 0;
+
       setState(() {
         _notifications = list;
         _loaded = true;
       });
-      widget.onUnreadChanged?.call(data['unreadCount'] as int? ?? 0);
+
+      if ((autoMarkRead || widget.isActive) && serverUnread > 0) {
+        await ApiService.docTatCaThongBao();
+        if (!mounted) return data;
+        widget.onUnreadChanged?.call(0);
+      } else {
+        widget.onUnreadChanged?.call(serverUnread);
+      }
       return data;
     } on SessionExpiredException {
       await widget.onSessionExpired();
@@ -57,7 +84,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       if (!mounted) return;
       setState(() {
         _notifications = _notifications.map((tb) {
-          return {...tb as Map, 'da_doc_luc': DateTime.now().toIso8601String()};
+          return <String, dynamic>{
+            ...Map<String, dynamic>.from(tb as Map),
+            'da_doc_luc': DateTime.now().toIso8601String(),
+          };
         }).toList();
       });
       widget.onUnreadChanged?.call(0);
@@ -77,14 +107,59 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       await ApiService.docThongBao(id);
       if (!mounted) return;
       setState(() {
-        _notifications[index] = {
-          ..._notifications[index] as Map,
+        _notifications[index] = <String, dynamic>{
+          ...Map<String, dynamic>.from(_notifications[index] as Map),
           'da_doc_luc': DateTime.now().toIso8601String(),
         };
       });
       final unread =
           _notifications.where((tb) => tb['da_doc_luc'] == null).length;
       widget.onUnreadChanged?.call(unread);
+    } on SessionExpiredException {
+      await widget.onSessionExpired();
+    } catch (_) {}
+  }
+
+  Future<void> _openNotificationTarget(
+    int index,
+    Map<String, dynamic> tb,
+    int id,
+    bool daDoc,
+  ) async {
+    if (!daDoc) {
+      await _markOneRead(index, id);
+    }
+    try {
+      final children = await ApiService.getChildren();
+      if (!mounted || children.isEmpty) return;
+
+      final targetHsId = int.tryParse(tb['hoc_sinh_id']?.toString() ?? '');
+      Map<String, dynamic> child =
+          Map<String, dynamic>.from(children.first as Map);
+      if (targetHsId != null) {
+        for (final c in children) {
+          final m = Map<String, dynamic>.from(c as Map);
+          if (int.tryParse(m['id']?.toString() ?? '') == targetHsId) {
+            child = m;
+            break;
+          }
+        }
+      }
+
+      if (!mounted) return;
+      Navigator.push(
+        context,
+        SmoothPageRoute(
+          page: ChildDetailScreen(
+            hocSinhId: int.tryParse(child['id']?.toString() ?? '') ?? 0,
+            hoTen: child['ho_ten']?.toString() ?? 'Học sinh',
+            anhUrl: child['anh_url']?.toString(),
+            tenLop: child['ten_lop']?.toString(),
+            tenTruong: child['ten_truong']?.toString(),
+            onSessionExpired: widget.onSessionExpired,
+          ),
+        ),
+      );
     } on SessionExpiredException {
       await widget.onSessionExpired();
     } catch (_) {}
@@ -171,7 +246,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         builder: (context, snapshot) {
           if (!_loaded &&
               snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: ShimmerListPlaceholder(itemCount: 5),
+            );
           }
           if (snapshot.hasError && _notifications.isEmpty) {
             return Center(
@@ -212,8 +290,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
               itemCount: _notifications.length,
               itemBuilder: (context, index) {
-                final tb = _notifications[index] as Map<String, dynamic>;
-                final int id = tb['id'] as int;
+                final tb =
+                    Map<String, dynamic>.from(_notifications[index] as Map);
+                final int id = int.tryParse(tb['id']?.toString() ?? '') ?? 0;
                 final String loai = tb['loai_su_kien']?.toString() ?? '';
                 final String tieuDe = tb['tieu_de']?.toString() ?? '';
                 final String noiDung = tb['noi_dung']?.toString() ?? '';
@@ -296,11 +375,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           ],
                         ],
                       ),
-                      trailing: daDoc
-                          ? null
-                          : Icon(Icons.circle,
-                              color: scheme.primary, size: 10),
-                      onTap: daDoc ? null : () => _markOneRead(index, id),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (!daDoc)
+                            Icon(Icons.circle, color: scheme.primary, size: 10),
+                          const SizedBox(width: 4),
+                          Icon(Icons.chevron_right_rounded,
+                              color: scheme.outline),
+                        ],
+                      ),
+                      onTap: () =>
+                          _openNotificationTarget(index, tb, id, daDoc),
                     ),
                   ),
                 );

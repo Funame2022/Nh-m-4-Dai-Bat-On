@@ -30,7 +30,15 @@ router.get('/con/:hocSinhId/theo-doi', async (req, res) => {
     return res.status(403).json({ loi: 'Bạn không có quyền theo dõi học sinh này!' });
   }
   const kq = await truyVan(`
-    SELECT cd.id AS chuyen_di_id, cd.chieu, cd.trang_thai, t.ten_tuyen, x.bien_so,
+    SELECT cd.id AS chuyen_di_id,
+      CASE COALESCE(cd.chieu, dk.chieu)
+        WHEN 'DON' THEN 'DON_SANG'
+        WHEN 'TRA' THEN 'TRA_CHIEU'
+        ELSE COALESCE(cd.chieu, dk.chieu)
+      END AS chieu,
+      COALESCE(cd.trang_thai, 'CHUA_TAO') AS trang_thai,
+      cd.id IS NOT NULL AS co_chuyen_hom_nay,
+      t.ten_tuyen, x.bien_so,
       nd_tx.ho_ten AS ten_tai_xe, nd_tx.sdt AS sdt_tai_xe,
       dd_diem.ten AS ten_diem_dung, dd_diem.gio_du_kien,
       (SELECT vi_do FROM vi_tri_xe WHERE chuyen_di_id = cd.id ORDER BY thoi_diem DESC LIMIT 1) AS vi_do,
@@ -39,12 +47,22 @@ router.get('/con/:hocSinhId/theo-doi', async (req, res) => {
       (SELECT json_agg(json_build_object('su_kien', su_kien, 'thoi_diem', thoi_diem))
         FROM diem_danh WHERE chuyen_di_id = cd.id AND hoc_sinh_id = $1) AS lich_su_diem_danh
     FROM dang_ky_tuyen dk
-    JOIN chuyen_di cd ON cd.tuyen_id = dk.tuyen_id AND cd.chieu = dk.chieu AND cd.ngay = CURRENT_DATE
-    JOIN tuyen t ON cd.tuyen_id = t.id
+    JOIN tuyen t ON t.id = dk.tuyen_id
     JOIN xe x ON t.xe_id = x.id
     JOIN tai_xe tx ON t.tai_xe_id = tx.id
     JOIN nguoi_dung nd_tx ON tx.nguoi_dung_id = nd_tx.id
     JOIN diem_dung dd_diem ON dk.diem_dung_id = dd_diem.id
+    LEFT JOIN chuyen_di cd ON cd.tuyen_id = dk.tuyen_id
+      AND CASE cd.chieu
+        WHEN 'DON' THEN 'DON_SANG'
+        WHEN 'TRA' THEN 'TRA_CHIEU'
+        ELSE cd.chieu
+      END = CASE dk.chieu
+        WHEN 'DON' THEN 'DON_SANG'
+        WHEN 'TRA' THEN 'TRA_CHIEU'
+        ELSE dk.chieu
+      END
+      AND cd.ngay = CURRENT_DATE
     WHERE dk.hoc_sinh_id = $1
   `, [req.params.hocSinhId]);
   res.json(kq.rows);

@@ -460,7 +460,11 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
   Widget _buildTripCard(BuildContext context, dynamic rawItem) {
     final item = rawItem as Map<String, dynamic>;
     final scheme = Theme.of(context).colorScheme;
-    final trangThai = item['trang_thai']?.toString() ?? 'CHUA_CHAY';
+    final coChuyenHomNay = item['co_chuyen_hom_nay'] == true ||
+        (item['co_chuyen_hom_nay'] == null && item['chuyen_di_id'] != null);
+    final trangThai = coChuyenHomNay
+        ? item['trang_thai']?.toString() ?? 'CHUA_CHAY'
+        : 'CHUA_TAO';
     final tenTuyen = item['ten_tuyen']?.toString() ?? '';
     final bienSo = item['bien_so']?.toString() ?? '';
     final tenTaiXe = item['ten_tai_xe']?.toString() ?? '';
@@ -544,21 +548,27 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            Builder(builder: (_) {
-              String? gioLen;
-              String? gioXuong;
-              for (final dd in lichSu) {
-                final sk = dd['su_kien']?.toString() ?? '';
-                final td = _formatTime(dd['thoi_diem']?.toString());
-                if (sk == 'LEN_XE') gioLen = td;
-                if (sk == 'XUONG_XE') gioXuong = td;
-              }
-              return TripTimeline(
-                trangThaiChuyen: trangThai,
-                gioLenXe: gioLen,
-                gioXuongXe: gioXuong,
-              );
-            }),
+            if (!coChuyenHomNay)
+              Text(
+                'Chuyến hôm nay chưa được khởi tạo. Tuyến và giờ đón phía trên là lịch đã đăng ký.',
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              )
+            else
+              Builder(builder: (_) {
+                String? gioLen;
+                String? gioXuong;
+                for (final dd in lichSu) {
+                  final sk = dd['su_kien']?.toString() ?? '';
+                  final td = _formatTime(dd['thoi_diem']?.toString());
+                  if (sk == 'LEN_XE') gioLen = td;
+                  if (sk == 'XUONG_XE') gioXuong = td;
+                }
+                return TripTimeline(
+                  trangThaiChuyen: trangThai,
+                  gioLenXe: gioLen,
+                  gioXuongXe: gioXuong,
+                );
+              }),
           ],
         ),
       ),
@@ -589,6 +599,8 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
         return Colors.blue;
       case 'CHUA_CHAY':
         return Colors.orange;
+      case 'CHUA_TAO':
+        return Colors.blueGrey;
       default:
         return Colors.grey;
     }
@@ -602,6 +614,8 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
         return 'Hoàn thành';
       case 'CHUA_CHAY':
         return 'Chưa chạy';
+      case 'CHUA_TAO':
+        return 'Chưa khởi tạo';
       default:
         return status;
     }

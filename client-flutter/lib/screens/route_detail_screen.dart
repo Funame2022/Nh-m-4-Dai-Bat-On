@@ -47,7 +47,12 @@ class RouteDetailScreen extends StatelessWidget {
                 final sdtTaiXe = item['sdt_tai_xe']?.toString() ?? '';
                 final tenDiemDung = item['ten_diem_dung']?.toString() ?? '';
                 final gioDuKien = item['gio_du_kien']?.toString() ?? '';
-                final trangThai = item['trang_thai']?.toString() ?? 'CHUA_CHAY';
+                final coChuyenHomNay = item['co_chuyen_hom_nay'] == true ||
+                    (item['co_chuyen_hom_nay'] == null &&
+                        item['chuyen_di_id'] != null);
+                final trangThai = coChuyenHomNay
+                    ? item['trang_thai']?.toString() ?? 'CHUA_CHAY'
+                    : 'CHUA_TAO';
 
                 final chieuLabel = (chieu == 'DON' || chieu == 'DON_SANG')
                     ? 'Đón buổi sáng'
@@ -178,6 +183,8 @@ class RouteDetailScreen extends StatelessWidget {
         return 'Hoàn thành';
       case 'CHUA_CHAY':
         return 'Chưa chạy';
+      case 'CHUA_TAO':
+        return 'Chưa khởi tạo';
       default:
         return s;
     }

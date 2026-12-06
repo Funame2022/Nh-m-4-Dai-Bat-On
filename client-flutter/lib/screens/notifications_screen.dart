@@ -227,6 +227,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           if (unreadCount > 0)
             TextButton(
               onPressed: _markAllRead,
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
               child: const Text('Đọc tất cả'),
             ),
           IconButton(

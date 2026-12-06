@@ -682,3 +682,45 @@ test('DELETE tuyen khong co tham chieu xoa diem dung va tuyen trong cung giao di
     'phai xoa diem dung truoc tuyen'
   );
 });
+
+test('DELETE /dang-ky-tuyen xoa theo hoc sinh, tuyen va chieu', async () => {
+  let daGoi;
+  hienTai.truyVan = async (sql, params) => {
+    daGoi = { sql, params };
+    return { rows: [{ hoc_sinh_id: 7 }] };
+  };
+
+  for (const chieu of ['TRA_CHIEU', 'DON']) {
+    const kq = await goi(`/api/quan-ly/dang-ky-tuyen/7/2/${chieu}`, {
+      method: 'DELETE',
+    });
+
+    assert.equal(kq.status, 200);
+    assert.deepEqual(daGoi.params, [7, 2, chieu]);
+    assert.match(daGoi.sql, /DELETE FROM dang_ky_tuyen/);
+    assert.match(
+      daGoi.sql,
+      /WHERE hoc_sinh_id = \$1 AND tuyen_id = \$2 AND chieu = \$3/,
+    );
+  }
+});
+
+test('DELETE /dang-ky-tuyen tu choi khoa khong hop le truoc khi truy van', async () => {
+  let soLanGoiDb = 0;
+  hienTai.truyVan = async () => {
+    soLanGoiDb += 1;
+    return { rows: [] };
+  };
+
+  const dsDuongDanSai = [
+    '/api/quan-ly/dang-ky-tuyen/0/2/DON_SANG',
+    '/api/quan-ly/dang-ky-tuyen/7/2147483648/DON_SANG',
+    '/api/quan-ly/dang-ky-tuyen/7/2/SAI',
+  ];
+
+  for (const duongDan of dsDuongDanSai) {
+    const kq = await goi(duongDan, { method: 'DELETE' });
+    assert.equal(kq.status, 400, duongDan);
+  }
+  assert.equal(soLanGoiDb, 0);
+});

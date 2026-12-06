@@ -7,6 +7,10 @@ const router = express.Router();
 router.use(xacThuc, choPhep('QUAN_LY'));
 
 const DS_CHIEU = ['DON_SANG', 'TRA_CHIEU'];
+const CHIEU_TUONG_THICH = {
+  DON_SANG: 'DON',
+  TRA_CHIEU: 'TRA',
+};
 
 function laIdDuong(giaTri) {
   if (typeof giaTri !== 'string' || !/^[1-9]\d*$/.test(giaTri)) return false;
@@ -548,6 +552,33 @@ router.post('/dang-ky-tuyen', async (req, res) => {
     `, [hocSinhId, tuyenId, diemDungId, chieu]);
     res.status(201).json(kq.rows[0]);
   } catch (e) { res.status(400).json({ loi: e.message }); }
+});
+
+router.delete('/dang-ky-tuyen/:hocSinhId/:tuyenId/:chieu', async (req, res) => {
+  const { hocSinhId, tuyenId, chieu } = req.params;
+  if (
+    !laIdDuong(hocSinhId) ||
+    !laIdDuong(tuyenId) ||
+    (!DS_CHIEU.includes(chieu) &&
+      !Object.values(CHIEU_TUONG_THICH).includes(chieu))
+  ) {
+    return res.status(400).json({ loi: 'Thông tin đăng ký không hợp lệ.' });
+  }
+
+  try {
+    const kq = await truyVan(
+      `DELETE FROM dang_ky_tuyen
+       WHERE hoc_sinh_id = $1 AND tuyen_id = $2 AND chieu = $3
+       RETURNING hoc_sinh_id`,
+      [Number(hocSinhId), Number(tuyenId), chieu],
+    );
+    if (!kq.rows[0]) {
+      return res.status(404).json({ loi: 'Không tìm thấy đăng ký tuyến.' });
+    }
+    res.json({ thongBao: 'Đã xóa đăng ký tuyến.' });
+  } catch (e) {
+    res.status(500).json({ loi: e.message });
+  }
 });
 
 router.post('/chuyen-di', async (req, res) => {

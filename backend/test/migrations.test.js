@@ -8,6 +8,7 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   const cacKhoa = [];
   const migrationChieu = [];
   const migrationChuyen = [];
+  const migrationTuyChon = [];
   const client = {
     async query(sql, params = []) {
       if (sql.includes('pg_advisory_lock')) cacKhoa.push(`lock:${params[0]}`);
@@ -20,6 +21,7 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
       }
       if (sql.includes('dang_ky_tuyen_chieu_check')) migrationChieu.push(sql);
       if (sql.includes('chuyen_di_tuyen_id_ngay_chieu_key')) migrationChuyen.push(sql);
+      if (sql.includes('ALTER COLUMN gio_du_kien DROP NOT NULL')) migrationTuyChon.push(sql);
       if (sql.includes('INSERT INTO schema_migrations')) daApDung.add(params[0]);
       return { rows: [] };
     },
@@ -38,7 +40,11 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   assert.equal(migrationChuyen.length, 1);
   assert.match(migrationChuyen[0], /GROUP BY tuyen_id, ngay, chieu[\s\S]*HAVING count\(\*\) > 1/);
   assert.match(migrationChuyen[0], /UNIQUE \(tuyen_id, ngay, chieu\)/);
-  assert.equal(daApDung.size, 3);
+  assert.equal(migrationTuyChon.length, 1);
+  assert.match(migrationTuyChon[0], /ALTER TABLE nguoi_dung ALTER COLUMN sdt DROP NOT NULL/);
+  assert.match(migrationTuyChon[0], /ALTER TABLE xe ALTER COLUMN suc_chua SET DEFAULT 29/);
+  assert.match(migrationTuyChon[0], /ALTER COLUMN quan_he SET DEFAULT 'PHU_HUYNH'/);
+  assert.equal(daApDung.size, 4);
   assert.equal(cacKhoa.length, 4);
   assert.equal(cacKhoa[0], 'lock:731082145');
   assert.equal(cacKhoa[3], 'unlock:731082145');

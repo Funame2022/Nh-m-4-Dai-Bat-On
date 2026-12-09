@@ -7,6 +7,7 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   const cacSqlMigration = [];
   const cacKhoa = [];
   const migrationChieu = [];
+  const migrationChuyen = [];
   const client = {
     async query(sql, params = []) {
       if (sql.includes('pg_advisory_lock')) cacKhoa.push(`lock:${params[0]}`);
@@ -18,6 +19,7 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
         cacSqlMigration.push(sql);
       }
       if (sql.includes('dang_ky_tuyen_chieu_check')) migrationChieu.push(sql);
+      if (sql.includes('chuyen_di_tuyen_id_ngay_chieu_key')) migrationChuyen.push(sql);
       if (sql.includes('INSERT INTO schema_migrations')) daApDung.add(params[0]);
       return { rows: [] };
     },
@@ -33,7 +35,10 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   assert.match(migrationChieu[0], /CHECK\s*\(chieu IN \('DON_SANG', 'TRA_CHIEU'\)\)/);
   assert.match(migrationChieu[0], /UPDATE dang_ky_tuyen[\s\S]*WHEN 'DON' THEN 'DON_SANG'/);
   assert.match(migrationChieu[0], /UPDATE chuyen_di[\s\S]*WHEN 'TRA' THEN 'TRA_CHIEU'/);
-  assert.equal(daApDung.size, 2);
+  assert.equal(migrationChuyen.length, 1);
+  assert.match(migrationChuyen[0], /GROUP BY tuyen_id, ngay, chieu[\s\S]*HAVING count\(\*\) > 1/);
+  assert.match(migrationChuyen[0], /UNIQUE \(tuyen_id, ngay, chieu\)/);
+  assert.equal(daApDung.size, 3);
   assert.equal(cacKhoa.length, 4);
   assert.equal(cacKhoa[0], 'lock:731082145');
   assert.equal(cacKhoa[3], 'unlock:731082145');

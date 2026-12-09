@@ -20,7 +20,32 @@ async function kiemTraQuyenChuyen(chuyenId, nguoiDung) {
   return kq.rows.length > 0;
 }
 
+function ngayIsoHopLe(ngay) {
+  if (typeof ngay !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(ngay)) {
+    return false;
+  }
+  const parsed = new Date(`${ngay}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === ngay;
+}
+
 router.get('/chuyen-hom-nay', async (req, res) => {
+  const ngay = req.query.ngay;
+  if (ngay !== undefined && !ngayIsoHopLe(ngay)) {
+    return res.status(400).json({ loi: 'Ngày phải theo định dạng YYYY-MM-DD hợp lệ.' });
+  }
+
+  await truyVan(`
+    INSERT INTO chuyen_di (tuyen_id, ngay, chieu, trang_thai)
+    SELECT t.id, COALESCE($3::date, CURRENT_DATE), ca.chieu, 'CHUA_CHAY'
+    FROM tuyen t
+    LEFT JOIN tai_xe tx ON t.tai_xe_id = tx.id
+    LEFT JOIN bao_mau bm ON t.bao_mau_id = bm.id
+    CROSS JOIN (VALUES ('DON_SANG'), ('TRA_CHIEU')) AS ca(chieu)
+    WHERE ($2 = 'QUAN_LY' OR tx.nguoi_dung_id = $1 OR bm.nguoi_dung_id = $1)
+      AND COALESCE($3::date, CURRENT_DATE) >= CURRENT_DATE
+    ON CONFLICT (tuyen_id, ngay, chieu) DO NOTHING
+  `, [req.nguoiDung.id, req.nguoiDung.vaiTro, ngay || null]);
+
   const kq = await truyVan(`
     SELECT cd.*, t.ten_tuyen, x.bien_so
     FROM chuyen_di cd
@@ -28,10 +53,10 @@ router.get('/chuyen-hom-nay', async (req, res) => {
     JOIN xe x ON t.xe_id = x.id
     LEFT JOIN tai_xe tx ON t.tai_xe_id = tx.id
     LEFT JOIN bao_mau bm ON t.bao_mau_id = bm.id
-    WHERE cd.ngay = CURRENT_DATE
+    WHERE cd.ngay = COALESCE($3::date, CURRENT_DATE)
       AND (tx.nguoi_dung_id = $1 OR bm.nguoi_dung_id = $1 OR $2 = 'QUAN_LY')
     ORDER BY cd.chieu ASC
-  `, [req.nguoiDung.id, req.nguoiDung.vaiTro]);
+  `, [req.nguoiDung.id, req.nguoiDung.vaiTro, ngay || null]);
   res.json(kq.rows);
 });
 

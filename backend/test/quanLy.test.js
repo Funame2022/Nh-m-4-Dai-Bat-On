@@ -724,3 +724,83 @@ test('DELETE /dang-ky-tuyen tu choi khoa khong hop le truoc khi truy van', async
   }
   assert.equal(soLanGoiDb, 0);
 });
+
+test('DELETE /tuyen/:id/diem-dung xóa điểm dừng rồi đánh lại thứ tự còn lại', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) =>
+    callback({
+      query: async (sql, params) => {
+        cacLenh.push({ sql, params });
+        if (/FROM tuyen WHERE id = \$1 FOR UPDATE/.test(sql)) return { rows: [{ id: 2 }] };
+        if (/DELETE FROM diem_dung/.test(sql)) return { rows: [{ id: 5 }] };
+        if (/SELECT id, thu_tu FROM diem_dung/.test(sql)) {
+          return { rows: [{ id: 6, thu_tu: 2 }, { id: 7, thu_tu: 3 }] };
+        }
+        return { rows: [] };
+      },
+    });
+
+  const kq = await goi('/api/quan-ly/tuyen/2/diem-dung/5', { method: 'DELETE' });
+
+  assert.equal(kq.status, 200);
+  assert.deepEqual(cacLenh[1].params, [5, 2]);
+  assert.match(cacLenh[1].sql, /DELETE FROM diem_dung WHERE id = \$1 AND tuyen_id = \$2/);
+  assert.deepEqual(cacLenh[2].params, [2]);
+  const capNhat = cacLenh.filter(({ sql }) => /UPDATE diem_dung SET thu_tu/.test(sql));
+  assert.equal(capNhat.length, 4);
+  assert.deepEqual(
+    capNhat.map(({ params }) => params),
+    [[4, 6, 2], [5, 7, 2], [1, 6, 2], [2, 7, 2]],
+  );
+});
+
+test('DELETE /tuyen/:id/diem-dung tra 404 khi điểm dừng không thuộc tuyến', async () => {
+  hienTai.trongGiaoDich = async (callback) =>
+    callback({
+      query: async (sql) => {
+        if (/FROM tuyen WHERE id = \$1 FOR UPDATE/.test(sql)) return { rows: [{ id: 2 }] };
+        if (/DELETE FROM diem_dung/.test(sql)) return { rows: [] };
+        return { rows: [] };
+      },
+    });
+
+  const kq = await goi('/api/quan-ly/tuyen/2/diem-dung/9', { method: 'DELETE' });
+  assert.equal(kq.status, 404);
+});
+
+test('DELETE /tuyen/:id/diem-dung tra 409 khi điểm dừng còn đăng ký', async () => {
+  hienTai.trongGiaoDich = async (callback) =>
+    callback({
+      query: async (sql) => {
+        if (/FROM tuyen WHERE id = \$1 FOR UPDATE/.test(sql)) return { rows: [{ id: 2 }] };
+        if (/DELETE FROM diem_dung/.test(sql)) {
+          const loi = new Error('violates foreign key constraint');
+          loi.code = '23503';
+          throw loi;
+        }
+        return { rows: [] };
+      },
+    });
+
+  const kq = await goi('/api/quan-ly/tuyen/2/diem-dung/5', { method: 'DELETE' });
+  assert.equal(kq.status, 409);
+  assert.match(kq.body.loi, /dang duoc dang ky/i);
+});
+
+test('DELETE /tuyen/:id/diem-dung tu choi id khong hop le truoc khi truy van', async () => {
+  let soLanGoiDb = 0;
+  hienTai.trongGiaoDich = async (callback) => {
+    soLanGoiDb += 1;
+    return callback({ query: async () => ({ rows: [] }) });
+  };
+
+  for (const duongDan of [
+    '/api/quan-ly/tuyen/0/diem-dung/5',
+    '/api/quan-ly/tuyen/2/diem-dung/0',
+    '/api/quan-ly/tuyen/abc/diem-dung/5',
+  ]) {
+    const kq = await goi(duongDan, { method: 'DELETE' });
+    assert.equal(kq.status, 400, duongDan);
+  }
+  assert.equal(soLanGoiDb, 0);
+});

@@ -6,6 +6,7 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   const daApDung = new Set();
   const cacSqlMigration = [];
   const cacKhoa = [];
+  const migrationChieu = [];
   const client = {
     async query(sql, params = []) {
       if (sql.includes('pg_advisory_lock')) cacKhoa.push(`lock:${params[0]}`);
@@ -16,6 +17,7 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
       if (sql.startsWith('CREATE TABLE IF NOT EXISTS thong_bao_cai_dat')) {
         cacSqlMigration.push(sql);
       }
+      if (sql.includes('dang_ky_tuyen_chieu_check')) migrationChieu.push(sql);
       if (sql.includes('INSERT INTO schema_migrations')) daApDung.add(params[0]);
       return { rows: [] };
     },
@@ -27,7 +29,11 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   await apDungMigrations(pool);
 
   assert.equal(cacSqlMigration.length, 1);
-  assert.equal(daApDung.size, 1);
+  assert.equal(migrationChieu.length, 1);
+  assert.match(migrationChieu[0], /CHECK\s*\(chieu IN \('DON_SANG', 'TRA_CHIEU'\)\)/);
+  assert.match(migrationChieu[0], /UPDATE dang_ky_tuyen[\s\S]*WHEN 'DON' THEN 'DON_SANG'/);
+  assert.match(migrationChieu[0], /UPDATE chuyen_di[\s\S]*WHEN 'TRA' THEN 'TRA_CHIEU'/);
+  assert.equal(daApDung.size, 2);
   assert.equal(cacKhoa.length, 4);
   assert.equal(cacKhoa[0], 'lock:731082145');
   assert.equal(cacKhoa[3], 'unlock:731082145');

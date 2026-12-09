@@ -115,7 +115,7 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
       return;
     }
 
-    if (_chiTiet?.chuyenDi.trangThai == TrangThaiChuyen.daKetThuc) {
+    if (_chiTiet?.chuyenDi.trangThai == TrangThaiChuyen.hoanThanh) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Chuyến đi đã kết thúc, không thể điểm danh thêm.'),
@@ -205,7 +205,7 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
       return;
     }
 
-    if (_chiTiet?.chuyenDi.trangThai == TrangThaiChuyen.daKetThuc) {
+    if (_chiTiet?.chuyenDi.trangThai == TrangThaiChuyen.hoanThanh) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Chuyến đi đã kết thúc, không thể điểm danh thêm.'),

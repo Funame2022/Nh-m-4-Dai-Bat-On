@@ -147,6 +147,28 @@ class FakeOperationsBackend {
           method == 'PUT') {
         return _capNhatDiemDung(tuyenId, int.parse(segments[5]), request);
       }
+      if (segments.length == 6 &&
+          segments[4] == 'diem-dung' &&
+          method == 'DELETE') {
+        return _xoaDiemDung(tuyenId, int.parse(segments[5]));
+      }
+      if (segments.length == 5 &&
+          segments[4] == 'diem-dung-thu-tu' &&
+          method == 'PUT') {
+        return _sapXepDiemDung(tuyenId, request);
+      }
+    }
+
+    if (segments.length == 6 &&
+        segments[0] == 'api' &&
+        segments[1] == 'quan-ly' &&
+        segments[2] == 'dang-ky-tuyen' &&
+        method == 'DELETE') {
+      return _xoaDangKy(
+        int.parse(segments[3]),
+        int.parse(segments[4]),
+        segments[5],
+      );
     }
 
     return _json({'loi': 'Không tìm thấy endpoint giả lập'}, 404);
@@ -246,6 +268,64 @@ class FakeOperationsBackend {
       'gio_du_kien': body['gioDuKien'],
     };
     return _json(diemDung[viTri]);
+  }
+
+  http.Response _xoaDiemDung(int tuyenId, int diemDungId) {
+    final viTri = diemDung.indexWhere(
+      (item) => item['id'] == diemDungId && item['tuyen_id'] == tuyenId,
+    );
+    if (viTri == -1) return _json({'loi': 'Không tìm thấy điểm dừng'}, 404);
+    if (assignments.any((item) => item['diem_dung_id'] == diemDungId)) {
+      return _json(
+        {'loi': 'Không thể xóa điểm dừng đang được đăng ký hoặc điểm danh.'},
+        409,
+      );
+    }
+
+    diemDung.removeAt(viTri);
+    final conLai =
+        diemDung.where((item) => item['tuyen_id'] == tuyenId).toList()
+          ..sort((a, b) => (a['thu_tu'] as int).compareTo(b['thu_tu'] as int));
+    for (var i = 0; i < conLai.length; i += 1) {
+      conLai[i]['thu_tu'] = i + 1;
+    }
+    return _json({'thongBao': 'Đã xóa điểm dừng'});
+  }
+
+  http.Response _sapXepDiemDung(int tuyenId, http.Request request) {
+    final body = jsonDecode(request.body) as Map<String, dynamic>;
+    final ids = (body['danhSachIds'] as List<dynamic>).cast<int>();
+    final cuaTuyen = diemDung
+        .where((item) => item['tuyen_id'] == tuyenId)
+        .toList();
+    if (ids.length != cuaTuyen.length ||
+        ids.any((id) => !cuaTuyen.any((item) => item['id'] == id))) {
+      return _json({
+        'loi': 'Danh sách điểm dừng đã thay đổi. Hãy tải lại tuyến.',
+      }, 409);
+    }
+
+    for (var i = 0; i < ids.length; i += 1) {
+      cuaTuyen.firstWhere((item) => item['id'] == ids[i])['thu_tu'] = i + 1;
+    }
+    cuaTuyen.sort(
+      (a, b) => (a['thu_tu'] as int).compareTo(b['thu_tu'] as int),
+    );
+    return _json(cuaTuyen);
+  }
+
+  http.Response _xoaDangKy(int hocSinhId, int tuyenId, String chieu) {
+    final truoc = assignments.length;
+    assignments.removeWhere(
+      (item) =>
+          item['hoc_sinh_id'] == hocSinhId &&
+          item['tuyen_id'] == tuyenId &&
+          item['chieu'] == chieu,
+    );
+    if (assignments.length == truoc) {
+      return _json({'loi': 'Không tìm thấy đăng ký tuyến.'}, 404);
+    }
+    return _json({'thongBao': 'Đã xóa đăng ký tuyến.'});
   }
 
   http.Response _layDangKy(http.Request request) {

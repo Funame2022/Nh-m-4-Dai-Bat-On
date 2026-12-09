@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -35,9 +36,12 @@ class _TuyenPageState extends State<TuyenPage> {
   String? _loi;
   bool _dangTaiChiTiet = false;
   String? _loiChiTiet;
-  int? _hocSinhChon;
   int? _diemDungChon;
   String _chieuChon = 'DON_SANG';
+  final Set<int> _chonDiemDung = <int>{};
+  final Set<String> _chonDangKy = <String>{};
+  final Set<int> _hocSinhChonNhieu = <int>{};
+  bool _dangPhanCong = false;
 
   @override
   void initState() {
@@ -76,8 +80,10 @@ class _TuyenPageState extends State<TuyenPage> {
           _selectedId = null;
           _diemDung = [];
           _dangKy = [];
-          _hocSinhChon = null;
           _diemDungChon = null;
+          _chonDiemDung.clear();
+          _chonDangKy.clear();
+          _hocSinhChonNhieu.clear();
         });
       }
     } on QuanLyApiException catch (e) {
@@ -108,10 +114,11 @@ class _TuyenPageState extends State<TuyenPage> {
       setState(() {
         _diemDung = diemDung;
         _dangKy = dangKy;
-        if (_hocSinhChon == null ||
-            !_hocSinh.any((hocSinh) => hocSinh.id == _hocSinhChon)) {
-          _hocSinhChon = _hocSinh.isNotEmpty ? _hocSinh.first.id : null;
-        }
+        _chonDiemDung.clear();
+        _chonDangKy.clear();
+        _hocSinhChonNhieu.removeWhere(
+          (id) => !_hocSinh.any((hocSinh) => hocSinh.id == id),
+        );
         if (_diemDungChon == null ||
             !diemDung.any((diem) => diem.id == _diemDungChon)) {
           _diemDungChon = diemDung.isNotEmpty ? diemDung.first.id : null;
@@ -287,31 +294,252 @@ class _TuyenPageState extends State<TuyenPage> {
 
   Future<void> _ganHocSinh() async {
     final tuyenId = _selectedId;
-    final hocSinhId = _hocSinhChon;
     final diemDungId = _diemDungChon;
-    if (tuyenId == null || hocSinhId == null || diemDungId == null) {
+    final hocSinhIds = _hocSinhChonNhieu.toList();
+    if (tuyenId == null || diemDungId == null || hocSinhIds.isEmpty) {
+      _thongBao('Chọn ít nhất một học sinh và điểm dừng.', laLoi: true);
       return;
     }
+    if (_dangPhanCong) return;
 
+    setState(() => _dangPhanCong = true);
+    var thanhCong = 0;
+    var thatBai = 0;
     try {
-      await widget.operationsService.taoDangKyTuyen(
-        hocSinhId: hocSinhId,
-        tuyenId: tuyenId,
-        diemDungId: diemDungId,
-        chieu: _chieuChon,
-      );
-      if (!mounted) return;
-      await _chonTuyen(tuyenId);
-      if (mounted) {
-        _thongBao(
-          'Đã lưu đăng ký. Đăng ký cùng chiều cũ đã được thay thế nếu có.',
-        );
+      for (final hocSinhId in hocSinhIds) {
+        try {
+          await widget.operationsService.taoDangKyTuyen(
+            hocSinhId: hocSinhId,
+            tuyenId: tuyenId,
+            diemDungId: diemDungId,
+            chieu: _chieuChon,
+          );
+          thanhCong += 1;
+        } on QuanLyApiException {
+          thatBai += 1;
+        }
       }
-    } on QuanLyApiException catch (e) {
-      if (mounted) _thongBao(e.message, laLoi: true);
+      if (!mounted) return;
+      setState(() => _hocSinhChonNhieu.clear());
+      await _chonTuyen(tuyenId);
+      if (!mounted) return;
+      _thongBao(
+        thatBai == 0
+            ? 'Đã phân công $thanhCong học sinh.'
+            : 'Đã phân công $thanhCong học sinh, $thatBai học sinh lỗi.',
+        laLoi: thatBai > 0,
+      );
     } catch (_) {
       if (mounted) _thongBao('Không thể phân công học sinh.', laLoi: true);
+    } finally {
+      if (mounted) setState(() => _dangPhanCong = false);
     }
+  }
+
+  void _chonTatCaHocSinh() {
+    setState(() {
+      if (_hocSinhChonNhieu.length == _hocSinh.length) {
+        _hocSinhChonNhieu.clear();
+      } else {
+        _hocSinhChonNhieu
+          ..clear()
+          ..addAll(_hocSinh.map((hocSinh) => hocSinh.id));
+      }
+    });
+  }
+
+  void _batDauChonDiemDung(int id) {
+    setState(() => _chonDiemDung.add(id));
+  }
+
+  void _batTatChonDiemDung(int id) {
+    setState(() {
+      if (!_chonDiemDung.add(id)) _chonDiemDung.remove(id);
+    });
+  }
+
+  String _khoaDangKy(DangKyTuyen dangKy) =>
+      '${dangKy.hocSinhId}-${dangKy.chieu}';
+
+  void _batDauChonDangKy(DangKyTuyen dangKy) {
+    setState(() => _chonDangKy.add(_khoaDangKy(dangKy)));
+  }
+
+  void _batTatChonDangKy(DangKyTuyen dangKy) {
+    final khoa = _khoaDangKy(dangKy);
+    setState(() {
+      if (!_chonDangKy.add(khoa)) _chonDangKy.remove(khoa);
+    });
+  }
+
+  Future<bool> _xacNhanXoa(String tieuDe, String noiDung) async {
+    final xacNhan = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tieuDe),
+        content: Text(noiDung),
+        actions: [
+          TextButton(
+            key: const Key('xac-nhan-xoa-huy'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            key: const Key('xac-nhan-xoa-dong-y'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Xóa'),
+          ),
+        ],
+      ),
+    );
+    return xacNhan == true;
+  }
+
+  Future<void> _xoaMotDiemDung(DiemDung diem) async {
+    if (!await _xacNhanXoa(
+      'Xóa điểm dừng',
+      'Bạn chắc chắn muốn xóa điểm dừng "${diem.ten}"?',
+    )) {
+      return;
+    }
+    await _xoaNhieuDiemDung(<int>[diem.id]);
+  }
+
+  Future<void> _xoaDiemDungDaChon() async {
+    final ids = _chonDiemDung.toList();
+    if (ids.isEmpty) return;
+    if (!await _xacNhanXoa(
+      'Xóa điểm dừng',
+      'Xóa ${ids.length} điểm dừng đã chọn?',
+    )) {
+      return;
+    }
+    await _xoaNhieuDiemDung(ids);
+  }
+
+  Future<void> _xoaTatCaDiemDung() async {
+    final ids = _diemDung.map((diem) => diem.id).toList();
+    if (ids.isEmpty) return;
+    if (!await _xacNhanXoa(
+      'Xóa tất cả điểm dừng',
+      'Xóa toàn bộ ${ids.length} điểm dừng của tuyến?',
+    )) {
+      return;
+    }
+    await _xoaNhieuDiemDung(ids);
+  }
+
+  Future<void> _xoaNhieuDiemDung(List<int> ids) async {
+    final tuyenId = _selectedId;
+    if (tuyenId == null) return;
+
+    var daXoa = 0;
+    var loi = 0;
+    for (final id in ids) {
+      try {
+        await widget.operationsService.xoaDiemDung(tuyenId, id);
+        daXoa += 1;
+      } on QuanLyApiException {
+        loi += 1;
+      }
+    }
+    if (!mounted) return;
+    setState(() => _chonDiemDung.clear());
+    await _chonTuyen(tuyenId);
+    if (!mounted) return;
+    _thongBao(
+      loi == 0 ? 'Đã xóa $daXoa điểm dừng.' : 'Đã xóa $daXoa, $loi điểm lỗi.',
+      laLoi: loi > 0,
+    );
+  }
+
+  Future<void> _sapXepLaiDiemDung(int oldIndex, int newIndex) async {
+    final tuyenId = _selectedId;
+    if (tuyenId == null) return;
+    if (newIndex == oldIndex) return;
+
+    final danhSach = List<DiemDung>.from(_diemDung);
+    final diem = danhSach.removeAt(oldIndex);
+    danhSach.insert(newIndex, diem);
+    setState(() => _diemDung = danhSach);
+
+    try {
+      final ketQua = await widget.operationsService.sapXepDiemDung(
+        tuyenId,
+        danhSach.map((item) => item.id).toList(),
+      );
+      if (!mounted) return;
+      setState(() => _diemDung = ketQua);
+      _thongBao('Đã cập nhật thứ tự điểm dừng.');
+    } on QuanLyApiException catch (e) {
+      if (!mounted) return;
+      await _chonTuyen(tuyenId);
+      if (mounted) _thongBao(e.message, laLoi: true);
+    }
+  }
+
+  Future<void> _xoaMotDangKy(DangKyTuyen dangKy) async {
+    final ten = dangKy.hoTen ?? 'Học sinh ${dangKy.hocSinhId}';
+    if (!await _xacNhanXoa(
+      'Xóa đăng ký',
+      'Xóa đăng ký của $ten (${_nhanChieu(dangKy.chieu)})?',
+    )) {
+      return;
+    }
+    await _xoaNhieuDangKy(<DangKyTuyen>[dangKy]);
+  }
+
+  Future<void> _xoaDangKyDaChon() async {
+    final daChon = _dangKy
+        .where((dangKy) => _chonDangKy.contains(_khoaDangKy(dangKy)))
+        .toList();
+    if (daChon.isEmpty) return;
+    if (!await _xacNhanXoa(
+      'Xóa đăng ký',
+      'Xóa ${daChon.length} đăng ký đã chọn?',
+    )) {
+      return;
+    }
+    await _xoaNhieuDangKy(daChon);
+  }
+
+  Future<void> _xoaTatCaDangKy() async {
+    if (_dangKy.isEmpty) return;
+    if (!await _xacNhanXoa(
+      'Xóa tất cả đăng ký',
+      'Xóa toàn bộ ${_dangKy.length} đăng ký của tuyến?',
+    )) {
+      return;
+    }
+    await _xoaNhieuDangKy(List<DangKyTuyen>.from(_dangKy));
+  }
+
+  Future<void> _xoaNhieuDangKy(List<DangKyTuyen> danhSach) async {
+    final tuyenId = _selectedId;
+    if (tuyenId == null) return;
+
+    var daXoa = 0;
+    var loi = 0;
+    for (final dangKy in danhSach) {
+      try {
+        await widget.operationsService.xoaDangKyTuyen(
+          hocSinhId: dangKy.hocSinhId,
+          tuyenId: tuyenId,
+          chieu: dangKy.chieu,
+        );
+        daXoa += 1;
+      } on QuanLyApiException {
+        loi += 1;
+      }
+    }
+    if (!mounted) return;
+    setState(() => _chonDangKy.clear());
+    await _chonTuyen(tuyenId);
+    if (!mounted) return;
+    _thongBao(
+      loi == 0 ? 'Đã xóa $daXoa đăng ký.' : 'Đã xóa $daXoa, $loi đăng ký lỗi.',
+      laLoi: loi > 0,
+    );
   }
 
   void _thongBao(String thongDiep, {bool laLoi = false}) {
@@ -424,39 +652,143 @@ class _TuyenPageState extends State<TuyenPage> {
           children: [
             Text('Điểm dừng', style: theme.textTheme.titleMedium),
             const Spacer(),
-            TextButton.icon(
-              key: const Key('diem-dung-add'),
-              onPressed: _moThemDiemDung,
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Thêm điểm dừng'),
-            ),
+            if (_chonDiemDung.isEmpty)
+              TextButton.icon(
+                key: const Key('diem-dung-add'),
+                onPressed: _moThemDiemDung,
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Thêm điểm dừng'),
+              ),
           ],
         ),
+        if (_chonDiemDung.isNotEmpty)
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Text('Đã chọn ${_chonDiemDung.length}'),
+              ),
+              TextButton(
+                key: const Key('diem-dung-xoa-chon'),
+                onPressed: _xoaDiemDungDaChon,
+                child: const Text('Xóa mục đã chọn'),
+              ),
+              TextButton(
+                key: const Key('diem-dung-xoa-tat-ca'),
+                onPressed: _xoaTatCaDiemDung,
+                child: const Text('Xóa tất cả'),
+              ),
+              IconButton(
+                key: const Key('diem-dung-huy-chon'),
+                tooltip: 'Bỏ chọn',
+                onPressed: () => setState(_chonDiemDung.clear),
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
         const SizedBox(height: 8),
         if (_diemDung.isEmpty)
           const Text('Chưa có điểm dừng.')
         else
-          ..._diemDung.map(
-            (diem) => Card(
-              child: ListTile(
-                key: Key('diem-dung-row-${diem.id}'),
-                title: Text(diem.ten),
-                subtitle: Text(
-                  'Thứ tự ${diem.thuTu} • '
-                  '${diem.viDo}, ${diem.kinhDo} • '
-                  '${diem.gioDuKien ?? 'Chưa có giờ'}',
+          ReorderableListView.builder(
+            key: const Key('diem-dung-reorder'),
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            buildDefaultDragHandles: false,
+            itemCount: _diemDung.length,
+            onReorderItem: _sapXepLaiDiemDung,
+            itemBuilder: (context, index) {
+              final diem = _diemDung[index];
+              final dangChon = _chonDiemDung.contains(diem.id);
+              return Card(
+                key: ValueKey<int>(diem.id),
+                child: ListTile(
+                  key: Key('diem-dung-row-${diem.id}'),
+                  onLongPress: () => _batDauChonDiemDung(diem.id),
+                  onTap: _chonDiemDung.isEmpty
+                      ? null
+                      : () => _batTatChonDiemDung(diem.id),
+                  leading: _chonDiemDung.isEmpty
+                      ? null
+                      : Checkbox(
+                          key: Key('diem-dung-check-${diem.id}'),
+                          value: dangChon,
+                          onChanged: (_) => _batTatChonDiemDung(diem.id),
+                        ),
+                  title: Text(diem.ten),
+                  subtitle: Text(
+                    'Thứ tự ${diem.thuTu} • '
+                    '${diem.viDo}, ${diem.kinhDo} • '
+                    '${diem.gioDuKien ?? 'Chưa có giờ'}',
+                  ),
+                  trailing: _chonDiemDung.isEmpty
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ReorderableDragStartListener(
+                              index: index,
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 4),
+                                child: Icon(Icons.drag_handle),
+                              ),
+                            ),
+                            IconButton(
+                              key: Key('diem-dung-edit-${diem.id}'),
+                              tooltip: 'Sửa điểm dừng',
+                              icon: const Icon(Icons.edit_outlined),
+                              onPressed: () => _moSuaDiemDung(diem),
+                            ),
+                            IconButton(
+                              key: Key('diem-dung-delete-${diem.id}'),
+                              tooltip: 'Xóa điểm dừng',
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () => _xoaMotDiemDung(diem),
+                            ),
+                          ],
+                        )
+                      : null,
                 ),
-                trailing: IconButton(
-                  key: Key('diem-dung-edit-${diem.id}'),
-                  tooltip: 'Sửa điểm dừng',
-                  icon: const Icon(Icons.edit_outlined),
-                  onPressed: () => _moSuaDiemDung(diem),
-                ),
-              ),
-            ),
+              );
+            },
           ),
         const SizedBox(height: 24),
-        Text('Đăng ký hiện tại', style: theme.textTheme.titleMedium),
+        Row(
+          children: [
+            Text('Đăng ký hiện tại', style: theme.textTheme.titleMedium),
+            const Spacer(),
+          ],
+        ),
+        if (_chonDangKy.isNotEmpty)
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Text('Đã chọn ${_chonDangKy.length}'),
+              ),
+              TextButton(
+                key: const Key('assignment-xoa-chon'),
+                onPressed: _xoaDangKyDaChon,
+                child: const Text('Xóa mục đã chọn'),
+              ),
+              TextButton(
+                key: const Key('assignment-xoa-tat-ca'),
+                onPressed: _xoaTatCaDangKy,
+                child: const Text('Xóa tất cả'),
+              ),
+              IconButton(
+                key: const Key('assignment-huy-chon'),
+                tooltip: 'Bỏ chọn',
+                onPressed: () => setState(_chonDangKy.clear),
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
         const SizedBox(height: 8),
         if (_dangKy.isEmpty)
           const Text('Chưa có đăng ký.')
@@ -465,7 +797,19 @@ class _TuyenPageState extends State<TuyenPage> {
             (dangKy) => Card(
               child: ListTile(
                 key: Key('assignment-row-${dangKy.hocSinhId}-${dangKy.chieu}'),
-                leading: const Icon(Icons.how_to_reg_outlined),
+                onLongPress: () => _batDauChonDangKy(dangKy),
+                onTap: _chonDangKy.isEmpty
+                    ? null
+                    : () => _batTatChonDangKy(dangKy),
+                leading: _chonDangKy.isEmpty
+                    ? const Icon(Icons.how_to_reg_outlined)
+                    : Checkbox(
+                        key: Key(
+                          'assignment-check-${dangKy.hocSinhId}-${dangKy.chieu}',
+                        ),
+                        value: _chonDangKy.contains(_khoaDangKy(dangKy)),
+                        onChanged: (_) => _batTatChonDangKy(dangKy),
+                      ),
                 title: Text(
                   '${dangKy.hoTen ?? 'Học sinh ${dangKy.hocSinhId}'} • '
                   '${_nhanChieu(dangKy.chieu)}',
@@ -473,6 +817,16 @@ class _TuyenPageState extends State<TuyenPage> {
                 subtitle: Text(
                   'Điểm dừng: ${dangKy.tenDiemDung ?? dangKy.diemDungId}',
                 ),
+                trailing: _chonDangKy.isEmpty
+                    ? IconButton(
+                        key: Key(
+                          'assignment-delete-${dangKy.hocSinhId}-${dangKy.chieu}',
+                        ),
+                        tooltip: 'Xóa đăng ký',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () => _xoaMotDangKy(dangKy),
+                      )
+                    : null,
               ),
             ),
           ),
@@ -488,71 +842,115 @@ class _TuyenPageState extends State<TuyenPage> {
         if (_hocSinh.isEmpty || _diemDung.isEmpty)
           const Text('Chưa có học sinh hoặc điểm dừng để phân công.')
         else
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(
-                width: 240,
-                child: _DropdownChon<int>(
-                  key: const Key('assignment-student'),
-                  nhan: 'Học sinh',
-                  giaTri: _hocSinhChon,
-                  items: _hocSinh
-                      .map(
-                        (hocSinh) => DropdownMenuItem<int>(
-                          value: hocSinh.id,
-                          child: Text(hocSinh.hoTen),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (value) => setState(() => _hocSinhChon = value),
-                ),
-              ),
-              SizedBox(
-                width: 240,
-                child: _DropdownChon<int>(
-                  key: const Key('assignment-stop'),
-                  nhan: 'Điểm dừng',
-                  giaTri: _diemDungChon,
-                  items: _diemDung
-                      .map(
-                        (diem) => DropdownMenuItem<int>(
-                          value: diem.id,
-                          child: Text(diem.ten),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (value) => setState(() => _diemDungChon = value),
-                ),
-              ),
-              SizedBox(
-                width: 220,
-                child: _DropdownChon<String>(
-                  key: const Key('assignment-chieu'),
-                  nhan: 'Chiều',
-                  giaTri: _chieuChon,
-                  items: const [
-                    DropdownMenuItem<String>(
-                      value: 'DON_SANG',
-                      child: Text('Đón sáng (DON_SANG)'),
+              Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'Đã chọn ${_hocSinhChonNhieu.length}/${_hocSinh.length} '
+                    'học sinh',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  TextButton(
+                    key: const Key('assignment-chon-tat-ca'),
+                    onPressed: _chonTatCaHocSinh,
+                    child: const Text('Chọn tất cả'),
+                  ),
+                  if (_hocSinhChonNhieu.isNotEmpty)
+                    TextButton(
+                      key: const Key('assignment-bo-chon'),
+                      onPressed: () => setState(_hocSinhChonNhieu.clear),
+                      child: const Text('Bỏ chọn'),
                     ),
-                    DropdownMenuItem<String>(
-                      value: 'TRA_CHIEU',
-                      child: Text('Trả chiều (TRA_CHIEU)'),
-                    ),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) setState(() => _chieuChon = value);
-                  },
-                ),
+                ],
               ),
-              FilledButton.icon(
-                key: const Key('assignment-submit'),
-                onPressed: _ganHocSinh,
-                icon: const Icon(Icons.person_add_alt_1_outlined),
-                label: const Text('Phân công'),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _hocSinh
+                    .map(
+                      (hocSinh) => FilterChip(
+                        key: Key('assignment-student-${hocSinh.id}'),
+                        label: Text(hocSinh.hoTen),
+                        selected: _hocSinhChonNhieu.contains(hocSinh.id),
+                        onSelected: (chon) => setState(() {
+                          if (chon) {
+                            _hocSinhChonNhieu.add(hocSinh.id);
+                          } else {
+                            _hocSinhChonNhieu.remove(hocSinh.id);
+                          }
+                        }),
+                      ),
+                    )
+                    .toList(),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 240,
+                    child: _DropdownChon<int>(
+                      key: const Key('assignment-stop'),
+                      nhan: 'Điểm dừng',
+                      giaTri: _diemDungChon,
+                      items: _diemDung
+                          .map(
+                            (diem) => DropdownMenuItem<int>(
+                              value: diem.id,
+                              child: Text(diem.ten),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) =>
+                          setState(() => _diemDungChon = value),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 220,
+                    child: _DropdownChon<String>(
+                      key: const Key('assignment-chieu'),
+                      nhan: 'Chiều',
+                      giaTri: _chieuChon,
+                      items: const [
+                        DropdownMenuItem<String>(
+                          value: 'DON_SANG',
+                          child: Text('Đón sáng (DON_SANG)'),
+                        ),
+                        DropdownMenuItem<String>(
+                          value: 'TRA_CHIEU',
+                          child: Text('Trả chiều (TRA_CHIEU)'),
+                        ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) setState(() => _chieuChon = value);
+                      },
+                    ),
+                  ),
+                  FilledButton.icon(
+                    key: const Key('assignment-submit'),
+                    onPressed: _dangPhanCong ? null : _ganHocSinh,
+                    icon: _dangPhanCong
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.person_add_alt_1_outlined),
+                    label: Text(
+                      _hocSinhChonNhieu.length > 1
+                          ? 'Phân công ${_hocSinhChonNhieu.length} học sinh'
+                          : 'Phân công',
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -1169,7 +1567,7 @@ class _DiemDungFormDialogState extends State<DiemDungFormDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _thuTuController;
   late final TextEditingController _tenController;
-  late final TextEditingController _gioController;
+  late String _gio;
   LatLng? _viTri;
   bool _dangLuu = false;
   String? _loi;
@@ -1183,9 +1581,7 @@ class _DiemDungFormDialogState extends State<DiemDungFormDialog> {
       text: (widget.diemDung?.thuTu ?? widget.thuTuMacDinh ?? 1).toString(),
     );
     _tenController = TextEditingController(text: widget.diemDung?.ten ?? '');
-    _gioController = TextEditingController(
-      text: widget.diemDung?.gioDuKien ?? '',
-    );
+    _gio = widget.diemDung?.gioDuKien ?? '';
     final diemDung = widget.diemDung;
     _viTri = diemDung == null ? null : LatLng(diemDung.viDo, diemDung.kinhDo);
   }
@@ -1194,7 +1590,6 @@ class _DiemDungFormDialogState extends State<DiemDungFormDialog> {
   void dispose() {
     _thuTuController.dispose();
     _tenController.dispose();
-    _gioController.dispose();
     super.dispose();
   }
 
@@ -1208,13 +1603,69 @@ class _DiemDungFormDialogState extends State<DiemDungFormDialog> {
     return null;
   }
 
-  String? _validateGio(String? value) {
-    final gio = value?.trim() ?? '';
-    if (gio.isEmpty) return null;
-    if (!RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(gio)) {
-      return 'HH:mm';
+  Future<void> _chonGio() async {
+    if (_dangLuu) return;
+    final phan = _gio.split(':');
+    final goc = DateTime(
+      2000,
+      1,
+      1,
+      int.tryParse(phan.first) ?? 7,
+      phan.length > 1 ? int.tryParse(phan[1]) ?? 0 : 0,
+    );
+    var dangChon = goc;
+    final xacNhan = await showModalBottomSheet<bool>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: SizedBox(
+          height: 280,
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  TextButton(
+                    key: const Key('gio-huy'),
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: const Text('Hủy'),
+                  ),
+                  const Spacer(),
+                  TextButton(
+                    key: const Key('gio-xoa'),
+                    onPressed: () => Navigator.of(context).pop(null),
+                    child: const Text('Xóa giờ'),
+                  ),
+                  TextButton(
+                    key: const Key('gio-xong'),
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: const Text('Xong'),
+                  ),
+                ],
+              ),
+              Expanded(
+                child: CupertinoDatePicker(
+                  key: const Key('gio-wheel'),
+                  mode: CupertinoDatePickerMode.time,
+                  use24hFormat: true,
+                  minuteInterval: 1,
+                  initialDateTime: goc,
+                  onDateTimeChanged: (value) => dangChon = value,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (xacNhan == null) {
+      setState(() => _gio = '');
+    } else if (xacNhan) {
+      setState(() {
+        _gio =
+            '${dangChon.hour.toString().padLeft(2, '0')}:'
+            '${dangChon.minute.toString().padLeft(2, '0')}';
+      });
     }
-    return null;
   }
 
   Future<void> _chonViTri() async {
@@ -1244,9 +1695,7 @@ class _DiemDungFormDialogState extends State<DiemDungFormDialog> {
           ten: _tenController.text.trim(),
           viDo: viTri.latitude,
           kinhDo: viTri.longitude,
-          gioDuKien: _gioController.text.trim().isEmpty
-              ? null
-              : _gioController.text.trim(),
+          gioDuKien: _gio.isEmpty ? null : _gio,
         ),
       );
       if (!mounted) return;
@@ -1327,14 +1776,17 @@ class _DiemDungFormDialogState extends State<DiemDungFormDialog> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                TextFormField(
+                InkWell(
                   key: const Key('diem-dung-form-gio'),
-                  controller: _gioController,
-                  enabled: !_dangLuu,
-                  decoration: const InputDecoration(
-                    labelText: 'Giờ dự kiến (HH:mm)',
+                  onTap: _dangLuu ? null : _chonGio,
+                  borderRadius: BorderRadius.circular(8),
+                  child: InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'Giờ dự kiến (HH:mm)',
+                      suffixIcon: Icon(Icons.schedule),
+                    ),
+                    child: Text(_gio.isEmpty ? 'Chọn giờ' : _gio),
                   ),
-                  validator: _validateGio,
                 ),
                 if (_loi != null) ...[
                   const SizedBox(height: 12),

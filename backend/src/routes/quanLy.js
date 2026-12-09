@@ -427,6 +427,63 @@ router.post('/tuyen/:tuyenId/diem-dung', async (req, res) => {
   }
 });
 
+router.delete('/tuyen/:tuyenId/diem-dung/:diemDungId', async (req, res) => {
+  const { tuyenId, diemDungId } = req.params;
+  if (!laIdDuong(tuyenId) || !laIdDuong(diemDungId)) {
+    return res.status(400).json({ loi: 'Ma tuyen hoac diem dung khong hop le' });
+  }
+
+  const soTuyenId = Number(tuyenId);
+  const soDiemDungId = Number(diemDungId);
+
+  try {
+    await trongGiaoDich(async (client) => {
+      const tuyen = await client.query(
+        'SELECT id FROM tuyen WHERE id = $1 FOR UPDATE',
+        [soTuyenId],
+      );
+      if (!tuyen.rows[0]) {
+        const loi = new Error('Khong tim thay tuyen');
+        loi.trangThai = 404;
+        throw loi;
+      }
+
+      const xoa = await client.query(
+        'DELETE FROM diem_dung WHERE id = $1 AND tuyen_id = $2 RETURNING id',
+        [soDiemDungId, soTuyenId],
+      );
+      if (!xoa.rows[0]) {
+        const loi = new Error('Khong tim thay diem dung');
+        loi.trangThai = 404;
+        throw loi;
+      }
+
+      const conLai = await client.query(
+        'SELECT id, thu_tu FROM diem_dung WHERE tuyen_id = $1 ORDER BY thu_tu, id',
+        [soTuyenId],
+      );
+      const thuTuCaoNhat = conLai.rows.reduce(
+        (caoNhat, diem) => Math.max(caoNhat, Number(diem.thu_tu)),
+        0,
+      );
+      await ganThuTuDiemDung(
+        client,
+        soTuyenId,
+        conLai.rows.map((diem) => Number(diem.id)),
+        thuTuCaoNhat,
+      );
+    });
+    res.json({ thongBao: 'Da xoa diem dung' });
+  } catch (e) {
+    if (e.code === '23503') {
+      return res.status(409).json({
+        loi: 'Khong the xoa diem dung dang duoc dang ky hoac diem danh.',
+      });
+    }
+    res.status(e.trangThai || 400).json({ loi: e.message });
+  }
+});
+
 router.delete('/tuyen/:id', async (req, res) => {
   try {
     const ketQua = await trongGiaoDich(async (client) => {

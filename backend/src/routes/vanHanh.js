@@ -6,6 +6,7 @@ const { taoThongBaoChoChuyen } = require('../thongBao');
 
 const router = express.Router();
 router.use(xacThuc, choPhep('TAI_XE', 'BAO_MAU', 'QUAN_LY'));
+const KHOA_TAO_CHUYEN = 731082146;
 
 // Hàm kiểm tra người dùng có quyền thao tác trên chuyến đi này không
 async function kiemTraQuyenChuyen(chuyenId, nguoiDung) {
@@ -34,30 +35,46 @@ router.get('/chuyen-hom-nay', async (req, res) => {
     return res.status(400).json({ loi: 'Ngày phải theo định dạng YYYY-MM-DD hợp lệ.' });
   }
 
-  await truyVan(`
-    INSERT INTO chuyen_di (tuyen_id, ngay, chieu, trang_thai)
-    SELECT t.id, COALESCE($3::date, CURRENT_DATE), ca.chieu, 'CHUA_CHAY'
-    FROM tuyen t
-    LEFT JOIN tai_xe tx ON t.tai_xe_id = tx.id
-    LEFT JOIN bao_mau bm ON t.bao_mau_id = bm.id
-    CROSS JOIN (VALUES ('DON_SANG'), ('TRA_CHIEU')) AS ca(chieu)
-    WHERE ($2 = 'QUAN_LY' OR tx.nguoi_dung_id = $1 OR bm.nguoi_dung_id = $1)
-      AND COALESCE($3::date, CURRENT_DATE) >= CURRENT_DATE
-    ON CONFLICT (tuyen_id, ngay, chieu) DO NOTHING
-  `, [req.nguoiDung.id, req.nguoiDung.vaiTro, ngay || null]);
+  try {
+    await trongGiaoDich(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock($1)', [KHOA_TAO_CHUYEN]);
+      await client.query(`
+        INSERT INTO chuyen_di (tuyen_id, ngay, chieu, trang_thai)
+        SELECT t.id, COALESCE($3::date, CURRENT_DATE), ca.chieu, 'CHUA_CHAY'
+        FROM tuyen t
+        LEFT JOIN tai_xe tx ON t.tai_xe_id = tx.id
+        LEFT JOIN bao_mau bm ON t.bao_mau_id = bm.id
+        CROSS JOIN (VALUES ('DON_SANG'), ('TRA_CHIEU')) AS ca(chieu)
+        WHERE ($2 = 'QUAN_LY' OR tx.nguoi_dung_id = $1 OR bm.nguoi_dung_id = $1)
+          AND COALESCE($3::date, CURRENT_DATE) >= CURRENT_DATE
+          AND NOT EXISTS (
+            SELECT 1
+            FROM chuyen_di da_co
+            WHERE da_co.tuyen_id = t.id
+              AND da_co.ngay = COALESCE($3::date, CURRENT_DATE)
+              AND da_co.chieu = ca.chieu
+          )
+      `, [req.nguoiDung.id, req.nguoiDung.vaiTro, ngay || null]);
+    });
 
-  const kq = await truyVan(`
-    SELECT cd.*, t.ten_tuyen, x.bien_so
-    FROM chuyen_di cd
-    JOIN tuyen t ON cd.tuyen_id = t.id
-    JOIN xe x ON t.xe_id = x.id
-    LEFT JOIN tai_xe tx ON t.tai_xe_id = tx.id
-    LEFT JOIN bao_mau bm ON t.bao_mau_id = bm.id
-    WHERE cd.ngay = COALESCE($3::date, CURRENT_DATE)
-      AND (tx.nguoi_dung_id = $1 OR bm.nguoi_dung_id = $1 OR $2 = 'QUAN_LY')
-    ORDER BY cd.chieu ASC
-  `, [req.nguoiDung.id, req.nguoiDung.vaiTro, ngay || null]);
-  res.json(kq.rows);
+    const kq = await truyVan(`
+      SELECT cd.*, t.ten_tuyen, x.bien_so
+      FROM chuyen_di cd
+      JOIN tuyen t ON cd.tuyen_id = t.id
+      JOIN xe x ON t.xe_id = x.id
+      LEFT JOIN tai_xe tx ON t.tai_xe_id = tx.id
+      LEFT JOIN bao_mau bm ON t.bao_mau_id = bm.id
+      WHERE cd.ngay = COALESCE($3::date, CURRENT_DATE)
+        AND (tx.nguoi_dung_id = $1 OR bm.nguoi_dung_id = $1 OR $2 = 'QUAN_LY')
+      ORDER BY cd.chieu ASC
+    `, [req.nguoiDung.id, req.nguoiDung.vaiTro, ngay || null]);
+    return res.json(kq.rows);
+  } catch (error) {
+    console.error('Không thể tải ca xe hôm nay:', error.code || error.name);
+    return res.status(503).json({
+      loi: 'Không thể tải danh sách chuyến đi. Vui lòng thử lại.',
+    });
+  }
 });
 
 router.get('/chuyen/:id', async (req, res) => {

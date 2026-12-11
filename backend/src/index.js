@@ -5,6 +5,8 @@ const http = require('node:http');
 const { truyVan, pool } = require('./db');
 const { ganKenhGiamSat } = require('./giamSatSocket');
 const { apDungMigrations } = require('./migrations');
+const { khoLuuTruBaoMau, khoLuuTruTaiXe } = require('./khoLuuTru');
+const { workerThongBao } = require('./workerThongBao');
 
 const app = express();
 app.use(cors());
@@ -22,14 +24,25 @@ app.get('/health', async (req, res) => {
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/quan-ly', require('./routes/quanLy'));
 app.use('/api/van-hanh', require('./routes/vanHanh'));
+app.use('/api', require('./routes/thongBao'));
 app.use('/api/phu-huynh', require('./routes/phuHuynh'));
 app.use('/api/phu-huynh', require('./routes/thongBao'));
 
 const PORT = process.env.PORT || 3000;
 const server = http.createServer(app);
 ganKenhGiamSat(server);
+server.on('close', () => workerThongBao.dung());
 apDungMigrations(pool)
-  .then(() => server.listen(PORT, () => console.log('Server dang chay tai cong ' + PORT)))
+  .then(async () => {
+    if (khoLuuTruTaiXe.daCauHinh) {
+      await khoLuuTruTaiXe.damBaoBucketRiengTu();
+      await khoLuuTruBaoMau.damBaoBucketRiengTu();
+    }
+    server.listen(PORT, () => {
+      workerThongBao.batDau();
+      console.log('Server dang chay tai cong ' + PORT);
+    });
+  })
   .catch(async (error) => {
     console.error('Khong the cap nhat co so du lieu:', error.message);
     await pool.end();

@@ -8,6 +8,7 @@ import 'package:xe_truong_admin/app.dart';
 import 'package:xe_truong_admin/auth/auth_service.dart';
 import 'package:xe_truong_admin/fleet/quan_ly_service.dart';
 import 'package:xe_truong_admin/operations/quan_ly_operations_service.dart';
+import 'package:xe_truong_admin/screens/fleet/tai_xe_page.dart';
 import 'package:xe_truong_admin/widgets/brand_background.dart';
 
 import 'support/fake_fleet_backend.dart';
@@ -71,6 +72,33 @@ Future<void> dangNhap(
   await tester.pumpAndSettle();
 }
 
+Future<void> pumpAdminDaDangNhap(
+  WidgetTester tester, {
+  required FakeTokenStorage storage,
+  required http.Client client,
+  QuanLyOperationsService? operationsService,
+}) async {
+  final clientCoDangNhap = MockClient((request) async {
+    if (request.method == 'POST' && request.url.path == '/api/auth/dang-nhap') {
+      return jsonResponse({
+        'token': 'saved-token',
+        'nguoiDung': nguoiDungJson('QUAN_LY'),
+      }, 200);
+    }
+    final forwarded = http.Request(request.method, request.url)
+      ..headers.addAll(request.headers)
+      ..bodyBytes = request.bodyBytes;
+    return http.Response.fromStream(await client.send(forwarded));
+  });
+  await pumpAdminApp(
+    tester,
+    storage: storage,
+    client: clientCoDangNhap,
+    operationsService: operationsService,
+  );
+  await dangNhap(tester);
+}
+
 Future<void> moCaiDat(WidgetTester tester) async {
   if (find.byKey(const Key('admin-drawer-button')).evaluate().isNotEmpty) {
     await tester.tap(find.byKey(const Key('admin-drawer-button')));
@@ -83,6 +111,72 @@ Future<void> moCaiDat(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('form tài xế cuộn gọn và giữ nút thao tác trên màn 320px', (
+    tester,
+  ) async {
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.binding.setSurfaceSize(const Size(320, 720));
+    const taiXe = TaiXe(
+      id: 9,
+      nguoiDungId: 3,
+      email: 'taixe@xetruong.vn',
+      hoTen: 'Trần Văn Tài Xế',
+      soGplx: '790123456789',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: FilledButton(
+                key: const Key('open-driver-form'),
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) =>
+                      TaiXeFormDialog(taiXe: taiXe, onSubmit: (_) async {}),
+                ),
+                child: const Text('Mở hồ sơ'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('open-driver-form')));
+    await tester.pumpAndSettle();
+
+    final emailRect = tester.getRect(
+      find.byKey(const Key('tai-xe-form-email')),
+    );
+    final nameRect = tester.getRect(find.byKey(const Key('tai-xe-form-name')));
+    expect(nameRect.top - emailRect.bottom, greaterThan(8));
+    await expectLater(
+      find.byType(Dialog).last,
+      matchesGoldenFile('goldens/tai_xe_form_step_1.png'),
+    );
+
+    for (final nhanBuoc in const [
+      'Bước 2 / 4  ·  GPLX & công việc',
+      'Bước 3 / 4  ·  Căn cước & liên hệ',
+      'Bước 4 / 4  ·  Ảnh hồ sơ',
+    ]) {
+      await tester.tap(find.byKey(const Key('tai-xe-form-save')));
+      await tester.pumpAndSettle();
+      expect(find.text(nhanBuoc), findsOneWidget);
+    }
+    expect(find.byKey(const Key('tai-xe-photo-anh_chan_dung')), findsOneWidget);
+    expect(find.byKey(const Key('tai-xe-photo-cccd_truoc')), findsOneWidget);
+    final nutLuu = tester.getRect(find.byKey(const Key('tai-xe-form-save')));
+    expect(nutLuu.right, lessThanOrEqualTo(320));
+    expect(nutLuu.bottom, lessThanOrEqualTo(720));
+    expect(tester.takeException(), isNull);
+    await expectLater(
+      find.byType(Dialog).last,
+      matchesGoldenFile('goldens/tai_xe_form_step_4.png'),
+    );
+  });
+
   testWidgets('đăng nhập QUAN_LY lưu token và mở Admin shell', (tester) async {
     final storage = FakeTokenStorage();
     final client = MockClient(
@@ -217,26 +311,27 @@ void main() {
     expect(storage.rememberedEmailClearCount, 1);
   });
 
-  testWidgets('vai trò không có quyền như PHU_HUYNH bị từ chối, không lưu token', (
-    tester,
-  ) async {
-    final storage = FakeTokenStorage();
-    final client = MockClient(
-      (_) async => jsonResponse({
-        'token': 'jwt-sai-quyen',
-        'nguoiDung': nguoiDungJson('PHU_HUYNH'),
-      }, 200),
-    );
+  testWidgets(
+    'vai trò không có quyền như PHU_HUYNH bị từ chối, không lưu token',
+    (tester) async {
+      final storage = FakeTokenStorage();
+      final client = MockClient(
+        (_) async => jsonResponse({
+          'token': 'jwt-sai-quyen',
+          'nguoiDung': nguoiDungJson('PHU_HUYNH'),
+        }, 200),
+      );
 
-    await pumpAdminApp(tester, storage: storage, client: client);
-    await dangNhap(tester);
+      await pumpAdminApp(tester, storage: storage, client: client);
+      await dangNhap(tester);
 
-    expect(find.byKey(const Key('login-error')), findsOneWidget);
-    expect(find.textContaining('không có quyền truy cập'), findsOneWidget);
-    expect(find.byKey(const Key('admin-shell')), findsNothing);
-    expect(storage.token, isNull);
-    expect(storage.saveCount, 0);
-  });
+      expect(find.byKey(const Key('login-error')), findsOneWidget);
+      expect(find.textContaining('không có quyền truy cập'), findsOneWidget);
+      expect(find.byKey(const Key('admin-shell')), findsNothing);
+      expect(storage.token, isNull);
+      expect(storage.saveCount, 0);
+    },
+  );
 
   testWidgets('401 hiển thị lỗi và không lưu token', (tester) async {
     final storage = FakeTokenStorage();
@@ -252,54 +347,48 @@ void main() {
     expect(storage.saveCount, 0);
   });
 
-  testWidgets('khôi phục phiên QUAN_LY từ /toi vào thẳng shell', (
-    tester,
-  ) async {
+  testWidgets('luôn mở màn đăng nhập dù thiết bị còn token cũ', (tester) async {
     final storage = FakeTokenStorage('saved-token');
-    final client = MockClient((request) async {
-      expect(request.url.path, '/api/auth/toi');
-      expect(request.headers['Authorization'], 'Bearer saved-token');
-      return jsonResponse({
-        'id': 7,
-        'email': 'admin@xetruong.vn',
-        'ho_ten': 'Nguyễn Văn Quản Lý',
-        'sdt': '0901000001',
-        'vai_tro': 'QUAN_LY',
-      }, 200);
+    var soLanGoiApi = 0;
+    final client = MockClient((_) async {
+      soLanGoiApi += 1;
+      throw StateError('Không được gọi API trước khi đăng nhập');
     });
 
     await pumpAdminApp(tester, storage: storage, client: client);
 
-    expect(find.byKey(const Key('admin-shell')), findsOneWidget);
-    expect(find.byKey(const Key('overview-greeting')), findsOneWidget);
+    expect(find.text('Đăng nhập dành cho quản lý'), findsOneWidget);
+    expect(find.byKey(const Key('login-submit')), findsOneWidget);
+    expect(find.byKey(const Key('admin-shell')), findsNothing);
     expect(storage.token, 'saved-token');
+    expect(soLanGoiApi, 0);
   });
 
-  testWidgets('restore 401 xóa token và trở về đăng nhập', (tester) async {
+  testWidgets('không kiểm tra phiên cũ khi khởi động lại app', (tester) async {
     final storage = FakeTokenStorage('saved-token');
-    final client = MockClient((_) async => http.Response('', 401));
+    final client = MockClient((_) async {
+      fail('Không được gọi API trước khi người dùng đăng nhập');
+    });
 
     await pumpAdminApp(tester, storage: storage, client: client);
 
     expect(find.text('Đăng nhập dành cho quản lý'), findsOneWidget);
     expect(find.byKey(const Key('admin-shell')), findsNothing);
-    expect(storage.token, isNull);
-    expect(storage.clearCount, 1);
+    expect(storage.token, 'saved-token');
+    expect(storage.clearCount, 0);
   });
 
   testWidgets('đăng xuất xóa token và trở về đăng nhập', (tester) async {
-    final storage = FakeTokenStorage('saved-token');
+    final storage = FakeTokenStorage();
     final client = MockClient(
       (_) async => jsonResponse({
-        'id': 7,
-        'email': 'admin@xetruong.vn',
-        'ho_ten': 'Nguyễn Văn Quản Lý',
-        'sdt': '0901000001',
-        'vai_tro': 'QUAN_LY',
+        'token': 'jwt-admin',
+        'nguoiDung': nguoiDungJson('QUAN_LY'),
       }, 200),
     );
 
     await pumpAdminApp(tester, storage: storage, client: client);
+    await dangNhap(tester);
     expect(find.byKey(const Key('admin-shell')), findsOneWidget);
 
     await moCaiDat(tester);
@@ -318,39 +407,22 @@ void main() {
     expect(storage.clearCount, 1);
   });
 
-  testWidgets('lỗi mạng hiển thị nút thử lại; tải lại thành công', (
+  testWidgets('mở màn đăng nhập không phụ thuộc mạng hay token cũ', (
     tester,
   ) async {
-    var soLanGoi = 0;
     final storage = FakeTokenStorage('saved-token');
-    final client = MockClient((request) async {
-      if (request.url.path == '/api/auth/toi') {
-        soLanGoi += 1;
-        if (soLanGoi == 1) {
-          throw http.ClientException('offline');
-        }
-        return jsonResponse({
-          'id': 7,
-          'email': 'admin@xetruong.vn',
-          'ho_ten': 'Nguyễn Văn Quản Lý',
-          'sdt': '0901000001',
-          'vai_tro': 'QUAN_LY',
-        }, 200);
-      }
-      return jsonResponse({}, 404);
+    var soLanGoi = 0;
+    final client = MockClient((_) async {
+      soLanGoi += 1;
+      throw http.ClientException('offline');
     });
 
     await pumpAdminApp(tester, storage: storage, client: client);
 
-    expect(find.byKey(const Key('restore-retry')), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byKey(const Key('login-submit')), findsOneWidget);
+    expect(find.byKey(const Key('admin-shell')), findsNothing);
     expect(storage.token, 'saved-token');
-
-    await tester.tap(find.byKey(const Key('restore-retry')));
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const Key('admin-shell')), findsOneWidget);
-    expect(soLanGoi, 2);
+    expect(soLanGoi, 0);
   });
 
   testWidgets('quản lý xe: thêm, sửa, xóa thành công', (tester) async {
@@ -366,7 +438,7 @@ void main() {
       ],
     );
 
-    await pumpAdminApp(tester, storage: storage, client: backend.client);
+    await pumpAdminDaDangNhap(tester, storage: storage, client: backend.client);
     await tester.tap(find.byKey(const Key('overview-xe-button')));
     await tester.pumpAndSettle();
 
@@ -422,7 +494,7 @@ void main() {
       ],
     )..loiXoaXe = true;
 
-    await pumpAdminApp(tester, storage: storage, client: backend.client);
+    await pumpAdminDaDangNhap(tester, storage: storage, client: backend.client);
     await tester.tap(find.byKey(const Key('overview-xe-button')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('xe-delete-1')));
@@ -458,8 +530,14 @@ void main() {
         ],
       )..loiXoaTaiXe = true;
 
-      await pumpAdminApp(tester, storage: storage, client: backend.client);
+      await pumpAdminDaDangNhap(
+        tester,
+        storage: storage,
+        client: backend.client,
+      );
       await tester.tap(find.byKey(const Key('overview-tai-xe-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('tai-xe-menu-1')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('tai-xe-delete-1')));
       await tester.pumpAndSettle();
@@ -478,6 +556,8 @@ void main() {
   );
 
   testWidgets('quản lý tài xế: thêm, sửa, xóa thành công', (tester) async {
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.binding.setSurfaceSize(const Size(393, 852));
     final storage = FakeTokenStorage('saved-token');
     final backend = FakeFleetBackend(
       taiXe: [
@@ -493,14 +573,29 @@ void main() {
       ],
     );
 
-    await pumpAdminApp(tester, storage: storage, client: backend.client);
+    await pumpAdminDaDangNhap(tester, storage: storage, client: backend.client);
     await tester.tap(find.byKey(const Key('overview-tai-xe-button')));
     await tester.pumpAndSettle();
 
     expect(find.text('Trần Văn Tài Xế'), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('tai-xe-row-1'))).height,
+      lessThan(170),
+    );
+
+    await tester.tap(find.byKey(const Key('tai-xe-card-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Xem trước thẻ nhân viên'), findsOneWidget);
+    expect(find.text('TX-00001'), findsOneWidget);
+    expect(find.textContaining('079123456789'), findsNothing);
+    await tester.tap(find.text('Đóng'));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('tai-xe-add')));
     await tester.pumpAndSettle();
+    expect(find.text('Bước 1 / 4  ·  Thông tin cơ bản'), findsOneWidget);
+    expect(find.byKey(const Key('tai-xe-form-cccd')), findsNothing);
+    expect(find.byKey(const Key('tai-xe-photo-anh_chan_dung')), findsNothing);
     await tester.enterText(
       find.byKey(const Key('tai-xe-form-email')),
       'taixe2@xetruong.vn',
@@ -513,9 +608,28 @@ void main() {
       find.byKey(const Key('tai-xe-form-name')),
       'Nguyễn Văn Tài Xế',
     );
+    await tester.tap(find.byKey(const Key('tai-xe-form-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('Bước 2 / 4  ·  GPLX & công việc'), findsOneWidget);
     await tester.enterText(
       find.byKey(const Key('tai-xe-form-license')),
       '790987654321',
+    );
+    await tester.tap(find.byKey(const Key('tai-xe-form-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('Bước 3 / 4  ·  Căn cước & liên hệ'), findsOneWidget);
+    expect(find.byKey(const Key('tai-xe-form-cccd')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tai-xe-form-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('Bước 4 / 4  ·  Ảnh hồ sơ'), findsOneWidget);
+    expect(find.byKey(const Key('tai-xe-photo-anh_chan_dung')), findsOneWidget);
+    expect(find.byKey(const Key('tai-xe-photo-cccd_truoc')), findsOneWidget);
+    expect(find.byKey(const Key('tai-xe-photo-cccd_sau')), findsOneWidget);
+    expect(find.byKey(const Key('tai-xe-photo-gplx_truoc')), findsOneWidget);
+    expect(find.byKey(const Key('tai-xe-photo-gplx_sau')), findsOneWidget);
+    expect(
+      tester.getRect(find.byKey(const Key('tai-xe-form-save'))).bottom,
+      lessThanOrEqualTo(852),
     );
     await tester.tap(find.byKey(const Key('tai-xe-form-save')));
     await tester.pumpAndSettle();
@@ -523,8 +637,15 @@ void main() {
     expect(find.text('Nguyễn Văn Tài Xế'), findsOneWidget);
     final idMoi = backend.taiXe.last['id'] as int;
 
+    await tester.tap(find.byKey(Key('tai-xe-menu-$idMoi')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key('tai-xe-edit-$idMoi')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tai-xe-form-email')), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('tai-xe-form-email')),
+      'taixe.moi@xetruong.vn',
+    );
     await tester.enterText(
       find.byKey(const Key('tai-xe-form-name')),
       'Nguyễn Văn Tài Xế Mới',
@@ -535,9 +656,18 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('tai-xe-form-save')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tai-xe-form-save')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tai-xe-form-save')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tai-xe-form-save')));
+    await tester.pumpAndSettle();
 
     expect(find.text('Nguyễn Văn Tài Xế Mới'), findsOneWidget);
+    expect(backend.taiXe.last['email'], 'taixe.moi@xetruong.vn');
 
+    await tester.tap(find.byKey(Key('tai-xe-menu-$idMoi')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key('tai-xe-delete-$idMoi')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('tai-xe-delete-confirm')));
@@ -583,7 +713,7 @@ void main() {
     final client = _FakeNavigationBackend().client;
 
     await tester.binding.setSurfaceSize(const Size(500, 900));
-    await pumpAdminApp(tester, storage: storage, client: client);
+    await pumpAdminDaDangNhap(tester, storage: storage, client: client);
 
     expect(find.byKey(const Key('admin-shell')), findsOneWidget);
     await tester.tap(find.byKey(const Key('admin-drawer-button')));
@@ -616,7 +746,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.binding.setSurfaceSize(const Size(390, 844));
     final storage = FakeTokenStorage('saved-token');
-    await pumpAdminApp(
+    await pumpAdminDaDangNhap(
       tester,
       storage: storage,
       client: _FakeNavigationBackend().client,
@@ -666,7 +796,7 @@ void main() {
         'vai_tro': 'QUAN_LY',
       }, 200);
     });
-    await pumpAdminApp(tester, storage: storage, client: client);
+    await pumpAdminDaDangNhap(tester, storage: storage, client: client);
 
     await moCaiDat(tester);
     await tester.tap(find.byKey(const Key('settings-rename')));
@@ -701,7 +831,7 @@ void main() {
       request = req;
       return jsonResponse({'thongBao': 'Đã đổi mật khẩu'}, 200);
     });
-    await pumpAdminApp(tester, storage: storage, client: client);
+    await pumpAdminDaDangNhap(tester, storage: storage, client: client);
 
     await moCaiDat(tester);
     await tester.scrollUntilVisible(
@@ -736,7 +866,7 @@ void main() {
 
   testWidgets('lựa chọn thông báo được lưu trên thiết bị', (tester) async {
     final storage = FakeTokenStorage('saved-token');
-    await pumpAdminApp(
+    await pumpAdminDaDangNhap(
       tester,
       storage: storage,
       client: _FakeNavigationBackend().client,
@@ -760,7 +890,7 @@ void main() {
       token: 'saved-token',
       rememberedEmail: 'cu@xetruong.vn',
     );
-    await pumpAdminApp(
+    await pumpAdminDaDangNhap(
       tester,
       storage: storage,
       client: _FakeNavigationBackend().client,
@@ -786,7 +916,7 @@ void main() {
   ) async {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.binding.setSurfaceSize(const Size(360, 640));
-    await pumpAdminApp(
+    await pumpAdminDaDangNhap(
       tester,
       storage: FakeTokenStorage('saved-token'),
       client: _FakeNavigationBackend().client,
@@ -803,9 +933,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('theme tối đã lưu được khôi phục khi mở lại ứng dụng', (
-    tester,
-  ) async {
+  testWidgets('mở lại vẫn ở đăng nhập và giữ theme tối đã lưu', (tester) async {
     final storage = FakeTokenStorage.withRememberedEmail(
       token: 'saved-token',
       themeMode: 'dark',
@@ -817,17 +945,18 @@ void main() {
     );
 
     expect(
-      Theme.of(tester.element(find.byKey(const Key('admin-shell')))).brightness,
+      Theme.of(tester.element(find.byKey(const Key('login-background-art'))))
+          .brightness,
       Brightness.dark,
     );
-    expect(find.byKey(const Key('overview-background-art')), findsOneWidget);
-    expect(find.text('Truy cập nhanh'), findsOneWidget);
+    expect(find.byKey(const Key('login-submit')), findsOneWidget);
+    expect(find.byKey(const Key('admin-shell')), findsNothing);
   });
 
   testWidgets('tổng quan co giãn vừa màn hình điện thoại', (tester) async {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.binding.setSurfaceSize(const Size(360, 640));
-    await pumpAdminApp(
+    await pumpAdminDaDangNhap(
       tester,
       storage: FakeTokenStorage('saved-token'),
       client: _FakeNavigationBackend().client,

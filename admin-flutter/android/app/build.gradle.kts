@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "vn.xetruong.xe_truong_admin"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

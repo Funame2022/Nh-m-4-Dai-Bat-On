@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -430,6 +431,110 @@ void main() {
       taoService(client, storage).layDanhSachBaoMau(),
       throwsA(isA<QuanLyApiException>()),
     );
+  });
+
+  test('tải và xóa tài liệu Bảo mẫu qua endpoint có bearer token', () async {
+    final storage = FakeTokenStorage('saved-token');
+    final requests = <http.Request>[];
+    final client = MockClient((request) async {
+      requests.add(request);
+      if (request.method == 'POST') {
+        return jsonResponse({'url': 'https://signed.test/photo'});
+      }
+      return jsonResponse({'thongBao': 'Đã xóa ảnh tài liệu.'});
+    });
+    final service = taoService(client, storage);
+
+    final url = await service.taiLenTaiLieuBaoMau(
+      id: 8,
+      loai: 'cccd_truoc',
+      noiDung: Uint8List.fromList([1, 2, 3]),
+      mimeType: 'image/png',
+    );
+    await service.xoaTaiLieuBaoMau(id: 8, loai: 'cccd_truoc');
+
+    expect(url, 'https://signed.test/photo');
+    expect(requests.map((request) => request.method), ['POST', 'DELETE']);
+    expect(
+      requests.first.url.path,
+      '/api/quan-ly/bao-mau/8/tai-lieu/cccd_truoc',
+    );
+    expect(requests.first.headers['Authorization'], 'Bearer saved-token');
+    expect(requests.first.headers['Content-Type'], 'image/png');
+    expect(requests.first.bodyBytes, [1, 2, 3]);
+    expect(requests.last.url.path, requests.first.url.path);
+  });
+
+  test('layChiTietBaoMau đọc CCCD và URL tài liệu', () async {
+    final storage = FakeTokenStorage('saved-token');
+    late http.Request request;
+    final client = MockClient((req) async {
+      request = req;
+      return jsonResponse({
+        'id': 8,
+        'nguoi_dung_id': 14,
+        'ho_ten': 'Lê Bảo Mẫu',
+        'email': 'baomau@example.test',
+        'ma_cccd': '079123456789',
+        'ngay_cap_cccd': '2024-01-02',
+        'han_cccd': '2034-01-02',
+        'tai_lieu_urls': {'cccd_truoc': 'https://signed.test/cccd'},
+      });
+    });
+
+    final baoMau = await taoService(client, storage).layChiTietBaoMau(8);
+
+    expect(request.method, 'GET');
+    expect(request.url.path, '/api/quan-ly/bao-mau/8');
+    expect(request.headers['Authorization'], 'Bearer saved-token');
+    expect(baoMau.maCccd, '079123456789');
+    expect(baoMau.taiLieuUrls['cccd_truoc'], 'https://signed.test/cccd');
+  });
+
+  test('taoBaoMau gửi CCCD và hồ sơ liên hệ; capNhat gửi email mới', () async {
+    final storage = FakeTokenStorage('saved-token');
+    final requests = <http.Request>[];
+    final client = MockClient((request) async {
+      requests.add(request);
+      final payload = jsonDecode(request.body) as Map<String, dynamic>;
+      return jsonResponse({
+        'id': 8,
+        'nguoi_dung_id': 14,
+        'ho_ten': payload['hoTen'],
+        'email': payload['email'],
+        'ma_cccd': payload['maCccd'],
+      }, request.method == 'POST' ? 201 : 200);
+    });
+    final service = taoService(client, storage);
+    final ngayCap = DateTime(2024, 1, 2);
+    final hanCccd = DateTime(2034, 1, 2);
+
+    await service.taoBaoMau(
+      email: '  moi@example.test ',
+      matKhau: 'matkhau123',
+      hoTen: 'Lê Bảo Mẫu',
+      maCccd: '079123456789',
+      ngayCapCccd: ngayCap,
+      hanCccd: hanCccd,
+    );
+    await service.capNhatBaoMau(
+      8,
+      email: '  doi@example.test ',
+      hoTen: 'Lê Bảo Mẫu',
+      maCccd: '079123456789',
+      ngayCapCccd: ngayCap,
+      hanCccd: hanCccd,
+    );
+
+    expect(requests.map((request) => request.method), ['POST', 'PUT']);
+    final tao = jsonDecode(requests.first.body) as Map<String, dynamic>;
+    final capNhat = jsonDecode(requests.last.body) as Map<String, dynamic>;
+    expect(tao['email'], 'moi@example.test');
+    expect(tao['maCccd'], '079123456789');
+    expect(tao['ngayCapCccd'], '2024-01-02');
+    expect(tao['hanCccd'], '2034-01-02');
+    expect(capNhat['email'], 'doi@example.test');
+    expect(capNhat['maCccd'], '079123456789');
   });
 
   test('layDanhSachHocSinh đọc học sinh và lớp/trường join', () async {

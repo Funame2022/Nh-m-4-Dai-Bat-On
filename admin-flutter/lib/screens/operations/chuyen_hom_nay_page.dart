@@ -103,7 +103,7 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
   Widget _buildHeaderCard(ThemeData theme) {
     final colors = theme.colorScheme;
     final laTaiXe = widget.nguoiDung.laTaiXe;
-    final roleColor = laTaiXe ? Colors.orange.shade700 : Colors.teal.shade700;
+    final roleColor = laTaiXe ? colors.primary : colors.secondary;
 
     return Card(
       key: const Key('card-ca-truc-header'),
@@ -148,7 +148,7 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${widget.nguoiDung.tenVaiTro} • ${widget.nguoiDung.sdt ?? 'SĐT: Chưa có'}',
+                        widget.nguoiDung.sdt ?? 'Chưa có số điện thoại',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),
@@ -162,25 +162,27 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.green.shade50,
+                    color: roleColor.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.green.shade200),
+                    border: Border.all(color: roleColor.withValues(alpha: 0.3)),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        Icons.check_circle_outline_rounded,
+                        laTaiXe
+                            ? Icons.directions_bus_rounded
+                            : Icons.fact_check_outlined,
                         size: 13,
-                        color: Colors.green.shade800,
+                        color: roleColor,
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        'Sẵn sàng',
+                        laTaiXe ? 'VẬN HÀNH' : 'ĐIỂM DANH',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: Colors.green.shade800,
+                          color: roleColor,
                         ),
                       ),
                     ],
@@ -213,6 +215,16 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            Text(
+              laTaiXe
+                  ? 'Theo dõi xe, tuyến và trạng thái ca chạy được phân công.'
+                  : 'Theo dõi học sinh theo điểm dừng và ghi nhận lên, xuống xe.',
+              key: const Key('ca-truc-role-description'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
           ],
         ),
       ),
@@ -221,6 +233,7 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
 
   Widget _buildChuyenCard(ChuyenDi chuyen, ThemeData theme) {
     final colors = theme.colorScheme;
+    final laTaiXe = widget.nguoiDung.laTaiXe;
     final laDangChay = chuyen.laDangChay;
     final laHoanThanh = chuyen.laHoanThanh;
 
@@ -372,8 +385,16 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
                             borderRadius: BorderRadius.circular(14),
                           ),
                         ),
-                        icon: const Icon(Icons.checklist_rounded),
-                        label: const Text('Tiếp tục ca xe & Điểm danh'),
+                        icon: Icon(
+                          laTaiXe
+                              ? Icons.my_location_outlined
+                              : Icons.checklist_rounded,
+                        ),
+                        label: Text(
+                          laTaiXe
+                              ? 'Theo dõi ca xe & GPS'
+                              : 'Tiếp tục điểm danh học sinh',
+                        ),
                       )
                     : (laHoanThanh
                           ? OutlinedButton.icon(
@@ -384,8 +405,16 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
                                   borderRadius: BorderRadius.circular(14),
                                 ),
                               ),
-                              icon: const Icon(Icons.history_rounded),
-                              label: const Text('Xem lịch sử điểm danh'),
+                              icon: Icon(
+                                laTaiXe
+                                    ? Icons.route_outlined
+                                    : Icons.history_rounded,
+                              ),
+                              label: Text(
+                                laTaiXe
+                                    ? 'Xem lịch sử chuyến xe'
+                                    : 'Xem lịch sử điểm danh',
+                              ),
                             )
                           : FilledButton.tonalIcon(
                               key: Key('btn-chuyen-action-${chuyen.id}'),
@@ -395,8 +424,16 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
                                   borderRadius: BorderRadius.circular(14),
                                 ),
                               ),
-                              icon: const Icon(Icons.play_arrow_rounded),
-                              label: const Text('Mở ca xe & Điểm danh'),
+                              icon: Icon(
+                                laTaiXe
+                                    ? Icons.directions_bus_outlined
+                                    : Icons.people_alt_outlined,
+                              ),
+                              label: Text(
+                                laTaiXe
+                                    ? 'Mở thông tin xe & tuyến'
+                                    : 'Mở danh sách theo điểm dừng',
+                              ),
                             )),
               ),
             ],
@@ -412,7 +449,7 @@ class _ChuyenHomNayPageState extends State<ChuyenHomNayPage> {
 
     if (_dangTai) {
       return const TrangThaiDangTai(
-        thongDiep: 'Đang tải danh sách ca xe hôm nay...',
+        thongDiep: 'Đang tải lịch trình hôm nay...',
       );
     }
 

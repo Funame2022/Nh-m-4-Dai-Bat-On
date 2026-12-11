@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -53,6 +54,18 @@ class TaiXe {
     required this.soGplx,
     this.sdt,
     this.hanGplx,
+    this.ngayVaoLam,
+    this.trangThai = 'DANG_HOAT_DONG',
+    this.maCccd,
+    this.ngayCapCccd,
+    this.hanCccd,
+    this.hangGplx,
+    this.ngayCapGplx,
+    this.nguoiLienHeKhanCap,
+    this.sdtLienHeKhanCap,
+    this.taiLieuUrls = const {},
+    this.soAnhHoSo = 0,
+    this.coCccd = false,
   });
 
   final int id;
@@ -62,6 +75,21 @@ class TaiXe {
   final String? sdt;
   final String soGplx;
   final DateTime? hanGplx;
+  final DateTime? ngayVaoLam;
+  final String trangThai;
+  final String? maCccd;
+  final DateTime? ngayCapCccd;
+  final DateTime? hanCccd;
+  final String? hangGplx;
+  final DateTime? ngayCapGplx;
+  final String? nguoiLienHeKhanCap;
+  final String? sdtLienHeKhanCap;
+  final Map<String, String> taiLieuUrls;
+  final int soAnhHoSo;
+  final bool coCccd;
+
+  String get maNhanVien => 'TX-${id.toString().padLeft(5, '0')}';
+  bool get dangHoatDong => trangThai == 'DANG_HOAT_DONG';
 
   factory TaiXe.fromJson(Map<String, dynamic> json) {
     final id = json['id'];
@@ -84,6 +112,32 @@ class TaiXe {
       sdt: json['sdt'] is String ? json['sdt'] as String : null,
       soGplx: soGplx,
       hanGplx: _docNgay(json['han_gplx']),
+      ngayVaoLam: _docNgay(json['ngay_vao_lam']),
+      trangThai: json['trang_thai'] is String
+          ? json['trang_thai'] as String
+          : 'DANG_HOAT_DONG',
+      maCccd: json['ma_cccd'] is String ? json['ma_cccd'] as String : null,
+      ngayCapCccd: _docNgay(json['ngay_cap_cccd']),
+      hanCccd: _docNgay(json['han_cccd']),
+      hangGplx: json['hang_gplx'] is String
+          ? json['hang_gplx'] as String
+          : null,
+      ngayCapGplx: _docNgay(json['ngay_cap_gplx']),
+      nguoiLienHeKhanCap: json['nguoi_lien_he_khan_cap'] is String
+          ? json['nguoi_lien_he_khan_cap'] as String
+          : null,
+      sdtLienHeKhanCap: json['sdt_lien_he_khan_cap'] is String
+          ? json['sdt_lien_he_khan_cap'] as String
+          : null,
+      taiLieuUrls: json['tai_lieu_urls'] is Map<String, dynamic>
+          ? (json['tai_lieu_urls'] as Map<String, dynamic>).map(
+              (key, value) => MapEntry(key, value.toString()),
+            )
+          : const {},
+      soAnhHoSo: json['so_anh_ho_so'] is num
+          ? (json['so_anh_ho_so'] as num).toInt()
+          : 0,
+      coCccd: json['co_cccd'] == true || json['ma_cccd'] is String,
     );
   }
 }
@@ -281,6 +335,23 @@ class QuanLyService {
     }
   }
 
+  Future<TaiXe> layChiTietTaiXe(int id) async {
+    final headers = await _headers();
+    final response = await _goi(
+      () => _client.get(_uri('/api/quan-ly/tai-xe/$id'), headers: headers),
+    );
+    _kiemTraThanhCong(response, {200});
+    try {
+      final json = jsonDecode(response.body);
+      if (json is! Map<String, dynamic>) {
+        throw const FormatException('Phản hồi không phải JSON object');
+      }
+      return TaiXe.fromJson(json);
+    } catch (_) {
+      throw const QuanLyApiException(0, 'Hồ sơ tài xế không hợp lệ.');
+    }
+  }
+
   Future<TaiXe> taoTaiXe({
     required String email,
     required String matKhau,
@@ -288,6 +359,15 @@ class QuanLyService {
     String? sdt,
     required String soGplx,
     DateTime? hanGplx,
+    DateTime? ngayVaoLam,
+    String trangThai = 'DANG_HOAT_DONG',
+    String? maCccd,
+    DateTime? ngayCapCccd,
+    DateTime? hanCccd,
+    String? hangGplx,
+    DateTime? ngayCapGplx,
+    String? nguoiLienHeKhanCap,
+    String? sdtLienHeKhanCap,
   }) async {
     final headers = await _headers(json: true);
     final response = await _goi(
@@ -301,6 +381,15 @@ class QuanLyService {
           'sdt': sdt,
           'soGplx': soGplx,
           'hanGplx': _ngayGui(hanGplx),
+          'ngayVaoLam': _ngayGui(ngayVaoLam),
+          'trangThai': trangThai,
+          'maCccd': maCccd,
+          'ngayCapCccd': _ngayGui(ngayCapCccd),
+          'hanCccd': _ngayGui(hanCccd),
+          'hangGplx': hangGplx,
+          'ngayCapGplx': _ngayGui(ngayCapGplx),
+          'nguoiLienHeKhanCap': nguoiLienHeKhanCap,
+          'sdtLienHeKhanCap': sdtLienHeKhanCap,
         }),
       ),
     );
@@ -309,10 +398,20 @@ class QuanLyService {
 
   Future<void> capNhatTaiXe(
     int id, {
+    String? email,
     required String hoTen,
     String? sdt,
     required String soGplx,
     DateTime? hanGplx,
+    DateTime? ngayVaoLam,
+    String trangThai = 'DANG_HOAT_DONG',
+    String? maCccd,
+    DateTime? ngayCapCccd,
+    DateTime? hanCccd,
+    String? hangGplx,
+    DateTime? ngayCapGplx,
+    String? nguoiLienHeKhanCap,
+    String? sdtLienHeKhanCap,
   }) async {
     final headers = await _headers(json: true);
     final response = await _goi(
@@ -320,11 +419,59 @@ class QuanLyService {
         _uri('/api/quan-ly/tai-xe/$id'),
         headers: headers,
         body: jsonEncode({
+          if (email != null) 'email': email.trim(),
           'hoTen': hoTen,
           'sdt': sdt,
           'soGplx': soGplx,
           'hanGplx': _ngayGui(hanGplx),
+          'ngayVaoLam': _ngayGui(ngayVaoLam),
+          'trangThai': trangThai,
+          'maCccd': maCccd,
+          'ngayCapCccd': _ngayGui(ngayCapCccd),
+          'hanCccd': _ngayGui(hanCccd),
+          'hangGplx': hangGplx,
+          'ngayCapGplx': _ngayGui(ngayCapGplx),
+          'nguoiLienHeKhanCap': nguoiLienHeKhanCap,
+          'sdtLienHeKhanCap': sdtLienHeKhanCap,
         }),
+      ),
+    );
+    _kiemTraThanhCong(response, {200});
+  }
+
+  Future<String> taiLenTaiLieu({
+    required int id,
+    required String loai,
+    required Uint8List noiDung,
+    required String mimeType,
+  }) async {
+    final headers = await _headers();
+    headers['Content-Type'] = mimeType;
+    final response = await _goi(
+      () => _client.post(
+        _uri('/api/quan-ly/tai-xe/$id/tai-lieu/$loai'),
+        headers: headers,
+        body: noiDung,
+      ),
+    );
+    _kiemTraThanhCong(response, {200});
+    try {
+      final json = jsonDecode(response.body);
+      if (json is! Map<String, dynamic> || json['url'] is! String) {
+        throw const FormatException('Thiếu URL xem ảnh');
+      }
+      return json['url'] as String;
+    } catch (_) {
+      throw const QuanLyApiException(0, 'Phản hồi tải ảnh không hợp lệ.');
+    }
+  }
+
+  Future<void> xoaTaiLieuTaiXe({required int id, required String loai}) async {
+    final headers = await _headers();
+    final response = await _goi(
+      () => _client.delete(
+        _uri('/api/quan-ly/tai-xe/$id/tai-lieu/$loai'),
+        headers: headers,
       ),
     );
     _kiemTraThanhCong(response, {200});

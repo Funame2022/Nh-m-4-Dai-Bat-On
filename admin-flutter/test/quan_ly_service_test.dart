@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -150,6 +151,16 @@ void main() {
             'sdt': '0901000002',
             'so_gplx': '790123456789',
             'han_gplx': '2029-12-31',
+            'ngay_vao_lam': '2024-02-01',
+            'trang_thai': 'NGUNG_HOAT_DONG',
+            'ma_cccd': '079123456789',
+            'ngay_cap_cccd': '2021-08-01',
+            'han_cccd': '2041-08-01',
+            'hang_gplx': 'D',
+            'ngay_cap_gplx': '2023-01-01',
+            'nguoi_lien_he_khan_cap': 'Nguyễn Thị A',
+            'sdt_lien_he_khan_cap': '0901111111',
+            'tai_lieu_urls': {'anh_chan_dung': 'https://files.test/photo'},
           },
         ]);
       });
@@ -167,6 +178,14 @@ void main() {
       expect(danhSach.single.sdt, '0901000002');
       expect(danhSach.single.soGplx, '790123456789');
       expect(danhSach.single.hanGplx?.year, 2029);
+      expect(danhSach.single.maNhanVien, 'TX-00009');
+      expect(danhSach.single.dangHoatDong, isFalse);
+      expect(danhSach.single.maCccd, '079123456789');
+      expect(danhSach.single.hangGplx, 'D');
+      expect(
+        danhSach.single.taiLieuUrls['anh_chan_dung'],
+        'https://files.test/photo',
+      );
     });
 
     test(
@@ -184,6 +203,15 @@ void main() {
             'sdt': '0901000005',
             'so_gplx': '790987654321',
             'han_gplx': '2030-05-20',
+            'ngay_vao_lam': '2030-05-01',
+            'trang_thai': 'DANG_HOAT_DONG',
+            'ma_cccd': null,
+            'ngay_cap_cccd': null,
+            'han_cccd': null,
+            'hang_gplx': 'B2',
+            'ngay_cap_gplx': '2028-01-01',
+            'nguoi_lien_he_khan_cap': null,
+            'sdt_lien_he_khan_cap': null,
             'vai_tro': 'TAI_XE',
           }, 201);
         });
@@ -195,6 +223,9 @@ void main() {
           sdt: '0901000005',
           soGplx: '790987654321',
           hanGplx: DateTime(2030, 5, 20),
+          ngayVaoLam: DateTime(2030, 5, 1),
+          hangGplx: 'B2',
+          ngayCapGplx: DateTime(2028, 1, 1),
         );
 
         expect(request.method, 'POST');
@@ -207,6 +238,15 @@ void main() {
           'sdt': '0901000005',
           'soGplx': '790987654321',
           'hanGplx': '2030-05-20',
+          'ngayVaoLam': '2030-05-01',
+          'trangThai': 'DANG_HOAT_DONG',
+          'maCccd': null,
+          'ngayCapCccd': null,
+          'hanCccd': null,
+          'hangGplx': 'B2',
+          'ngayCapGplx': '2028-01-01',
+          'nguoiLienHeKhanCap': null,
+          'sdtLienHeKhanCap': null,
         });
         expect(taiXe.id, 10);
         expect(taiXe.nguoiDungId, 4);
@@ -228,20 +268,36 @@ void main() {
 
       await taoService(client, storage).capNhatTaiXe(
         9,
+        email: 'taixe.moi@xetruong.vn',
         hoTen: 'Trần Văn Tài Xế Mới',
         sdt: '0909999999',
         soGplx: '790000000001',
         hanGplx: DateTime(2031, 2, 10),
+        trangThai: 'NGUNG_HOAT_DONG',
+        maCccd: '079123456789',
+        hangGplx: 'D',
+        nguoiLienHeKhanCap: 'Nguyễn Thị B',
+        sdtLienHeKhanCap: '0902222222',
       );
 
       expect(request.method, 'PUT');
       expect(request.url.toString(), 'http://api.test/api/quan-ly/tai-xe/9');
       expect(request.headers['Authorization'], 'Bearer saved-token');
       expect(jsonDecode(request.body), {
+        'email': 'taixe.moi@xetruong.vn',
         'hoTen': 'Trần Văn Tài Xế Mới',
         'sdt': '0909999999',
         'soGplx': '790000000001',
         'hanGplx': '2031-02-10',
+        'ngayVaoLam': null,
+        'trangThai': 'NGUNG_HOAT_DONG',
+        'maCccd': '079123456789',
+        'ngayCapCccd': null,
+        'hanCccd': null,
+        'hangGplx': 'D',
+        'ngayCapGplx': null,
+        'nguoiLienHeKhanCap': 'Nguyễn Thị B',
+        'sdtLienHeKhanCap': '0902222222',
       });
     });
 
@@ -258,6 +314,58 @@ void main() {
       expect(request.method, 'DELETE');
       expect(request.url.toString(), 'http://api.test/api/quan-ly/tai-xe/9');
       expect(request.headers['Authorization'], 'Bearer saved-token');
+    });
+
+    test(
+      'layChiTietTaiXe đọc trạng thái và URL ký, không lộ object path',
+      () async {
+        final storage = FakeTokenStorage('saved-token');
+        final client = MockClient(
+          (_) async => jsonResponse({
+            'id': 9,
+            'nguoi_dung_id': 3,
+            'email': 'taixe@xetruong.vn',
+            'ho_ten': 'Trần Văn Tài Xế',
+            'so_gplx': '790123456789',
+            'trang_thai': 'DANG_HOAT_DONG',
+            'ma_cccd': '079123456789',
+            'tai_lieu_urls': {'cccd_truoc': 'https://files.test/signed-photo'},
+          }),
+        );
+
+        final taiXe = await taoService(client, storage).layChiTietTaiXe(9);
+
+        expect(taiXe.maNhanVien, 'TX-00009');
+        expect(taiXe.dangHoatDong, isTrue);
+        expect(
+          taiXe.taiLieuUrls['cccd_truoc'],
+          'https://files.test/signed-photo',
+        );
+      },
+    );
+
+    test('taiLenTaiLieu gửi bytes với MIME và bearer token', () async {
+      final storage = FakeTokenStorage('saved-token');
+      late http.Request request;
+      final client = MockClient((req) async {
+        request = req;
+        return jsonResponse({'url': 'https://files.test/signed'});
+      });
+      final bytes = Uint8List.fromList([0xff, 0xd8, 0xff, 1]);
+
+      final url = await taoService(client, storage).taiLenTaiLieu(
+        id: 9,
+        loai: 'cccd_truoc',
+        noiDung: bytes,
+        mimeType: 'image/jpeg',
+      );
+
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/quan-ly/tai-xe/9/tai-lieu/cccd_truoc');
+      expect(request.headers['Authorization'], 'Bearer saved-token');
+      expect(request.headers['Content-Type'], 'image/jpeg');
+      expect(request.bodyBytes, bytes);
+      expect(url, 'https://files.test/signed');
     });
   });
 

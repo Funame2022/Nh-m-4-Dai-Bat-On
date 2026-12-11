@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../services/api_service.dart';
 
 /// Màn hình Cài đặt thông báo — gọi GET/PUT /api/phu-huynh/thong-bao/cai-dat
@@ -6,10 +7,7 @@ import '../services/api_service.dart';
 class NotificationSettingsScreen extends StatefulWidget {
   final Future<void> Function() onSessionExpired;
 
-  const NotificationSettingsScreen({
-    super.key,
-    required this.onSessionExpired,
-  });
+  const NotificationSettingsScreen({super.key, required this.onSessionExpired});
 
   @override
   State<NotificationSettingsScreen> createState() =>
@@ -50,7 +48,9 @@ class _NotificationSettingsScreenState
       final data = await ApiService.getNotificationSettings();
       if (!mounted) return;
       setState(() {
-        if (data.isNotEmpty) _prefs = data;
+        final current = Map<String, bool>.from(data)
+          ..removeWhere((key, _) => !_labels.containsKey(key));
+        if (current.isNotEmpty) _prefs = current;
         _loading = false;
       });
     } on SessionExpiredException {
@@ -87,62 +87,68 @@ class _NotificationSettingsScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Cài đặt thông báo'),
-      ),
+      appBar: AppBar(title: const Text('Cài đặt thông báo đẩy')),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(_error!),
-                      const SizedBox(height: 12),
-                      FilledButton(
-                        onPressed: _loadSettings,
-                        child: const Text('Thử lại'),
-                      ),
-                    ],
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(_error!),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: _loadSettings,
+                    child: const Text('Thử lại'),
                   ),
-                )
-              : ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    Card(
-                      child: Column(
-                        children: _prefs.entries.map((entry) {
-                          return SwitchListTile(
-                            title: Text(_labels[entry.key] ?? entry.key),
-                            value: entry.value,
-                            onChanged: (v) {
-                              setState(() => _prefs[entry.key] = v);
-                            },
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    FilledButton.icon(
-                      onPressed: _saving ? null : _saveSettings,
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(double.infinity, 50),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      icon: _saving
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white),
-                            )
-                          : const Icon(Icons.save_rounded),
-                      label: const Text('Lưu cài đặt'),
-                    ),
-                  ],
+                ],
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Card(
+                  child: Column(
+                    children: _prefs.entries.map((entry) {
+                      return SwitchListTile(
+                        title: Text(_labels[entry.key] ?? entry.key),
+                        value: entry.value,
+                        onChanged: (v) {
+                          setState(() => _prefs[entry.key] = v);
+                        },
+                      );
+                    }).toList(),
+                  ),
                 ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(8, 8, 8, 20),
+                  child: Text(
+                    'Tắt thông báo đẩy không xóa thông tin khỏi hộp thư.',
+                  ),
+                ),
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: _saving ? null : _saveSettings,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 50),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.save_rounded),
+                  label: const Text('Lưu cài đặt'),
+                ),
+              ],
+            ),
     );
   }
 }

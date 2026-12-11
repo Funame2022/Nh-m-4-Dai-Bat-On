@@ -93,10 +93,48 @@ class FakeFleetBackend {
           'sdt': body['sdt'],
           'so_gplx': body['soGplx'],
           'han_gplx': body['hanGplx'],
+          'ngay_vao_lam': body['ngayVaoLam'],
+          'trang_thai': body['trangThai'] ?? 'DANG_HOAT_DONG',
+          'ma_cccd': body['maCccd'],
+          'ngay_cap_cccd': body['ngayCapCccd'],
+          'han_cccd': body['hanCccd'],
+          'hang_gplx': body['hangGplx'],
+          'ngay_cap_gplx': body['ngayCapGplx'],
+          'nguoi_lien_he_khan_cap': body['nguoiLienHeKhanCap'],
+          'sdt_lien_he_khan_cap': body['sdtLienHeKhanCap'],
+          'tai_lieu_urls': <String, String>{},
           'vai_tro': 'TAI_XE',
         };
         taiXe.add(item);
         return _json(item, 201);
+      }
+    }
+
+    if (duongDan.contains('/api/quan-ly/tai-xe/') &&
+        duongDan.contains('/tai-lieu/')) {
+      final phan = duongDan.split('/');
+      final id = int.parse(phan[4]);
+      final loai = phan[6];
+      final viTri = taiXe.indexWhere((item) => item['id'] == id);
+      if (viTri == -1) return _json({'loi': 'Không tìm thấy tài xế'}, 404);
+      final urls = Map<String, String>.from(
+        taiXe[viTri]['tai_lieu_urls'] as Map? ?? const {},
+      );
+      if (request.method == 'POST') {
+        urls[loai] = 'https://files.test/$id/$loai';
+        taiXe[viTri] = {...taiXe[viTri], 'tai_lieu_urls': urls};
+        return _json({'url': urls[loai]});
+      }
+      if (request.method == 'DELETE') {
+        urls.remove(loai);
+        taiXe[viTri] = {...taiXe[viTri], 'tai_lieu_urls': urls};
+        return _json({'thongBao': 'Đã xóa ảnh tài liệu'});
+      }
+      if (request.method == 'GET') {
+        final url = urls[loai];
+        return url == null
+            ? _json({'loi': 'Tài liệu chưa được tải lên'}, 404)
+            : _json({'url': url});
       }
     }
 
@@ -105,14 +143,26 @@ class FakeFleetBackend {
       final viTri = taiXe.indexWhere((item) => item['id'] == id);
       if (viTri == -1) return _json({'loi': 'Không tìm thấy tài xế'}, 404);
 
+      if (request.method == 'GET') return _json(taiXe[viTri]);
+
       if (request.method == 'PUT') {
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         taiXe[viTri] = {
           ...taiXe[viTri],
+          if (body['email'] is String) 'email': body['email'],
           'ho_ten': body['hoTen'],
           'sdt': body['sdt'],
           'so_gplx': body['soGplx'],
           'han_gplx': body['hanGplx'],
+          'ngay_vao_lam': body['ngayVaoLam'],
+          'trang_thai': body['trangThai'],
+          'ma_cccd': body['maCccd'],
+          'ngay_cap_cccd': body['ngayCapCccd'],
+          'han_cccd': body['hanCccd'],
+          'hang_gplx': body['hangGplx'],
+          'ngay_cap_gplx': body['ngayCapGplx'],
+          'nguoi_lien_he_khan_cap': body['nguoiLienHeKhanCap'],
+          'sdt_lien_he_khan_cap': body['sdtLienHeKhanCap'],
         };
         return _json({
           'id': id,

@@ -1,15 +1,22 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+import '../auth/token_storage.dart';
 import '../fleet/quan_ly_service.dart';
 import '../auth/auth_service.dart';
 import '../models/nguoi_dung.dart';
 import '../operations/quan_ly_operations_service.dart';
+import '../operations/thong_bao_service.dart';
 import 'fleet/tai_xe_page.dart';
 import 'fleet/xe_page.dart';
 import 'monitoring/giam_sat_page.dart';
 import 'reports/bao_cao_page.dart';
 import 'routes/tuyen_page.dart';
+import 'fleet/bao_mau_page.dart';
 import 'settings_screen.dart';
+import 'thong_bao_page.dart';
 import '../widgets/brand_background.dart';
 
 class AdminShell extends StatefulWidget {
@@ -24,6 +31,7 @@ class AdminShell extends StatefulWidget {
     required this.operationsService,
     required this.isDark,
     required this.onToggleTheme,
+    this.thongBaoService,
   });
 
   final NguoiDung nguoiDung;
@@ -35,6 +43,7 @@ class AdminShell extends StatefulWidget {
   final QuanLyOperationsService operationsService;
   final bool isDark;
   final Future<void> Function() onToggleTheme;
+  final ThongBaoService? thongBaoService;
 
   @override
   State<AdminShell> createState() => _AdminShellState();
@@ -45,12 +54,74 @@ class _AdminShellState extends State<AdminShell> {
     'Tổng quan',
     'Xe',
     'Tài xế',
+    'Bảo mẫu',
     'Tuyến',
     'Giám sát',
     'Báo cáo',
     'Cài đặt',
   ];
   int _chiSo = 0;
+  int _soThongBaoChuaDoc = 0;
+  late final ThongBaoService _thongBaoService;
+  bool _tuSoHuuThongBaoService = false;
+  Timer? _dongBoThongBao;
+
+  @override
+  void initState() {
+    super.initState();
+    _thongBaoService =
+        widget.thongBaoService ??
+        ThongBaoService(
+          client: http.Client(),
+          storage: const SecureTokenStorage(),
+          baseUrl: widget.authService.baseUrl,
+        );
+    _tuSoHuuThongBaoService = widget.thongBaoService == null;
+    _taiSoThongBao();
+    _dongBoThongBao = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _taiSoThongBao(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _dongBoThongBao?.cancel();
+    if (_tuSoHuuThongBaoService) _thongBaoService.close();
+    super.dispose();
+  }
+
+  Future<void> _taiSoThongBao() async {
+    try {
+      final hopThu = await _thongBaoService.layHopThu(limit: 1);
+      if (!mounted) return;
+      setState(() => _soThongBaoChuaDoc = hopThu.unreadCount);
+    } catch (_) {}
+  }
+
+  Future<void> _moHopThu() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ThongBaoPage(
+          service: _thongBaoService,
+          nguoiDung: widget.nguoiDung,
+          onUnreadChanged: (count) {
+            if (mounted) setState(() => _soThongBaoChuaDoc = count);
+          },
+          onOpenTarget: (thongBao) async {
+            final trang = switch (thongBao.loaiDoiTuong) {
+              'PHAN_CONG' => 4,
+              'HO_SO' => 3,
+              'CHUYEN' || 'HOC_SINH' => 5,
+              _ => 0,
+            };
+            _chonTrang(trang);
+          },
+        ),
+      ),
+    );
+    if (mounted) _taiSoThongBao();
+  }
 
   void _chonTrang(int chiSo) {
     if (chiSo == _chiSo) return;
@@ -64,15 +135,17 @@ class _AdminShellState extends State<AdminShell> {
       case 2:
         return TaiXePage(service: widget.quanLyService);
       case 3:
+        return BaoMauPage(service: widget.operationsService);
+      case 4:
         return TuyenPage(
           operationsService: widget.operationsService,
           fleetService: widget.quanLyService,
         );
-      case 4:
-        return GiamSatPage(service: widget.operationsService);
       case 5:
-        return BaoCaoPage(service: widget.operationsService);
+        return GiamSatPage(service: widget.operationsService);
       case 6:
+        return BaoCaoPage(service: widget.operationsService);
+      case 7:
         return SettingsScreen(
           nguoiDung: widget.nguoiDung,
           authService: widget.authService,
@@ -88,6 +161,8 @@ class _AdminShellState extends State<AdminShell> {
           nguoiDung: widget.nguoiDung,
           onChonXe: () => _chonTrang(1),
           onChonTaiXe: () => _chonTrang(2),
+          onChonBaoMau: () => _chonTrang(3),
+          onChonTuyen: () => _chonTrang(4),
         );
     }
   }
@@ -112,6 +187,22 @@ class _AdminShellState extends State<AdminShell> {
                     ),
                   ),
             title: Text(_tieuDe[_chiSo]),
+            actions: [
+              IconButton(
+                key: const Key('admin-notifications-button'),
+                tooltip: _soThongBaoChuaDoc > 0
+                    ? 'Thông báo, $_soThongBaoChuaDoc chưa đọc'
+                    : 'Thông báo',
+                onPressed: _moHopThu,
+                icon: Badge(
+                  isLabelVisible: _soThongBaoChuaDoc > 0,
+                  label: Text(
+                    _soThongBaoChuaDoc > 99 ? '99+' : '$_soThongBaoChuaDoc',
+                  ),
+                  child: const Icon(Icons.notifications_outlined),
+                ),
+              ),
+            ],
           ),
           drawer: rong
               ? null
@@ -202,6 +293,11 @@ class _AdminShellState extends State<AdminShell> {
       label: Text('Tài xế'),
     ),
     NavigationRailDestination(
+      icon: Icon(Icons.health_and_safety_outlined),
+      selectedIcon: Icon(Icons.health_and_safety),
+      label: Text('Bảo mẫu'),
+    ),
+    NavigationRailDestination(
       icon: Icon(Icons.route_outlined),
       selectedIcon: Icon(Icons.route),
       label: Text('Tuyến'),
@@ -243,6 +339,12 @@ class _AdminShellState extends State<AdminShell> {
       label: Text('Tài xế'),
     ),
     NavigationDrawerDestination(
+      key: Key('nav-drawer-bao-mau'),
+      icon: Icon(Icons.health_and_safety_outlined),
+      selectedIcon: Icon(Icons.health_and_safety),
+      label: Text('Bảo mẫu'),
+    ),
+    NavigationDrawerDestination(
       key: Key('nav-drawer-tuyen'),
       icon: Icon(Icons.route_outlined),
       selectedIcon: Icon(Icons.route),
@@ -274,11 +376,15 @@ class _TongQuanPage extends StatelessWidget {
     required this.nguoiDung,
     required this.onChonXe,
     required this.onChonTaiXe,
+    required this.onChonBaoMau,
+    required this.onChonTuyen,
   });
 
   final NguoiDung nguoiDung;
   final VoidCallback onChonXe;
   final VoidCallback onChonTaiXe;
+  final VoidCallback onChonBaoMau;
+  final VoidCallback onChonTuyen;
 
   @override
   Widget build(BuildContext context) {
@@ -409,6 +515,22 @@ class _TongQuanPage extends StatelessWidget {
                                 tieuDe: 'Tài xế',
                                 moTa: 'Tài khoản và giấy phép lái xe.',
                                 onTap: onChonTaiXe,
+                              ),
+                              _TheChucNang(
+                                key: const Key('overview-bao-mau-button'),
+                                width: cardWidth,
+                                icon: Icons.health_and_safety_outlined,
+                                tieuDe: 'Bảo mẫu',
+                                moTa: 'Hồ sơ và chứng chỉ chăm sóc học sinh.',
+                                onTap: onChonBaoMau,
+                              ),
+                              _TheChucNang(
+                                key: const Key('overview-tuyen-button'),
+                                width: cardWidth,
+                                icon: Icons.route_outlined,
+                                tieuDe: 'Tuyến',
+                                moTa: 'Phân công xe, tài xế và bảo mẫu.',
+                                onTap: onChonTuyen,
                               ),
                             ],
                           ),

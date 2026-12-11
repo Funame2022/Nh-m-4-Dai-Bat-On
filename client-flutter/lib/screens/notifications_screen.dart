@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ui_effects.dart';
@@ -37,15 +38,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   void didUpdateWidget(covariant NotificationsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.isActive && !oldWidget.isActive) {
-      _refreshAndClearBadge();
+      _refresh();
     }
   }
 
-  Future<void> _refreshAndClearBadge() async {
-    await _fetchAndStore(autoMarkRead: true);
-  }
-
-  Future<Map<String, dynamic>> _fetchAndStore({bool autoMarkRead = false}) async {
+  Future<Map<String, dynamic>> _fetchAndStore() async {
     try {
       final data = await ApiService.getThongBao(limit: 50);
       if (!mounted) return data;
@@ -58,13 +55,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         _loaded = true;
       });
 
-      if ((autoMarkRead || widget.isActive) && serverUnread > 0) {
-        await ApiService.docTatCaThongBao();
-        if (!mounted) return data;
-        widget.onUnreadChanged?.call(0);
-      } else {
-        widget.onUnreadChanged?.call(serverUnread);
-      }
+      widget.onUnreadChanged?.call(serverUnread);
       return data;
     } on SessionExpiredException {
       await widget.onSessionExpired();
@@ -112,8 +103,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           'da_doc_luc': DateTime.now().toIso8601String(),
         };
       });
-      final unread =
-          _notifications.where((tb) => tb['da_doc_luc'] == null).length;
+      final unread = _notifications
+          .where((tb) => tb['da_doc_luc'] == null)
+          .length;
       widget.onUnreadChanged?.call(unread);
     } on SessionExpiredException {
       await widget.onSessionExpired();
@@ -134,8 +126,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       if (!mounted || children.isEmpty) return;
 
       final targetHsId = int.tryParse(tb['hoc_sinh_id']?.toString() ?? '');
-      Map<String, dynamic> child =
-          Map<String, dynamic>.from(children.first as Map);
+      Map<String, dynamic> child = Map<String, dynamic>.from(
+        children.first as Map,
+      );
       if (targetHsId != null) {
         for (final c in children) {
           final m = Map<String, dynamic>.from(c as Map);
@@ -170,8 +163,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     setState(() {
       _notifications.removeAt(index);
     });
-    final unread =
-        _notifications.where((tb) => tb['da_doc_luc'] == null).length;
+    final unread = _notifications
+        .where((tb) => tb['da_doc_luc'] == null)
+        .length;
     widget.onUnreadChanged?.call(unread);
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -185,8 +179,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             setState(() {
               _notifications.insert(index, removed);
             });
-            final restoredUnread =
-                _notifications.where((tb) => tb['da_doc_luc'] == null).length;
+            final restoredUnread = _notifications
+                .where((tb) => tb['da_doc_luc'] == null)
+                .length;
             widget.onUnreadChanged?.call(restoredUnread);
           },
         ),
@@ -217,8 +212,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final unreadCount =
-        _notifications.where((tb) => tb['da_doc_luc'] == null).length;
+    final unreadCount = _notifications
+        .where((tb) => tb['da_doc_luc'] == null)
+        .length;
 
     return Scaffold(
       appBar: AppBar(
@@ -245,8 +241,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       body: FutureBuilder<Map<String, dynamic>>(
         future: _futureThongBao,
         builder: (context, snapshot) {
-          if (!_loaded &&
-              snapshot.connectionState == ConnectionState.waiting) {
+          if (!_loaded && snapshot.connectionState == ConnectionState.waiting) {
             return const Padding(
               padding: EdgeInsets.only(top: 12),
               child: ShimmerListPlaceholder(itemCount: 5),
@@ -262,7 +257,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   const Text('Không tải được thông báo'),
                   const SizedBox(height: 8),
                   FilledButton(
-                      onPressed: _refresh, child: const Text('Thử lại')),
+                    onPressed: _refresh,
+                    child: const Text('Thử lại'),
+                  ),
                 ],
               ),
             );
@@ -273,8 +270,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.notifications_none_rounded,
-                      size: 64, color: scheme.outline),
+                  Icon(
+                    Icons.notifications_none_rounded,
+                    size: 64,
+                    color: scheme.outline,
+                  ),
                   const SizedBox(height: 12),
                   Text(
                     'Chưa có thông báo nào.',
@@ -291,8 +291,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
               itemCount: _notifications.length,
               itemBuilder: (context, index) {
-                final tb =
-                    Map<String, dynamic>.from(_notifications[index] as Map);
+                final tb = Map<String, dynamic>.from(
+                  _notifications[index] as Map,
+                );
                 final int id = int.tryParse(tb['id']?.toString() ?? '') ?? 0;
                 final String loai = tb['loai_su_kien']?.toString() ?? '';
                 final String tieuDe = tb['tieu_de']?.toString() ?? '';
@@ -311,8 +312,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     ),
                     alignment: Alignment.centerRight,
                     padding: const EdgeInsets.only(right: 20),
-                    child: const Icon(Icons.delete_outline,
-                        color: Colors.white),
+                    child: const Icon(
+                      Icons.delete_outline,
+                      color: Colors.white,
+                    ),
                   ),
                   confirmDismiss: (_) async {
                     return await showDialog<bool>(
@@ -320,7 +323,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       builder: (ctx) => AlertDialog(
                         title: const Text('Xác nhận xóa'),
                         content: const Text(
-                            'Bạn có chắc muốn xóa thông báo này không?'),
+                          'Bạn có chắc muốn xóa thông báo này không?',
+                        ),
                         actions: [
                           TextButton(
                             onPressed: () => Navigator.pop(ctx, false),
@@ -329,7 +333,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           FilledButton(
                             onPressed: () => Navigator.pop(ctx, true),
                             style: FilledButton.styleFrom(
-                                backgroundColor: Colors.redAccent),
+                              backgroundColor: Colors.redAccent,
+                            ),
                             child: const Text('Xóa'),
                           ),
                         ],
@@ -344,18 +349,23 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         : scheme.primaryContainer.withValues(alpha: 0.35),
                     child: ListTile(
                       contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 8),
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
                       leading: CircleAvatar(
-                        backgroundColor:
-                            _colorForLoai(loai).withValues(alpha: 0.14),
-                        child: Icon(_iconForLoai(loai),
-                            color: _colorForLoai(loai)),
+                        backgroundColor: _colorForLoai(loai)
+                            .withValues(alpha: 0.14),
+                        child: Icon(
+                          _iconForLoai(loai),
+                          color: _colorForLoai(loai),
+                        ),
                       ),
                       title: Text(
                         tieuDe,
                         style: TextStyle(
-                          fontWeight:
-                              daDoc ? FontWeight.normal : FontWeight.bold,
+                          fontWeight: daDoc
+                              ? FontWeight.normal
+                              : FontWeight.bold,
                         ),
                       ),
                       subtitle: Column(
@@ -370,8 +380,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             Text(
                               _formatTime(taoLuc),
                               style: TextStyle(
-                                  fontSize: 11,
-                                  color: scheme.onSurfaceVariant),
+                                fontSize: 11,
+                                color: scheme.onSurfaceVariant,
+                              ),
                             ),
                           ],
                         ],
@@ -382,8 +393,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           if (!daDoc)
                             Icon(Icons.circle, color: scheme.primary, size: 10),
                           const SizedBox(width: 4),
-                          Icon(Icons.chevron_right_rounded,
-                              color: scheme.outline),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: scheme.outline,
+                          ),
                         ],
                       ),
                       onTap: () =>

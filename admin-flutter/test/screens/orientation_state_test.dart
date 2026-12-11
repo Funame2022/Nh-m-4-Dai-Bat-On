@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -46,7 +47,7 @@ void main() {
         'vi_do': 10.78,
         'kinh_do': 106.70,
         'gio_du_kien': '07:15',
-      }
+      },
     ],
     'hocSinh': [
       {
@@ -57,7 +58,7 @@ void main() {
         'diem_dung_id': 1,
         'da_len_xe': false,
         'da_xuong_xe': false,
-      }
+      },
     ],
   };
 
@@ -71,7 +72,11 @@ void main() {
     });
 
     final storage = FakeTokenStorage('test-token');
-    final service = VanHanhService(client: client, storage: storage, baseUrl: 'http://api.test');
+    final service = VanHanhService(
+      client: client,
+      storage: storage,
+      baseUrl: 'http://api.test',
+    );
 
     return MaterialApp(
       home: ChiTietChuyenPage(
@@ -82,45 +87,38 @@ void main() {
     );
   }
 
-  testWidgets('Hiển thị chuẩn ở Portrait và thích ứng linh hoạt khi xoay ngang Landscape không bị overflow', (tester) async {
-    // 1. Chế độ Màn hình Dọc (Portrait: 400x800)
-    tester.view.physicalSize = const Size(400, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() => tester.view.resetPhysicalSize());
+  testWidgets(
+    'Hiển thị chuẩn ở Portrait và thích ứng linh hoạt khi xoay ngang Landscape không bị overflow',
+    (tester) async {
+      // 1. Chế độ Màn hình Dọc (Portrait: 400x800)
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
 
-    await tester.pumpWidget(createWidget());
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(createWidget());
+      await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('chi-tiet-chuyen-page')), findsOneWidget);
-    expect(find.byKey(const Key('card-chuyen-overview')), findsOneWidget);
-    expect(find.byKey(const Key('card-gps-live-status')), findsOneWidget);
+      expect(find.byKey(const Key('chi-tiet-chuyen-page')), findsOneWidget);
+      expect(find.byKey(const Key('card-chuyen-overview')), findsOneWidget);
+      expect(find.byKey(const Key('card-gps-live-status')), findsOneWidget);
 
-    // 2. Xoay Màn hình Ngang (Landscape: 800x400 - dạng giá đỡ táp-lô xe buýt)
-    tester.view.physicalSize = const Size(800, 400);
-    await tester.pumpWidget(createWidget());
-    await tester.pumpAndSettle();
+      // 2. Xoay Màn hình Ngang (Landscape: 800x400 - dạng giá đỡ táp-lô xe buýt)
+      tester.view.physicalSize = const Size(800, 400);
+      await tester.pumpWidget(createWidget());
+      await tester.pumpAndSettle();
 
-    // Kiểm tra bố cục ngang xuất hiện thanh cuộn header và hiển thị đầy đủ thông tin
-    expect(
-      find.byKey(const PageStorageKey<String>('landscape-header-scroll')),
-      findsOneWidget,
-    );
-    expect(find.byKey(const Key('card-chuyen-overview')), findsOneWidget);
-    expect(find.text('Điểm dừng (2)'), findsOneWidget);
-    expect(find.text('Học sinh (1)'), findsOneWidget);
+      // Bố cục ngang giữ lộ trình tài xế và không hiển thị công cụ điểm danh.
+      expect(
+        find.byKey(const PageStorageKey<String>('landscape-header-scroll')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('card-chuyen-overview')), findsOneWidget);
+      expect(find.text('Điểm dừng (2)'), findsOneWidget);
+      expect(find.text('Học sinh (1)'), findsNothing);
+      expect(find.byKey(const Key('btn-len-xe-701')), findsNothing);
 
-    // Chuyển sang Tab Học sinh khi đang ở Landscape
-    await tester.tap(find.text('Học sinh (1)'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Nguyễn Văn Minh'), findsOneWidget);
-    expect(find.byKey(const Key('btn-len-xe-701')), findsOneWidget);
-
-    // Chuyển lại về Tab Điểm dừng: trạng thái giữ nguyên
-    await tester.tap(find.text('Điểm dừng (2)'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Trạm Khởi Hành'), findsOneWidget);
-    expect(find.text('Trường Học Đích Đến'), findsOneWidget);
-  });
+      expect(find.text('Trạm Khởi Hành'), findsOneWidget);
+      expect(find.text('Trường Học Đích Đến'), findsOneWidget);
+    },
+  );
 }

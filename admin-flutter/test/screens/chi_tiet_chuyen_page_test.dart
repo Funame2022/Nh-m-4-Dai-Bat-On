@@ -24,7 +24,6 @@ void main() {
     vaiTro: 'TAI_XE',
     sdt: '0901234567',
   );
-
   final mockChiTietJson = {
     'chuyenDi': {
       'id': 50,
@@ -98,32 +97,30 @@ void main() {
     );
   }
 
-  testWidgets('Hiển thị thông tin tổng quan ca xe và 4 ô thống kê', (
-    tester,
-  ) async {
-    final client = MockClient((_) async => jsonResponse(mockChiTietJson));
+  testWidgets(
+    'Tài xế thấy trạng thái chuyến và GPS, không thấy thống kê điểm danh',
+    (tester) async {
+      final client = MockClient((_) async => jsonResponse(mockChiTietJson));
 
-    await tester.pumpWidget(createWidget(client: client));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(createWidget(client: client));
+      await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('chi-tiet-chuyen-page')), findsOneWidget);
-    expect(find.byKey(const Key('card-chuyen-overview')), findsOneWidget);
-    expect(find.text('Tuyến Q1 - Bình Thạnh'), findsWidgets);
-    expect(find.textContaining('51B-888.99'), findsWidgets);
-    expect(find.text('Đang chạy'), findsWidgets);
-    expect(find.byKey(const Key('chuyen-doi-ngay')), findsNothing);
+      expect(find.byKey(const Key('chi-tiet-chuyen-page')), findsOneWidget);
+      expect(find.byKey(const Key('card-chuyen-overview')), findsOneWidget);
+      expect(find.text('Tuyến Q1 - Bình Thạnh'), findsWidgets);
+      expect(find.textContaining('51B-888.99'), findsWidgets);
+      expect(find.text('Đang chạy'), findsWidgets);
+      expect(find.byKey(const Key('chuyen-doi-ngay')), findsNothing);
 
-    // Kiểm tra số liệu thống kê: 2 tổng HS, 1 báo nghỉ, 1 đang trên xe, 0 đã xuống
-    expect(find.text('Tổng học sinh'), findsOneWidget);
-    expect(find.text('2'), findsWidgets);
-    expect(find.text('Báo nghỉ học'), findsOneWidget);
-    expect(find.text('Đang trên xe'), findsWidgets);
-    expect(find.text('1'), findsWidgets);
+      expect(find.text('Tổng học sinh'), findsNothing);
+      expect(find.text('Báo nghỉ học'), findsNothing);
+      expect(find.text('Học sinh (2)'), findsNothing);
 
-    // Kiểm tra card GPS Live Tracking hiển thị khi chuyến đang chạy
-    expect(find.byKey(const Key('card-gps-live-status')), findsOneWidget);
-    expect(find.text('GPS LIVE TRACKING'), findsOneWidget);
-  });
+      // Kiểm tra card GPS Live Tracking hiển thị khi chuyến đang chạy
+      expect(find.byKey(const Key('card-gps-live-status')), findsOneWidget);
+      expect(find.text('GPS LIVE TRACKING'), findsOneWidget);
+    },
+  );
 
   testWidgets('Hiển thị danh sách trạm dừng ở Tab Điểm dừng', (tester) async {
     final client = MockClient((_) async => jsonResponse(mockChiTietJson));
@@ -138,27 +135,19 @@ void main() {
     expect(find.textContaining('06:45'), findsOneWidget);
   });
 
-  testWidgets(
-    'Chuyển sang Tab Học sinh hiển thị danh sách học sinh và trạng thái',
-    (tester) async {
-      final client = MockClient((_) async => jsonResponse(mockChiTietJson));
+  testWidgets('Tài xế chỉ thấy lộ trình, không có thao tác điểm danh', (
+    tester,
+  ) async {
+    final client = MockClient((_) async => jsonResponse(mockChiTietJson));
 
-      await tester.pumpWidget(createWidget(client: client));
-      await tester.pumpAndSettle();
+    await tester.pumpWidget(createWidget(client: client));
+    await tester.pumpAndSettle();
 
-      // Bấm vào tab Học sinh
-      await tester.tap(find.textContaining('Học sinh (2)'));
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const Key('hoc-sinh-card-201')), findsOneWidget);
-      expect(find.byKey(const Key('hoc-sinh-card-202')), findsOneWidget);
-      expect(find.text('Nguyễn Hoàng Nam'), findsOneWidget);
-      expect(find.text('Vũ Phương Linh'), findsOneWidget);
-      expect(find.text('Đang trên xe'), findsWidgets);
-      expect(find.text('Nghỉ có phép'), findsOneWidget);
-      expect(find.textContaining('Lý do nghỉ: Bị ốm'), findsOneWidget);
-    },
-  );
+    expect(find.byKey(const Key('timeline-card-1')), findsOneWidget);
+    expect(find.byKey(const Key('hoc-sinh-card-201')), findsNothing);
+    expect(find.byKey(const Key('btn-len-xe-201')), findsNothing);
+    expect(find.byKey(const Key('btn-xuong-xe-201')), findsNothing);
+  });
 
   testWidgets('Hiển thị thông báo lỗi khi API lỗi và bấm Thử lại', (
     tester,
@@ -288,24 +277,9 @@ void main() {
     await tester.pumpWidget(createWidget(client: client));
     await tester.pumpAndSettle();
 
-    // Chuyển sang Tab Học sinh
-    await tester.tap(find.textContaining('Học sinh'));
-    await tester.pumpAndSettle();
-
-    // Kiểm tra có nút LÊN XE
-    expect(find.byKey(const Key('btn-len-xe-301')), findsOneWidget);
-
-    // Bấm nút LÊN XE
-    await tester.tap(find.byKey(const Key('btn-len-xe-301')));
-    await tester.pumpAndSettle();
-
-    expect(diemDanhCalled, isTrue);
-    expect(
-      find.textContaining('Đã điểm danh Trần Văn An LÊN XE thành công!'),
-      findsOneWidget,
-    );
-    // Sau khi lên xe, trạng thái chuyển sang Đang trên xe và hiển thị nút XUỐNG XE
-    expect(find.byKey(const Key('btn-xuong-xe-301')), findsOneWidget);
+    expect(diemDanhCalled, isFalse);
+    expect(find.byKey(const Key('btn-len-xe-301')), findsNothing);
+    expect(find.byKey(const Key('btn-xuong-xe-301')), findsNothing);
   });
 
   testWidgets(
@@ -366,24 +340,8 @@ void main() {
       await tester.pumpWidget(createWidget(client: client));
       await tester.pumpAndSettle();
 
-      // Chuyển sang Tab Học sinh
-      await tester.tap(find.textContaining('Học sinh'));
-      await tester.pumpAndSettle();
-
-      // Kiểm tra có nút XUỐNG XE cho học sinh đang trên xe
-      expect(find.byKey(const Key('btn-xuong-xe-401')), findsOneWidget);
-
-      // Bấm nút XUỐNG XE
-      await tester.tap(find.byKey(const Key('btn-xuong-xe-401')));
-      await tester.pumpAndSettle();
-
-      expect(diemDanhXuongCalled, isTrue);
-      expect(
-        find.textContaining('Đã điểm danh Phạm Gia Hưng XUỐNG XE'),
-        findsOneWidget,
-      );
-      // Sau khi xuống xe, hiển thị nhãn Hoàn tất và không còn nút điểm danh
-      expect(find.text('Hoàn tất'), findsOneWidget);
+      expect(diemDanhXuongCalled, isFalse);
+      expect(find.byKey(const Key('btn-len-xe-401')), findsNothing);
       expect(find.byKey(const Key('btn-xuong-xe-401')), findsNothing);
     },
   );

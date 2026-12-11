@@ -111,6 +111,9 @@ router.get('/chuyen/:id', async (req, res) => {
 });
 
 router.post('/chuyen/:id/bat-dau', async (req, res) => {
+  if (!['TAI_XE', 'QUAN_LY'].includes(req.nguoiDung.vaiTro)) {
+    return res.status(403).json({ loi: 'Chỉ tài xế hoặc quản lý được bắt đầu chuyến.' });
+  }
   if (!(await kiemTraQuyenChuyen(req.params.id, req.nguoiDung))) {
     return res.status(403).json({ loi: 'Không có quyền bắt đầu chuyến này' });
   }
@@ -136,6 +139,9 @@ router.post('/chuyen/:id/bat-dau', async (req, res) => {
 });
 
 router.post('/chuyen/:id/ket-thuc', async (req, res) => {
+  if (!['TAI_XE', 'QUAN_LY'].includes(req.nguoiDung.vaiTro)) {
+    return res.status(403).json({ loi: 'Chỉ tài xế hoặc quản lý được kết thúc chuyến.' });
+  }
   if (!(await kiemTraQuyenChuyen(req.params.id, req.nguoiDung))) {
     return res.status(403).json({ loi: 'Không có quyền kết thúc chuyến này' });
   }
@@ -193,6 +199,9 @@ router.post('/chuyen/:id/ket-thuc', async (req, res) => {
 
 router.post('/chuyen/:id/diem-danh', async (req, res) => {
   try {
+    if (!['BAO_MAU', 'QUAN_LY'].includes(req.nguoiDung.vaiTro)) {
+      return res.status(403).json({ loi: 'Chỉ bảo mẫu hoặc quản lý được điểm danh.' });
+    }
     if (!(await kiemTraQuyenChuyen(req.params.id, req.nguoiDung))) {
       return res.status(403).json({ loi: 'Không có quyền điểm danh chuyến này' });
     }
@@ -200,7 +209,7 @@ router.post('/chuyen/:id/diem-danh', async (req, res) => {
     if (
       !Number.isSafeInteger(hocSinhId) || hocSinhId < 1 ||
       !['LEN_XE', 'XUONG_XE'].includes(suKien) ||
-      (diemDungId != null && (!Number.isSafeInteger(diemDungId) || diemDungId < 1))
+      !Number.isSafeInteger(diemDungId) || diemDungId < 1
     ) {
       return res.status(400).json({ loi: 'Thông tin điểm danh không hợp lệ' });
     }
@@ -209,8 +218,9 @@ router.post('/chuyen/:id/diem-danh', async (req, res) => {
         SELECT 1
         FROM chuyen_di cd
         JOIN dang_ky_tuyen dk ON dk.tuyen_id = cd.tuyen_id AND dk.chieu = cd.chieu
-        WHERE cd.id = $1 AND dk.hoc_sinh_id = $2
-      `, [req.params.id, hocSinhId]);
+        JOIN diem_dung dd ON dd.id = $3 AND dd.tuyen_id = cd.tuyen_id
+        WHERE cd.id = $1 AND dk.hoc_sinh_id = $2 AND dk.diem_dung_id = $3
+      `, [req.params.id, hocSinhId, diemDungId]);
       if (phanCong.rows.length === 0) return null;
 
       let diemDanh = await client.query(`
@@ -244,6 +254,9 @@ router.post('/chuyen/:id/diem-danh', async (req, res) => {
 
 router.post('/chuyen/:id/vi-tri', async (req, res) => {
   try {
+    if (!['TAI_XE', 'QUAN_LY'].includes(req.nguoiDung.vaiTro)) {
+      return res.status(403).json({ loi: 'Chỉ tài xế hoặc quản lý được cập nhật GPS.' });
+    }
     if (!(await kiemTraQuyenChuyen(req.params.id, req.nguoiDung))) {
       return res.status(403).json({ loi: 'Không có quyền cập nhật vị trí chuyến này' });
     }

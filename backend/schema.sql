@@ -28,12 +28,43 @@ CREATE TABLE IF NOT EXISTS tai_xe (
   id SERIAL PRIMARY KEY,
   nguoi_dung_id INT UNIQUE NOT NULL REFERENCES nguoi_dung(id) ON DELETE CASCADE,
   so_gplx VARCHAR(50) NOT NULL,
-  han_gplx DATE
+  han_gplx DATE,
+  ngay_vao_lam DATE,
+  trang_thai VARCHAR(20) NOT NULL DEFAULT 'DANG_HOAT_DONG'
+    CHECK (trang_thai IN ('DANG_HOAT_DONG', 'NGUNG_HOAT_DONG')),
+  ma_cccd VARCHAR(20),
+  ngay_cap_cccd DATE,
+  han_cccd DATE,
+  hang_gplx VARCHAR(30),
+  ngay_cap_gplx DATE,
+  nguoi_lien_he_khan_cap VARCHAR(120),
+  sdt_lien_he_khan_cap VARCHAR(20),
+  anh_chan_dung_path TEXT,
+  cccd_truoc_path TEXT,
+  cccd_sau_path TEXT,
+  gplx_truoc_path TEXT,
+  gplx_sau_path TEXT
 );
 
 CREATE TABLE IF NOT EXISTS bao_mau (
   id SERIAL PRIMARY KEY,
-  nguoi_dung_id INT UNIQUE NOT NULL REFERENCES nguoi_dung(id) ON DELETE CASCADE
+  nguoi_dung_id INT UNIQUE NOT NULL REFERENCES nguoi_dung(id) ON DELETE CASCADE,
+  ngay_vao_lam DATE,
+  trang_thai VARCHAR(20) NOT NULL DEFAULT 'DANG_HOAT_DONG'
+    CHECK (trang_thai IN ('DANG_HOAT_DONG', 'NGUNG_HOAT_DONG')),
+  nguoi_lien_he_khan_cap VARCHAR(120),
+  sdt_lien_he_khan_cap VARCHAR(20),
+  chung_chi_so_cuu VARCHAR(150),
+  han_chung_chi_so_cuu DATE,
+  ma_cccd VARCHAR(20),
+  ngay_cap_cccd DATE,
+  han_cccd DATE,
+  anh_chan_dung_path TEXT,
+  cccd_truoc_path TEXT,
+  cccd_sau_path TEXT,
+  chung_chi_so_cuu_path TEXT,
+  CONSTRAINT bao_mau_ma_cccd_check
+    CHECK (ma_cccd IS NULL OR ma_cccd ~ '^([0-9]{9}|[0-9]{12})$')
 );
 
 CREATE TABLE IF NOT EXISTS xe (
@@ -125,7 +156,10 @@ CREATE TABLE IF NOT EXISTS bao_nghi (
 CREATE TABLE IF NOT EXISTS thong_bao_cai_dat (
   nguoi_dung_id INT NOT NULL REFERENCES nguoi_dung(id) ON DELETE CASCADE,
   loai_su_kien VARCHAR(30) NOT NULL CHECK (
-    loai_su_kien IN ('TRIP_STARTED', 'STUDENT_BOARDED', 'STUDENT_DROPPED_OFF', 'TRIP_COMPLETED')
+    loai_su_kien IN (
+      'TRIP_STARTED', 'STUDENT_BOARDED', 'STUDENT_DROPPED_OFF', 'TRIP_COMPLETED',
+      'ROUTE_ASSIGNED', 'ATTENDANCE_RECORDED', 'TRIP_ALERT', 'PROFILE_EXPIRING'
+    )
   ),
   bat BOOLEAN NOT NULL DEFAULT TRUE,
   cap_nhat_luc TIMESTAMP NOT NULL DEFAULT NOW(),
@@ -135,11 +169,19 @@ CREATE TABLE IF NOT EXISTS thong_bao_cai_dat (
 CREATE TABLE IF NOT EXISTS thong_bao (
   id BIGSERIAL PRIMARY KEY,
   nguoi_nhan_id INT NOT NULL REFERENCES nguoi_dung(id) ON DELETE CASCADE,
-  hoc_sinh_id INT NOT NULL REFERENCES hoc_sinh(id) ON DELETE CASCADE,
-  chuyen_di_id INT NOT NULL REFERENCES chuyen_di(id) ON DELETE CASCADE,
+  hoc_sinh_id INT REFERENCES hoc_sinh(id) ON DELETE CASCADE,
+  chuyen_di_id INT REFERENCES chuyen_di(id) ON DELETE CASCADE,
   loai_su_kien VARCHAR(30) NOT NULL CHECK (
-    loai_su_kien IN ('TRIP_STARTED', 'STUDENT_BOARDED', 'STUDENT_DROPPED_OFF', 'TRIP_COMPLETED')
+    loai_su_kien IN (
+      'TRIP_STARTED', 'STUDENT_BOARDED', 'STUDENT_DROPPED_OFF', 'TRIP_COMPLETED',
+      'ROUTE_ASSIGNED', 'ATTENDANCE_RECORDED', 'TRIP_ALERT', 'PROFILE_EXPIRING'
+    )
   ),
+  loai_doi_tuong VARCHAR(30) NOT NULL DEFAULT 'CHUYEN'
+    CHECK (loai_doi_tuong IN ('CHUYEN', 'HOC_SINH', 'PHAN_CONG', 'HO_SO')),
+  doi_tuong_id BIGINT,
+  muc_do VARCHAR(12) NOT NULL DEFAULT 'THUONG'
+    CHECK (muc_do IN ('THUONG', 'QUAN_TRONG', 'KHAN')),
   tieu_de VARCHAR(160) NOT NULL,
   noi_dung TEXT NOT NULL,
   khoa_chong_trung VARCHAR(180) NOT NULL UNIQUE,
@@ -149,3 +191,31 @@ CREATE TABLE IF NOT EXISTS thong_bao (
 
 CREATE INDEX IF NOT EXISTS idx_thong_bao_nguoi_nhan_id
   ON thong_bao (nguoi_nhan_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS thong_bao_thiet_bi (
+  id BIGSERIAL PRIMARY KEY,
+  nguoi_dung_id INT NOT NULL REFERENCES nguoi_dung(id) ON DELETE CASCADE,
+  fcm_token TEXT NOT NULL UNIQUE,
+  nen_tang VARCHAR(16) NOT NULL CHECK (nen_tang IN ('ANDROID', 'IOS')),
+  cap_nhat_luc TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_thong_bao_thiet_bi_nguoi_dung
+  ON thong_bao_thiet_bi (nguoi_dung_id);
+
+CREATE TABLE IF NOT EXISTS thong_bao_outbox (
+  id BIGSERIAL PRIMARY KEY,
+  thong_bao_id BIGINT NOT NULL UNIQUE REFERENCES thong_bao(id) ON DELETE CASCADE,
+  trang_thai VARCHAR(16) NOT NULL DEFAULT 'CHO_GUI'
+    CHECK (trang_thai IN ('CHO_GUI', 'DANG_GUI', 'DA_GUI', 'THAT_BAI')),
+  so_lan_thu SMALLINT NOT NULL DEFAULT 0 CHECK (so_lan_thu >= 0),
+  thu_lai_sau TIMESTAMP NOT NULL DEFAULT NOW(),
+  khoa_den TIMESTAMP,
+  loi_cuoi TEXT,
+  tao_luc TIMESTAMP NOT NULL DEFAULT NOW(),
+  gui_luc TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_thong_bao_outbox_cho_gui
+  ON thong_bao_outbox (thu_lai_sau, id)
+  WHERE trang_thai <> 'DA_GUI';

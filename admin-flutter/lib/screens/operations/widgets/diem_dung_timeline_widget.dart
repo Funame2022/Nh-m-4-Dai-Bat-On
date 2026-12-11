@@ -11,10 +11,12 @@ class DiemDungTimelineWidget extends StatefulWidget {
     super.key,
     required this.chiTiet,
     this.onDiemDanhTaiTram,
+    this.hienThiHocSinh = true,
   });
 
   final ChiTietChuyenDi chiTiet;
   final OnChonDiemDung? onDiemDanhTaiTram;
+  final bool hienThiHocSinh;
 
   @override
   State<DiemDungTimelineWidget> createState() => _DiemDungTimelineWidgetState();
@@ -87,21 +89,36 @@ class _DiemDungTimelineWidgetState extends State<DiemDungTimelineWidget>
 
         // Đánh giá hoàn tất trạm
         final laDonSang = chuyen.chieu == ChieuChuyen.donSang;
-        final daHoanTatTram = hsTaiDiem.isNotEmpty &&
-            hsTaiDiem.every((h) => h.coDonBaoNghi || (laDonSang ? h.daLenXe : h.daXuongXe));
+        final daHoanTatTram =
+            hsTaiDiem.isNotEmpty &&
+            hsTaiDiem.every(
+              (h) => h.coDonBaoNghi || (laDonSang ? h.daLenXe : h.daXuongXe),
+            );
 
         Color nodeColor;
         Widget nodeIcon;
 
         if (daHoanTatTram) {
           nodeColor = Colors.green.shade700;
-          nodeIcon = const Icon(Icons.check_rounded, size: 14, color: Colors.white);
+          nodeIcon = const Icon(
+            Icons.check_rounded,
+            size: 14,
+            color: Colors.white,
+          );
         } else if (laDiemCuoi) {
           nodeColor = Colors.purple.shade700;
-          nodeIcon = const Icon(Icons.school_rounded, size: 14, color: Colors.white);
+          nodeIcon = const Icon(
+            Icons.school_rounded,
+            size: 14,
+            color: Colors.white,
+          );
         } else if (laDiemDau) {
           nodeColor = colors.primary;
-          nodeIcon = const Icon(Icons.trip_origin_rounded, size: 14, color: Colors.white);
+          nodeIcon = const Icon(
+            Icons.trip_origin_rounded,
+            size: 14,
+            color: Colors.white,
+          );
         } else {
           nodeColor = colors.primary;
           nodeIcon = Text(
@@ -185,7 +202,9 @@ class _DiemDungTimelineWidgetState extends State<DiemDungTimelineWidget>
                     ),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(16),
-                      onTap: () => _toggleMoRong(d.id),
+                      onTap: widget.hienThiHocSinh
+                          ? () => _toggleMoRong(d.id)
+                          : null,
                       child: Padding(
                         padding: const EdgeInsets.all(14),
                         child: Column(
@@ -207,7 +226,10 @@ class _DiemDungTimelineWidgetState extends State<DiemDungTimelineWidget>
                                 ),
                                 if (laDiemDau)
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
                                     decoration: BoxDecoration(
                                       color: colors.primaryContainer,
                                       borderRadius: BorderRadius.circular(6),
@@ -223,7 +245,10 @@ class _DiemDungTimelineWidgetState extends State<DiemDungTimelineWidget>
                                   )
                                 else if (laDiemCuoi)
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
                                     decoration: BoxDecoration(
                                       color: Colors.purple.shade50,
                                       borderRadius: BorderRadius.circular(6),
@@ -244,7 +269,8 @@ class _DiemDungTimelineWidgetState extends State<DiemDungTimelineWidget>
                             // Hàng 2: Giờ dự kiến & Tọa độ trạm
                             Row(
                               children: [
-                                if (d.gioDuKien != null && d.gioDuKien!.isNotEmpty) ...[
+                                if (d.gioDuKien != null &&
+                                    d.gioDuKien!.isNotEmpty) ...[
                                   Icon(
                                     Icons.access_time_rounded,
                                     size: 14,
@@ -316,16 +342,25 @@ class _DiemDungTimelineWidgetState extends State<DiemDungTimelineWidget>
                                     ],
                                   ),
                                 ),
-                                if (widget.onDiemDanhTaiTram != null && hsTaiDiem.isNotEmpty)
+                                if (widget.onDiemDanhTaiTram != null &&
+                                    hsTaiDiem.isNotEmpty)
                                   FilledButton.tonal(
                                     key: Key('btn-diem-danh-tram-${d.id}'),
                                     style: FilledButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 0,
+                                      ),
                                       minimumSize: const Size(0, 32),
-                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
                                     ),
-                                    onPressed: () => widget.onDiemDanhTaiTram!(d),
-                                    child: const Text('Điểm danh', style: TextStyle(fontSize: 12)),
+                                    onPressed: () =>
+                                        widget.onDiemDanhTaiTram!(d),
+                                    child: const Text(
+                                      'Điểm danh',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
                                   ),
                                 const SizedBox(width: 4),
                                 Icon(
@@ -339,54 +374,62 @@ class _DiemDungTimelineWidgetState extends State<DiemDungTimelineWidget>
                             ),
 
                             // Danh sách học sinh khi bấm mở rộng
-                            if (moRong && hsTaiDiem.isNotEmpty) ...[
+                            if (widget.hienThiHocSinh &&
+                                moRong &&
+                                hsTaiDiem.isNotEmpty) ...[
                               const Divider(height: 18),
-                              ...hsTaiDiem.map((hs) => Padding(
-                                    padding: const EdgeInsets.symmetric(vertical: 3),
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          hs.coDonBaoNghi
-                                              ? Icons.event_busy_rounded
-                                              : (hs.daXuongXe
+                              ...hsTaiDiem.map(
+                                (hs) => Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 3,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        hs.coDonBaoNghi
+                                            ? Icons.event_busy_rounded
+                                            : (hs.daXuongXe
                                                   ? Icons.check_circle_rounded
                                                   : (hs.daLenXe
-                                                      ? Icons.airline_seat_recline_normal_rounded
-                                                      : Icons.radio_button_unchecked_rounded)),
-                                          size: 15,
-                                          color: hs.coDonBaoNghi
-                                              ? Colors.orange.shade700
-                                              : (hs.daXuongXe
+                                                        ? Icons
+                                                              .airline_seat_recline_normal_rounded
+                                                        : Icons
+                                                              .radio_button_unchecked_rounded)),
+                                        size: 15,
+                                        color: hs.coDonBaoNghi
+                                            ? Colors.orange.shade700
+                                            : (hs.daXuongXe
                                                   ? Colors.green.shade700
                                                   : (hs.daLenXe
-                                                      ? Colors.blue.shade700
-                                                      : Colors.grey)),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(
-                                            '${hs.hoTen} (${hs.tenLop})',
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              decoration: hs.coDonBaoNghi
-                                                  ? TextDecoration.lineThrough
-                                                  : null,
-                                            ),
-                                          ),
-                                        ),
-                                        Text(
-                                          hs.trangThai.moTa,
+                                                        ? Colors.blue.shade700
+                                                        : Colors.grey)),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          '${hs.hoTen} (${hs.tenLop})',
                                           style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w500,
-                                            color: hs.coDonBaoNghi
-                                                ? Colors.orange.shade800
-                                                : colors.onSurfaceVariant,
+                                            fontSize: 12,
+                                            decoration: hs.coDonBaoNghi
+                                                ? TextDecoration.lineThrough
+                                                : null,
                                           ),
                                         ),
-                                      ],
-                                    ),
-                                  )),
+                                      ),
+                                      Text(
+                                        hs.trangThai.moTa,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w500,
+                                          color: hs.coDonBaoNghi
+                                              ? Colors.orange.shade800
+                                              : colors.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ],
                           ],
                         ),

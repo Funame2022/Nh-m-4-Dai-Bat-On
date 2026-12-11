@@ -146,6 +146,46 @@ FakeOperationsBackend taoBackend() => FakeOperationsBackend(
 );
 
 void main() {
+  testWidgets(
+    'chặn chọn tài xế ngừng hoạt động cho tuyến mới nhưng giữ lựa chọn tuyến cũ',
+    (tester) async {
+      final backend = taoBackend()
+        ..taiXe.add({
+          'id': 2,
+          'nguoi_dung_id': 5,
+          'email': 'ngung@xetruong.vn',
+          'ho_ten': 'Tài xế đã nghỉ',
+          'so_gplx': 'GPLX-2',
+          'trang_thai': 'NGUNG_HOAT_DONG',
+        })
+        ..tuyen.add({
+          'id': 8,
+          'ten_tuyen': 'Tuyến cũ',
+          'xe_id': 1,
+          'tai_xe_id': 2,
+          'bao_mau_id': null,
+        });
+
+      await pumpTuyenPage(tester, backend);
+      await tester.tap(find.byKey(const Key('tuyen-add')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('tuyen-form-tai-xe')));
+      await tester.pumpAndSettle();
+      expect(find.text('Tài xế đã nghỉ (ngừng hoạt động)'), findsNothing);
+      await tester.tap(find.text('Trần Văn Tài Xế').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hủy').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('tuyen-edit-8')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('tuyen-form-tai-xe')));
+      await tester.pumpAndSettle();
+      expect(find.text('Tài xế đã nghỉ (ngừng hoạt động)'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final kichThuoc in [320.0, 390.0, 768.0]) {
     testWidgets(
       'bố cục điểm dừng thích ứng ở màn rộng ${kichThuoc.toInt()} px',

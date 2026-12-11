@@ -1244,11 +1244,12 @@ class _TuyenFormDialogState extends State<TuyenFormDialog> {
     _xeId =
         widget.tuyen?.xeId ??
         (widget.danhSachXe.isNotEmpty ? widget.danhSachXe.first.id : null);
+    final taiXeHoatDong = widget.danhSachTaiXe.where(
+      (taiXe) => taiXe.dangHoatDong,
+    );
     _taiXeId =
         widget.tuyen?.taiXeId ??
-        (widget.danhSachTaiXe.isNotEmpty
-            ? widget.danhSachTaiXe.first.id
-            : null);
+        (taiXeHoatDong.isNotEmpty ? taiXeHoatDong.first.id : null);
     _baoMauId = widget.tuyen?.baoMauId;
     if (!_laSua) _dsDiemDung.add(_DongDiemDung());
   }
@@ -1513,10 +1514,19 @@ class _TuyenFormDialogState extends State<TuyenFormDialog> {
                           nhan: 'Tài xế *',
                           giaTri: _taiXeId,
                           items: widget.danhSachTaiXe
+                              .where(
+                                (taiXe) =>
+                                    taiXe.dangHoatDong ||
+                                    taiXe.id == widget.tuyen?.taiXeId,
+                              )
                               .map(
                                 (taiXe) => DropdownMenuItem<int>(
                                   value: taiXe.id,
-                                  child: Text(taiXe.hoTen),
+                                  child: Text(
+                                    taiXe.dangHoatDong
+                                        ? taiXe.hoTen
+                                        : '${taiXe.hoTen} (ngừng hoạt động)',
+                                  ),
                                 ),
                               )
                               .toList(),

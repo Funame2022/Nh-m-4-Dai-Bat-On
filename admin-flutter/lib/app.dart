@@ -165,9 +165,7 @@ class AuthGate extends StatefulWidget {
 }
 
 class _AuthGateState extends State<AuthGate> {
-  bool _dangKhoiPhuc = true;
   NguoiDung? _nguoiDung;
-  AuthException? _loi;
   StreamSubscription<void>? _sessionSub;
 
   @override
@@ -185,47 +183,12 @@ class _AuthGateState extends State<AuthGate> {
         ),
       );
     });
-    _khoiPhuc();
   }
 
   @override
   void dispose() {
     _sessionSub?.cancel();
     super.dispose();
-  }
-
-  Future<void> _khoiPhuc() async {
-    setState(() {
-      _dangKhoiPhuc = true;
-      _loi = null;
-    });
-
-    try {
-      final nguoiDung = await widget.authService.restoreSession();
-      if (!mounted) return;
-      setState(() {
-        _nguoiDung = nguoiDung;
-      });
-    } on AuthException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _nguoiDung = null;
-        _loi = e;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _nguoiDung = null;
-        _loi = const AuthException(
-          'Không thể kiểm tra phiên đăng nhập. Vui lòng thử lại.',
-          retryable: true,
-        );
-      });
-    } finally {
-      if (mounted) {
-        setState(() => _dangKhoiPhuc = false);
-      }
-    }
   }
 
   Future<void> _dangXuat() async {
@@ -247,43 +210,6 @@ class _AuthGateState extends State<AuthGate> {
 
   @override
   Widget build(BuildContext context) {
-    if (_dangKhoiPhuc) {
-      return const Scaffold(
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 16),
-              Text('Đang kiểm tra phiên đăng nhập...'),
-            ],
-          ),
-        ),
-      );
-    }
-
-    if (_loi != null) {
-      return Scaffold(
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(_loi!.message, textAlign: TextAlign.center),
-                const SizedBox(height: 16),
-                FilledButton(
-                  key: const Key('restore-retry'),
-                  onPressed: _khoiPhuc,
-                  child: const Text('Thử lại'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
     if (_nguoiDung != null) {
       if (_nguoiDung!.laQuanLy) {
         return AdminShell(
@@ -299,12 +225,14 @@ class _AuthGateState extends State<AuthGate> {
           onToggleTheme: widget.onToggleTheme,
         );
       } else if (_nguoiDung!.laNhanVienVanHanh) {
-        final effectiveVanHanh = widget.vanHanhService ??
+        final effectiveVanHanh =
+            widget.vanHanhService ??
             VanHanhService(
               client: http.Client(),
               storage: const SecureTokenStorage(),
               baseUrl: widget.authService.baseUrl,
-              onTokenExpired: () async => widget.authService.notifySessionExpired(),
+              onTokenExpired: () async =>
+                  widget.authService.notifySessionExpired(),
             );
 
         return VanHanhShell(

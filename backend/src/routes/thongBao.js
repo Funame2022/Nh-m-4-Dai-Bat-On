@@ -4,7 +4,11 @@ const { xacThuc, choPhep } = require('../middleware/auth');
 const { CAC_LOAI_THONG_BAO } = require('../thongBao');
 
 const router = express.Router();
-router.use(xacThuc, choPhep('PHU_HUYNH'));
+router.use(
+  '/thong-bao',
+  xacThuc,
+  choPhep('QUAN_LY', 'TAI_XE', 'BAO_MAU', 'PHU_HUYNH'),
+);
 
 function laIdDuong(giaTri) {
   return typeof giaTri === 'string' && /^[1-9]\d*$/.test(giaTri) &&
@@ -33,6 +37,7 @@ router.get('/thong-bao', async (req, res) => {
     const [notifications, count] = await Promise.all([
       truyVan(`
         SELECT id, hoc_sinh_id, chuyen_di_id, loai_su_kien,
+          loai_doi_tuong, doi_tuong_id, muc_do,
           tieu_de, noi_dung, tao_luc, da_doc_luc
         FROM thong_bao
         WHERE nguoi_nhan_id = $1
@@ -64,6 +69,45 @@ router.get('/thong-bao/cai-dat', async (req, res) => {
     res.json({ preferences: taoTuyChon(kq.rows) });
   } catch (error) {
     res.status(500).json({ loi: 'Không thể tải cài đặt thông báo' });
+  }
+});
+
+router.post('/thong-bao/thiet-bi', async (req, res) => {
+  const { fcmToken, nenTang } = req.body || {};
+  if (
+    typeof fcmToken !== 'string' || fcmToken.length < 20 ||
+    fcmToken.length > 4096 ||
+    !['ANDROID', 'IOS'].includes(nenTang)
+  ) {
+    return res.status(400).json({ loi: 'Thông tin thiết bị thông báo không hợp lệ' });
+  }
+  try {
+    await truyVan(`
+      INSERT INTO thong_bao_thiet_bi (nguoi_dung_id, fcm_token, nen_tang)
+      VALUES ($1, $2, $3)
+      ON CONFLICT (fcm_token)
+      DO UPDATE SET nguoi_dung_id = EXCLUDED.nguoi_dung_id,
+        nen_tang = EXCLUDED.nen_tang, cap_nhat_luc = NOW()
+    `, [req.nguoiDung.id, fcmToken, nenTang]);
+    return res.status(204).end();
+  } catch (_) {
+    return res.status(500).json({ loi: 'Không thể đăng ký thiết bị thông báo' });
+  }
+});
+
+router.delete('/thong-bao/thiet-bi', async (req, res) => {
+  const { fcmToken } = req.body || {};
+  if (typeof fcmToken !== 'string' || fcmToken.length < 20 || fcmToken.length > 4096) {
+    return res.status(400).json({ loi: 'Thông tin thiết bị thông báo không hợp lệ' });
+  }
+  try {
+    await truyVan(
+      'DELETE FROM thong_bao_thiet_bi WHERE nguoi_dung_id = $1 AND fcm_token = $2',
+      [req.nguoiDung.id, fcmToken],
+    );
+    return res.status(204).end();
+  } catch (_) {
+    return res.status(500).json({ loi: 'Không thể gỡ thiết bị thông báo' });
   }
 });
 

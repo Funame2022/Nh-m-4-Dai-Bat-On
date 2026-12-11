@@ -19,6 +19,13 @@ void main() {
     vaiTro: 'TAI_XE',
     sdt: '0988776655',
   );
+  const baoMauUser = NguoiDung(
+    id: 11,
+    email: 'baomau@xetruong.vn',
+    hoTen: 'Nguyễn Thị Bảo Mẫu',
+    vaiTro: 'BAO_MAU',
+    sdt: '0900000000',
+  );
 
   Widget createTestWidget({
     NguoiDung nguoiDung = driverUser,
@@ -27,7 +34,8 @@ void main() {
     Future<void> Function()? onToggleTheme,
   }) {
     final storage = FakeTokenStorage('test-token');
-    final httpClient = client ??
+    final httpClient =
+        client ??
         MockClient(
           (_) async => http.Response(
             jsonEncode([]),
@@ -62,18 +70,35 @@ void main() {
     );
   }
 
-  testWidgets('Hiển thị đầy đủ thông tin ca trực và nhãn TÀI XẾ', (tester) async {
+  testWidgets('Tài xế vào dashboard lộ trình riêng', (tester) async {
     await tester.pumpWidget(createTestWidget());
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('van-hanh-shell')), findsOneWidget);
     expect(find.text('TÀI XẾ'), findsOneWidget);
-    expect(find.text('Trần Văn Lái Xe'), findsNWidgets(2)); // AppBar and Card
-    expect(find.byKey(const Key('card-ca-truc-header')), findsOneWidget);
-    expect(find.text('Sẵn sàng'), findsOneWidget);
+    expect(find.byKey(const Key('tai-xe-dashboard-page')), findsOneWidget);
+    expect(find.text('CA LÁI XE'), findsOneWidget);
+    expect(find.byKey(const Key('bao-mau-dashboard-page')), findsNothing);
+    expect(find.text('ĐIỂM DANH TRÊN XE'), findsNothing);
   });
 
-  testWidgets('Chuyển tab sang Hồ sơ hiển thị màn hình cài đặt', (tester) async {
+  testWidgets('Bảo mẫu vào dashboard điểm danh riêng, không có giao diện GPS', (
+    tester,
+  ) async {
+    await tester.pumpWidget(createTestWidget(nguoiDung: baoMauUser));
+    await tester.pumpAndSettle();
+
+    expect(find.text('BẢO MẪU'), findsOneWidget);
+    expect(find.byKey(const Key('bao-mau-dashboard-page')), findsOneWidget);
+    expect(find.text('ĐIỂM DANH TRÊN XE'), findsOneWidget);
+    expect(find.byKey(const Key('tai-xe-dashboard-page')), findsNothing);
+    expect(find.text('CA LÁI XE'), findsNothing);
+    expect(find.textContaining('GPS'), findsNothing);
+  });
+
+  testWidgets('Chuyển tab sang Hồ sơ hiển thị màn hình cài đặt', (
+    tester,
+  ) async {
     await tester.pumpWidget(createTestWidget());
     await tester.pumpAndSettle();
 
@@ -82,37 +107,53 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Cài đặt & Hồ sơ'), findsOneWidget);
-    expect(find.byKey(const Key('card-ca-truc-header')), findsNothing);
+    expect(find.byKey(const Key('tai-xe-dashboard-page')), findsNothing);
   });
 
-  testWidgets('Bấm nút đăng xuất hiển thị Dialog xác nhận; chọn Hủy giữ nguyên màn hình', (tester) async {
-    bool loggedOut = false;
-    await tester.pumpWidget(createTestWidget(onLogout: () async {
-      loggedOut = true;
-    }));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'Bấm nút đăng xuất hiển thị Dialog xác nhận; chọn Hủy giữ nguyên màn hình',
+    (tester) async {
+      bool loggedOut = false;
+      await tester.pumpWidget(
+        createTestWidget(
+          onLogout: () async {
+            loggedOut = true;
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    // Bấm nút đăng xuất trên AppBar
-    await tester.tap(find.byKey(const Key('btn-logout')));
-    await tester.pumpAndSettle();
+      // Bấm nút đăng xuất trên AppBar
+      await tester.tap(find.byKey(const Key('btn-logout')));
+      await tester.pumpAndSettle();
 
-    // Thấy dialog xác nhận
-    expect(find.byKey(const Key('dialog-logout-confirm')), findsOneWidget);
-    expect(find.text('Bạn có chắc chắn muốn kết thúc ca làm việc và đăng xuất không?'), findsOneWidget);
+      // Thấy dialog xác nhận
+      expect(find.byKey(const Key('dialog-logout-confirm')), findsOneWidget);
+      expect(
+        find.text(
+          'Bạn có chắc chắn muốn kết thúc ca làm việc và đăng xuất không?',
+        ),
+        findsOneWidget,
+      );
 
-    // Bấm Hủy
-    await tester.tap(find.text('Hủy'));
-    await tester.pumpAndSettle();
+      // Bấm Hủy
+      await tester.tap(find.text('Hủy'));
+      await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('dialog-logout-confirm')), findsNothing);
-    expect(loggedOut, isFalse);
-  });
+      expect(find.byKey(const Key('dialog-logout-confirm')), findsNothing);
+      expect(loggedOut, isFalse);
+    },
+  );
 
   testWidgets('Xác nhận đăng xuất trong Dialog gọi onLogout', (tester) async {
     bool loggedOut = false;
-    await tester.pumpWidget(createTestWidget(onLogout: () async {
-      loggedOut = true;
-    }));
+    await tester.pumpWidget(
+      createTestWidget(
+        onLogout: () async {
+          loggedOut = true;
+        },
+      ),
+    );
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('btn-logout')));
@@ -127,9 +168,13 @@ void main() {
 
   testWidgets('Bấm nút đổi theme gọi onToggleTheme', (tester) async {
     bool themeToggled = false;
-    await tester.pumpWidget(createTestWidget(onToggleTheme: () async {
-      themeToggled = true;
-    }));
+    await tester.pumpWidget(
+      createTestWidget(
+        onToggleTheme: () async {
+          themeToggled = true;
+        },
+      ),
+    );
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('btn-toggle-theme')));

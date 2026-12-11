@@ -51,7 +51,10 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(
+      length: widget.nguoiDung.laQuanLy ? 2 : 1,
+      vsync: this,
+    );
     if (widget.gpsTracker != null) {
       _gpsTracker = widget.gpsTracker!;
       _soHuuGpsTracker = false;
@@ -67,8 +70,6 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
     _tabController.dispose();
     if (_soHuuGpsTracker) {
       _gpsTracker.dispose();
-    } else {
-      _gpsTracker.dungTracking();
     }
     super.dispose();
   }
@@ -87,7 +88,9 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
         _dangTai = false;
       });
 
-      if (res.chuyenDi.laDangChay && !_gpsTracker.dangTracking) {
+      if (widget.nguoiDung.laTaiXe &&
+          res.chuyenDi.laDangChay &&
+          !_gpsTracker.dangTracking) {
         _gpsTracker.batDauTracking(
           chuyenId: widget.chuyenId,
           loTrinh: res.diemDung,
@@ -620,6 +623,9 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
   }
 
   Widget _buildTripActionButtons(ChuyenDi chuyen, ThemeData theme) {
+    if (!widget.nguoiDung.laTaiXe && !widget.nguoiDung.laQuanLy) {
+      return const SizedBox.shrink();
+    }
     if (_dangXuLyChuyen) {
       return const Center(
         child: Padding(
@@ -818,55 +824,55 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
             ),
             const SizedBox(height: 16),
 
-            // Lưới 4 ô thống kê học sinh
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final soCot = constraints.maxWidth < 320 ? 1 : 2;
-                final cacO = [
-                  _buildThongKeItem(
-                    context: context,
-                    tieuDe: 'Tổng học sinh',
-                    giaTri: '${chiTiet.tongSoHocSinh}',
-                    icon: Icons.people_alt_outlined,
-                    color: colors.primary,
-                  ),
-                  _buildThongKeItem(
-                    context: context,
-                    tieuDe: 'Báo nghỉ học',
-                    giaTri: '${chiTiet.soHocSinhBaoNghi}',
-                    icon: Icons.event_busy_outlined,
-                    color: Colors.orange.shade800,
-                  ),
-                  _buildThongKeItem(
-                    context: context,
-                    tieuDe: 'Đang trên xe',
-                    giaTri: '${chiTiet.soHocSinhTrenXe}',
-                    icon: Icons.airline_seat_recline_normal_rounded,
-                    color: Colors.blue.shade700,
-                  ),
-                  _buildThongKeItem(
-                    context: context,
-                    tieuDe: 'Đã xuống xe',
-                    giaTri: '${chiTiet.soHocSinhDaXuong}',
-                    icon: Icons.check_circle_outline_rounded,
-                    color: Colors.green.shade700,
-                  ),
-                ];
+            if (widget.nguoiDung.laQuanLy)
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final soCot = constraints.maxWidth < 320 ? 1 : 2;
+                  final cacO = [
+                    _buildThongKeItem(
+                      context: context,
+                      tieuDe: 'Tổng học sinh',
+                      giaTri: '${chiTiet.tongSoHocSinh}',
+                      icon: Icons.people_alt_outlined,
+                      color: colors.primary,
+                    ),
+                    _buildThongKeItem(
+                      context: context,
+                      tieuDe: 'Báo nghỉ học',
+                      giaTri: '${chiTiet.soHocSinhBaoNghi}',
+                      icon: Icons.event_busy_outlined,
+                      color: Colors.orange.shade800,
+                    ),
+                    _buildThongKeItem(
+                      context: context,
+                      tieuDe: 'Đang trên xe',
+                      giaTri: '${chiTiet.soHocSinhTrenXe}',
+                      icon: Icons.airline_seat_recline_normal_rounded,
+                      color: Colors.blue.shade700,
+                    ),
+                    _buildThongKeItem(
+                      context: context,
+                      tieuDe: 'Đã xuống xe',
+                      giaTri: '${chiTiet.soHocSinhDaXuong}',
+                      icon: Icons.check_circle_outline_rounded,
+                      color: Colors.green.shade700,
+                    ),
+                  ];
 
-                return GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: soCot,
-                    mainAxisExtent: 80,
-                    crossAxisSpacing: 8,
-                    mainAxisSpacing: 8,
-                  ),
-                  itemCount: cacO.length,
-                  itemBuilder: (context, index) => cacO[index],
-                );
-              },
-            ),
+                  return GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: soCot,
+                      mainAxisExtent: 80,
+                      crossAxisSpacing: 8,
+                      mainAxisSpacing: 8,
+                    ),
+                    itemCount: cacO.length,
+                    itemBuilder: (context, index) => cacO[index],
+                  );
+                },
+              ),
 
             const SizedBox(height: 16),
             _buildTripActionButtons(chuyen, theme),
@@ -901,9 +907,10 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
   Widget _buildDiemDungTab(ChiTietChuyenDi chiTiet, ThemeData theme) {
     return DiemDungTimelineWidget(
       chiTiet: chiTiet,
-      onDiemDanhTaiTram: (diemDung) {
-        _tabController.animateTo(1);
-      },
+      hienThiHocSinh: widget.nguoiDung.laQuanLy,
+      onDiemDanhTaiTram: widget.nguoiDung.laQuanLy
+          ? (_) => _tabController.animateTo(1)
+          : null,
     );
   }
 
@@ -957,10 +964,11 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
                       icon: const Icon(Icons.alt_route_rounded, size: 20),
                       text: 'Điểm dừng (${_chiTiet!.diemDung.length})',
                     ),
-                    Tab(
-                      icon: const Icon(Icons.people_alt_outlined, size: 20),
-                      text: 'Học sinh (${_chiTiet!.hocSinh.length})',
-                    ),
+                    if (widget.nguoiDung.laQuanLy)
+                      Tab(
+                        icon: const Icon(Icons.people_alt_outlined, size: 20),
+                        text: 'Học sinh (${_chiTiet!.hocSinh.length})',
+                      ),
                   ],
                 );
 
@@ -968,7 +976,8 @@ class _ChiTietChuyenPageState extends State<ChiTietChuyenPage>
                   controller: _tabController,
                   children: [
                     _buildDiemDungTab(_chiTiet!, theme),
-                    _buildHocSinhTab(_chiTiet!, theme),
+                    if (widget.nguoiDung.laQuanLy)
+                      _buildHocSinhTab(_chiTiet!, theme),
                   ],
                 );
 

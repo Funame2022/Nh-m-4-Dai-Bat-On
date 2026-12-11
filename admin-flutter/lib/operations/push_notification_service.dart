@@ -8,14 +8,11 @@ import 'thong_bao_service.dart';
 
 class PushNotificationService {
   PushNotificationService._({
-    required FirebaseMessaging messaging,
-    required ThongBaoService thongBaoService,
-    required VoidCallback onMessageOpened,
-    required ValueChanged<RemoteMessage> onForeground,
-  }) : _messaging = messaging,
-       _thongBaoService = thongBaoService,
-       _onMessageOpened = onMessageOpened,
-       _onForeground = onForeground;
+    required this._messaging,
+    required this._thongBaoService,
+    required this._onMessageOpened,
+    required this._onForeground,
+  });
 
   final FirebaseMessaging _messaging;
   final ThongBaoService _thongBaoService;
@@ -44,9 +41,8 @@ class PushNotificationService {
       if (settings.authorizationStatus == AuthorizationStatus.denied) {
         return service;
       }
-      service._token = await messaging.getToken();
-      await service._register(service._token);
-      service._tokenSub = messaging.onTokenRefresh.listen(service._register);
+      service._tokenSub = messaging.onRegistered.listen(service._register);
+      await messaging.register();
       service._openedSub = FirebaseMessaging.onMessageOpenedApp.listen((_) {
         service._onMessageOpened();
       });
@@ -60,8 +56,8 @@ class PushNotificationService {
     }
   }
 
-  Future<void> _register(String? token) async {
-    if (token == null || token.isEmpty) return;
+  Future<void> _register(String token) async {
+    if (token.isEmpty) return;
     _token = token;
     try {
       await _thongBaoService.dangKyThietBi(
@@ -78,7 +74,7 @@ class PushNotificationService {
     if (token == null) return;
     try {
       await _thongBaoService.goThietBi(token);
-      await _messaging.deleteToken();
+      await _messaging.unregister();
       _token = null;
     } catch (_) {}
   }

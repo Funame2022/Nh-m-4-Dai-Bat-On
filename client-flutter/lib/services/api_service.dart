@@ -271,6 +271,32 @@ class ApiService {
     if (response.statusCode == 401) throw const SessionExpiredException();
   }
 
+  static Future<void> xoaThongBao(int thongBaoId) async {
+    final response = await http
+        .delete(
+          Uri.parse('$baseUrl/api/phu-huynh/thong-bao/$thongBaoId'),
+          headers: await _headers(),
+        )
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode == 401) throw const SessionExpiredException();
+    if (response.statusCode != 200) {
+      throw Exception('Không thể xóa thông báo (${response.statusCode})');
+    }
+  }
+
+  static Future<void> khoiPhucThongBao(int thongBaoId) async {
+    final response = await http
+        .patch(
+          Uri.parse('$baseUrl/api/phu-huynh/thong-bao/$thongBaoId/khoi-phuc'),
+          headers: await _headers(),
+        )
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode == 401) throw const SessionExpiredException();
+    if (response.statusCode != 200) {
+      throw Exception('Không thể khôi phục thông báo (${response.statusCode})');
+    }
+  }
+
   // ─── 8. Cài đặt thông báo ─────────────────────────────────────────────────
   static Future<Map<String, bool>> getNotificationSettings() async {
     final response = await http

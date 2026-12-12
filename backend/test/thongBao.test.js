@@ -91,6 +91,7 @@ beforeEach(() => {
         noi_dung: body,
         tao_luc: '2026-11-18T07:00:00.000Z',
         da_doc_luc: null,
+        da_xoa_luc: null,
       });
       return { rows: [{ id: trangThai.notifications.length }], rowCount: 1 };
     }
@@ -105,6 +106,26 @@ beforeEach(() => {
     if (/INSERT INTO thong_bao_outbox/.test(sql)) {
       trangThai.outbox.push({ thong_bao_id: params[0] });
       return { rows: [], rowCount: 1 };
+    }
+    if (/UPDATE thong_bao SET da_xoa_luc = COALESCE/.test(sql)) {
+      const [id, user] = params;
+      const row = trangThai.notifications.find(
+        (item) => item.id === Number(id) && item.nguoi_nhan_id === user &&
+          item.da_xoa_luc == null,
+      );
+      if (!row) return { rows: [] };
+      row.da_xoa_luc = '2026-11-18T07:10:00.000Z';
+      return { rows: [{ id: row.id, da_xoa_luc: row.da_xoa_luc }] };
+    }
+    if (/UPDATE thong_bao SET da_xoa_luc = NULL/.test(sql)) {
+      const [id, user] = params;
+      const row = trangThai.notifications.find(
+        (item) => item.id === Number(id) && item.nguoi_nhan_id === user &&
+          item.da_xoa_luc != null,
+      );
+      if (!row) return { rows: [] };
+      row.da_xoa_luc = null;
+      return { rows: [{ id: row.id }] };
     }
     if (/UPDATE chuyen_di SET trang_thai = 'DANG_CHAY'/.test(sql)) {
       return { rows: [{ id: Number(params[0]), trang_thai: 'DANG_CHAY' }] };
@@ -160,7 +181,8 @@ beforeEach(() => {
       return {
         rows: [{
           so_chua_doc: trangThai.notifications.filter(
-            (item) => item.nguoi_nhan_id === params[0] && item.da_doc_luc == null,
+            (item) => item.nguoi_nhan_id === params[0] &&
+              item.da_doc_luc == null && item.da_xoa_luc == null,
           ).length,
         }],
       };
@@ -168,7 +190,8 @@ beforeEach(() => {
     if (/ORDER BY id DESC/.test(sql) && /FROM thong_bao/.test(sql)) {
       const [user, before, limit] = params;
       const rows = trangThai.notifications
-        .filter((item) => item.nguoi_nhan_id === user && (before == null || item.id < before))
+        .filter((item) => item.nguoi_nhan_id === user && item.da_xoa_luc == null &&
+          (before == null || item.id < before))
         .sort((a, b) => b.id - a.id)
         .slice(0, limit);
       return { rows };
@@ -347,6 +370,45 @@ test('hộp thư chỉ trả dữ liệu của người nhận; đánh dấu đ�
 
   const afterRead = await call('/api/phu-huynh/thong-bao?limit=50');
   assert.equal(afterRead.body.unreadCount, 0);
+});
+
+test('xóa thông báo được lưu và có thể hoàn tác trên máy chủ', async () => {
+  await call('/api/van-hanh/chuyen/7/bat-dau', { method: 'POST', role: 'QUAN_LY' });
+
+  const deleted = await call('/api/phu-huynh/thong-bao/1', { method: 'DELETE' });
+  assert.equal(deleted.status, 200);
+  assert.notEqual(trangThai.notifications[0].da_xoa_luc, null);
+
+  const hiddenInbox = await call('/api/phu-huynh/thong-bao?limit=50');
+  assert.equal(hiddenInbox.body.notifications.length, 0);
+  assert.equal(hiddenInbox.body.unreadCount, 0);
+
+  const restored = await call('/api/phu-huynh/thong-bao/1/khoi-phuc', {
+    method: 'PATCH',
+  });
+  assert.equal(restored.status, 200);
+  assert.equal(trangThai.notifications[0].da_xoa_luc, null);
+
+  const restoredInbox = await call('/api/phu-huynh/thong-bao?limit=50');
+  assert.equal(restoredInbox.body.notifications.length, 1);
+  assert.equal(restoredInbox.body.unreadCount, 1);
+});
+
+test('chỉ người nhận mới được xóa hoặc khôi phục thông báo', async () => {
+  await call('/api/van-hanh/chuyen/7/bat-dau', { method: 'POST', role: 'QUAN_LY' });
+
+  const deleted = await call('/api/phu-huynh/thong-bao/1', {
+    method: 'DELETE',
+    userId: 4,
+  });
+  const restored = await call('/api/phu-huynh/thong-bao/1/khoi-phuc', {
+    method: 'PATCH',
+    userId: 4,
+  });
+
+  assert.equal(deleted.status, 404);
+  assert.equal(restored.status, 404);
+  assert.equal(trangThai.notifications[0].da_xoa_luc, null);
 });
 
 test('tùy chọn và truy cập hộp thư kiểm tra dữ liệu đầu vào và vai trò', async () => {

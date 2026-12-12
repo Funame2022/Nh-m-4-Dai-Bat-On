@@ -41,6 +41,7 @@ router.get('/thong-bao', async (req, res) => {
           tieu_de, noi_dung, tao_luc, da_doc_luc
         FROM thong_bao
         WHERE nguoi_nhan_id = $1
+          AND da_xoa_luc IS NULL
           AND ($2::BIGINT IS NULL OR id < $2)
         ORDER BY id DESC
         LIMIT $3
@@ -48,7 +49,7 @@ router.get('/thong-bao', async (req, res) => {
       truyVan(`
         SELECT COUNT(*)::INTEGER AS so_chua_doc
         FROM thong_bao
-        WHERE nguoi_nhan_id = $1 AND da_doc_luc IS NULL
+        WHERE nguoi_nhan_id = $1 AND da_doc_luc IS NULL AND da_xoa_luc IS NULL
       `, [req.nguoiDung.id]),
     ]);
     res.json({
@@ -147,7 +148,7 @@ router.patch('/thong-bao/doc-tat-ca', async (req, res) => {
   try {
     const kq = await truyVan(`
       UPDATE thong_bao SET da_doc_luc = NOW()
-      WHERE nguoi_nhan_id = $1 AND da_doc_luc IS NULL
+      WHERE nguoi_nhan_id = $1 AND da_doc_luc IS NULL AND da_xoa_luc IS NULL
     `, [req.nguoiDung.id]);
     res.json({ updatedCount: kq.rowCount ?? 0 });
   } catch (error) {
@@ -169,6 +170,40 @@ router.patch('/thong-bao/:id/doc', async (req, res) => {
     res.json(kq.rows[0]);
   } catch (error) {
     res.status(500).json({ loi: 'Không thể đánh dấu thông báo đã đọc' });
+  }
+});
+
+router.delete('/thong-bao/:id', async (req, res) => {
+  if (!laIdDuong(req.params.id)) {
+    return res.status(400).json({ loi: 'Mã thông báo không hợp lệ' });
+  }
+  try {
+    const kq = await truyVan(`
+      UPDATE thong_bao SET da_xoa_luc = COALESCE(da_xoa_luc, NOW())
+      WHERE id = $1 AND nguoi_nhan_id = $2
+      RETURNING id, da_xoa_luc
+    `, [req.params.id, req.nguoiDung.id]);
+    if (!kq.rows[0]) return res.status(404).json({ loi: 'Không tìm thấy thông báo' });
+    res.json(kq.rows[0]);
+  } catch (error) {
+    res.status(500).json({ loi: 'Không thể xóa thông báo' });
+  }
+});
+
+router.patch('/thong-bao/:id/khoi-phuc', async (req, res) => {
+  if (!laIdDuong(req.params.id)) {
+    return res.status(400).json({ loi: 'Mã thông báo không hợp lệ' });
+  }
+  try {
+    const kq = await truyVan(`
+      UPDATE thong_bao SET da_xoa_luc = NULL
+      WHERE id = $1 AND nguoi_nhan_id = $2
+      RETURNING id, da_xoa_luc
+    `, [req.params.id, req.nguoiDung.id]);
+    if (!kq.rows[0]) return res.status(404).json({ loi: 'Không tìm thấy thông báo' });
+    res.json(kq.rows[0]);
+  } catch (error) {
+    res.status(500).json({ loi: 'Không thể khôi phục thông báo' });
   }
 });
 

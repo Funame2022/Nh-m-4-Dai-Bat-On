@@ -10,6 +10,7 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   const migrationBaoMau = [];
   const migrationBaoMauCccd = [];
   const migrationThongBao = [];
+  const migrationXoaThongBao = [];
   const cacKhoa = [];
   const client = {
     async query(sql, params = []) {
@@ -26,6 +27,9 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
       if (sql.includes('ALTER TABLE bao_mau')) migrationBaoMau.push(sql);
       if (sql.includes('bao_mau_ma_cccd_check')) migrationBaoMauCccd.push(sql);
       if (sql.includes('thong_bao_outbox')) migrationThongBao.push(sql);
+      if (sql.includes('ADD COLUMN IF NOT EXISTS da_xoa_luc')) {
+        migrationXoaThongBao.push(sql);
+      }
       if (sql.includes('INSERT INTO schema_migrations')) daApDung.add(params[0]);
       return { rows: [] };
     },
@@ -43,6 +47,8 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   assert.match(migrationHoSo[0], /ma_cccd/);
   assert.match(migrationHoSo[0], /anh_chan_dung_path/);
   assert.match(migrationHoSo[0], /trang_thai.*DANG_HOAT_DONG/s);
+  assert.equal(migrationXoaThongBao.length, 1);
+  assert.match(migrationXoaThongBao[0], /ADD COLUMN IF NOT EXISTS da_xoa_luc TIMESTAMP/);
   assert.match(migrationChieu[0], /CHECK\s*\(chieu IN \('DON_SANG', 'TRA_CHIEU'\)\)/);
   assert.match(migrationChieu[0], /UPDATE dang_ky_tuyen[\s\S]*WHEN 'DON' THEN 'DON_SANG'/);
   assert.match(migrationChieu[0], /UPDATE chuyen_di[\s\S]*WHEN 'TRA' THEN 'TRA_CHIEU'/);
@@ -62,7 +68,7 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   assert.match(migrationThongBao[0], /CREATE TABLE thong_bao_thiet_bi/);
   assert.match(migrationThongBao[0], /CREATE TABLE thong_bao_outbox/);
   assert.match(migrationThongBao[0], /ROUTE_ASSIGNED/);
-  assert.equal(daApDung.size, 6);
+  assert.equal(daApDung.size, 7);
   assert.equal(cacKhoa.length, 4);
   assert.equal(cacKhoa[0], 'lock:731082145');
   assert.equal(cacKhoa[3], 'unlock:731082145');

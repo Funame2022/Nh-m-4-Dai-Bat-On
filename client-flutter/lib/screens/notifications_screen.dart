@@ -158,7 +158,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     } catch (_) {}
   }
 
-  void _deleteNotification(int index) {
+  void _deleteNotification(int index, int id) {
     final removed = _notifications[index];
     setState(() {
       _notifications.removeAt(index);
@@ -174,15 +174,30 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         behavior: SnackBarBehavior.floating,
         action: SnackBarAction(
           label: 'Hoàn tác',
-          onPressed: () {
-            if (!mounted) return;
-            setState(() {
-              _notifications.insert(index, removed);
-            });
-            final restoredUnread = _notifications
-                .where((tb) => tb['da_doc_luc'] == null)
-                .length;
-            widget.onUnreadChanged?.call(restoredUnread);
+          onPressed: () async {
+            try {
+              await ApiService.khoiPhucThongBao(id);
+              if (!mounted) return;
+              setState(() {
+                _notifications.insert(
+                  index.clamp(0, _notifications.length),
+                  removed,
+                );
+              });
+              final restoredUnread = _notifications
+                  .where((tb) => tb['da_doc_luc'] == null)
+                  .length;
+              widget.onUnreadChanged?.call(restoredUnread);
+            } on SessionExpiredException {
+              await widget.onSessionExpired();
+            } catch (_) {
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Không thể hoàn tác xóa thông báo'),
+                ),
+              );
+            }
           },
         ),
       ),
@@ -300,6 +315,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 final String noiDung = tb['noi_dung']?.toString() ?? '';
                 final String? taoLuc = tb['tao_luc']?.toString();
                 final bool daDoc = tb['da_doc_luc'] != null;
+                final messenger = ScaffoldMessenger.of(context);
 
                 return Dismissible(
                   key: Key('tb_$id'),
@@ -318,7 +334,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     ),
                   ),
                   confirmDismiss: (_) async {
-                    return await showDialog<bool>(
+                    final confirmed = await showDialog<bool>(
                       context: context,
                       builder: (ctx) => AlertDialog(
                         title: const Text('Xác nhận xóa'),
@@ -340,8 +356,24 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         ],
                       ),
                     );
+                    if (confirmed != true) return false;
+                    try {
+                      await ApiService.xoaThongBao(id);
+                      return true;
+                    } on SessionExpiredException {
+                      await widget.onSessionExpired();
+                      return false;
+                    } catch (_) {
+                      if (!mounted) return false;
+                      messenger.showSnackBar(
+                        const SnackBar(
+                          content: Text('Không thể xóa thông báo. Vui lòng thử lại.'),
+                        ),
+                      );
+                      return false;
+                    }
                   },
-                  onDismissed: (_) => _deleteNotification(index),
+                  onDismissed: (_) => _deleteNotification(index, id),
                   child: Card(
                     margin: const EdgeInsets.only(bottom: 10),
                     color: daDoc

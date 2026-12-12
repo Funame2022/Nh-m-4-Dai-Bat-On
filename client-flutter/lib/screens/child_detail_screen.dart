@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ui_effects.dart';
@@ -63,10 +64,7 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
     final submitted = await Navigator.push<bool>(
       context,
       SmoothPageRoute(
-        page: BaoNghiScreen(
-          hocSinhId: widget.hocSinhId,
-          hoTen: widget.hoTen,
-        ),
+        page: BaoNghiScreen(hocSinhId: widget.hocSinhId, hoTen: widget.hoTen),
       ),
     );
     if (!mounted) return;
@@ -113,8 +111,11 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.wifi_off_rounded,
-                        size: 56, color: scheme.outline),
+                    Icon(
+                      Icons.wifi_off_rounded,
+                      size: 56,
+                      color: scheme.outline,
+                    ),
                     const SizedBox(height: 12),
                     const Text('Lỗi kết nối máy chủ'),
                     const SizedBox(height: 12),
@@ -224,8 +225,10 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
                       padding: const EdgeInsets.all(20),
                       child: Row(
                         children: [
-                          Icon(Icons.info_outline_rounded,
-                              color: scheme.primary),
+                          Icon(
+                            Icons.info_outline_rounded,
+                            color: scheme.primary,
+                          ),
                           const SizedBox(width: 12),
                           const Expanded(
                             child: Text(
@@ -237,8 +240,7 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
                     ),
                   )
                 else
-                  ...trackingList
-                      .map((item) => _buildTripCard(context, item)),
+                  ...trackingList.map((item) => _buildTripCard(context, item)),
               ],
             ),
           );
@@ -263,8 +265,11 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
                         width: 56,
                         height: 56,
                         color: scheme.primaryContainer,
-                        child: Icon(Icons.face_rounded,
-                            size: 32, color: scheme.onPrimaryContainer),
+                        child: Icon(
+                          Icons.face_rounded,
+                          size: 32,
+                          color: scheme.onPrimaryContainer,
+                        ),
                       )
                     : Image.network(
                         url,
@@ -282,7 +287,8 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
                                 width: 18,
                                 height: 18,
                                 child: CircularProgressIndicator(
-                                    strokeWidth: 2),
+                                  strokeWidth: 2,
+                                ),
                               ),
                             ),
                           );
@@ -291,8 +297,11 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
                           width: 56,
                           height: 56,
                           color: scheme.primaryContainer,
-                          child: Icon(Icons.face_rounded,
-                              size: 32, color: scheme.onPrimaryContainer),
+                          child: Icon(
+                            Icons.face_rounded,
+                            size: 32,
+                            color: scheme.onPrimaryContainer,
+                          ),
                         ),
                       ),
               ),
@@ -305,7 +314,9 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
                   Text(
                     widget.hoTen,
                     style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 17),
+                      fontWeight: FontWeight.bold,
+                      fontSize: 17,
+                    ),
                   ),
                   if ((widget.tenLop ?? '').isNotEmpty ||
                       (widget.tenTruong ?? '').isNotEmpty)
@@ -374,14 +385,18 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
                       const Text(
                         'Vị trí xe trên bản đồ',
                         style: TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 15),
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                        ),
                       ),
                       Text(
                         hasGps
                             ? '${bienSo ?? 'Xe trường'} · Cập nhật ${_formatTime(capNhatLuc)}'
                             : 'Chưa có tín hiệu GPS trực tiếp (hiển thị TP.HCM)',
                         style: TextStyle(
-                            fontSize: 12, color: scheme.onSurfaceVariant),
+                          fontSize: 12,
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),
@@ -417,8 +432,7 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
               ),
               children: [
                 TileLayer(
-                  urlTemplate:
-                      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                   userAgentPackageName: 'com.nhom09.school_bus_client',
                 ),
                 if (hasGps)
@@ -434,10 +448,7 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
                             shape: BoxShape.circle,
                             border: Border.all(color: Colors.white, width: 3),
                             boxShadow: const [
-                              BoxShadow(
-                                color: Colors.black26,
-                                blurRadius: 6,
-                              ),
+                              BoxShadow(color: Colors.black26, blurRadius: 6),
                             ],
                           ),
                           child: const Icon(
@@ -460,7 +471,12 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
   Widget _buildTripCard(BuildContext context, dynamic rawItem) {
     final item = rawItem as Map<String, dynamic>;
     final scheme = Theme.of(context).colorScheme;
-    final trangThai = item['trang_thai']?.toString() ?? 'CHUA_CHAY';
+    final coChuyenHomNay =
+        item['co_chuyen_hom_nay'] == true ||
+        (item['co_chuyen_hom_nay'] == null && item['chuyen_di_id'] != null);
+    final trangThai = coChuyenHomNay
+        ? item['trang_thai']?.toString() ?? 'CHUA_CHAY'
+        : 'CHUA_TAO';
     final tenTuyen = item['ten_tuyen']?.toString() ?? '';
     final bienSo = item['bien_so']?.toString() ?? '';
     final tenTaiXe = item['ten_tai_xe']?.toString() ?? '';
@@ -468,8 +484,9 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
     final tenDiemDung = item['ten_diem_dung']?.toString() ?? '';
     final gioDuKien = item['gio_du_kien']?.toString() ?? '';
     final chieu = item['chieu']?.toString() ?? '';
-    final List<dynamic> lichSu =
-        item['lich_su_diem_danh'] is List ? item['lich_su_diem_danh'] : [];
+    final List<dynamic> lichSu = item['lich_su_diem_danh'] is List
+        ? item['lich_su_diem_danh']
+        : [];
 
     final chieuLabel = (chieu == 'DON' || chieu == 'DON_SANG')
         ? 'Đón buổi sáng'
@@ -497,7 +514,9 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
                   child: Text(
                     chieuLabel,
                     style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 16),
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
                   ),
                 ),
                 if (trangThai == 'DANG_CHAY')
@@ -505,7 +524,9 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
                 else
                   Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 4),
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: statusColor.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(10),
@@ -544,21 +565,29 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            Builder(builder: (_) {
-              String? gioLen;
-              String? gioXuong;
-              for (final dd in lichSu) {
-                final sk = dd['su_kien']?.toString() ?? '';
-                final td = _formatTime(dd['thoi_diem']?.toString());
-                if (sk == 'LEN_XE') gioLen = td;
-                if (sk == 'XUONG_XE') gioXuong = td;
-              }
-              return TripTimeline(
-                trangThaiChuyen: trangThai,
-                gioLenXe: gioLen,
-                gioXuongXe: gioXuong,
-              );
-            }),
+            if (!coChuyenHomNay)
+              Text(
+                'Chuyến hôm nay chưa được khởi tạo. Tuyến và giờ đón phía trên là lịch đã đăng ký.',
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              )
+            else
+              Builder(
+                builder: (_) {
+                  String? gioLen;
+                  String? gioXuong;
+                  for (final dd in lichSu) {
+                    final sk = dd['su_kien']?.toString() ?? '';
+                    final td = _formatTime(dd['thoi_diem']?.toString());
+                    if (sk == 'LEN_XE') gioLen = td;
+                    if (sk == 'XUONG_XE') gioXuong = td;
+                  }
+                  return TripTimeline(
+                    trangThaiChuyen: trangThai,
+                    gioLenXe: gioLen,
+                    gioXuongXe: gioXuong,
+                  );
+                },
+              ),
           ],
         ),
       ),
@@ -573,8 +602,7 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
         children: [
           Icon(icon, size: 16, color: Theme.of(context).colorScheme.primary),
           const SizedBox(width: 8),
-          Text('$label: ',
-              style: const TextStyle(fontWeight: FontWeight.w600)),
+          Text('$label: ', style: const TextStyle(fontWeight: FontWeight.w600)),
           Expanded(child: Text(value)),
         ],
       ),
@@ -589,6 +617,8 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
         return Colors.blue;
       case 'CHUA_CHAY':
         return Colors.orange;
+      case 'CHUA_TAO':
+        return Colors.blueGrey;
       default:
         return Colors.grey;
     }
@@ -602,6 +632,8 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
         return 'Hoàn thành';
       case 'CHUA_CHAY':
         return 'Chưa chạy';
+      case 'CHUA_TAO':
+        return 'Chưa khởi tạo';
       default:
         return status;
     }
@@ -654,8 +686,10 @@ class _QuickAction extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 label,
-                style:
-                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
                 textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

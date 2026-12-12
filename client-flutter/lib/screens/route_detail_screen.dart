@@ -18,9 +18,7 @@ class RouteDetailScreen extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text('Tuyến xe của $hoTen'),
-      ),
+      appBar: AppBar(title: Text('Tuyến xe của $hoTen')),
       body: trackingList.isEmpty
           ? Center(
               child: Column(
@@ -47,7 +45,13 @@ class RouteDetailScreen extends StatelessWidget {
                 final sdtTaiXe = item['sdt_tai_xe']?.toString() ?? '';
                 final tenDiemDung = item['ten_diem_dung']?.toString() ?? '';
                 final gioDuKien = item['gio_du_kien']?.toString() ?? '';
-                final trangThai = item['trang_thai']?.toString() ?? 'CHUA_CHAY';
+                final coChuyenHomNay =
+                    item['co_chuyen_hom_nay'] == true ||
+                    (item['co_chuyen_hom_nay'] == null &&
+                        item['chuyen_di_id'] != null);
+                final trangThai = coChuyenHomNay
+                    ? item['trang_thai']?.toString() ?? 'CHUA_CHAY'
+                    : 'CHUA_TAO';
 
                 final chieuLabel = (chieu == 'DON' || chieu == 'DON_SANG')
                     ? 'Đón buổi sáng'
@@ -64,8 +68,10 @@ class RouteDetailScreen extends StatelessWidget {
                           children: [
                             CircleAvatar(
                               backgroundColor: scheme.primaryContainer,
-                              child: Icon(Icons.directions_bus_rounded,
-                                  color: scheme.onPrimaryContainer),
+                              child: Icon(
+                                Icons.directions_bus_rounded,
+                                color: scheme.onPrimaryContainer,
+                              ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
@@ -99,25 +105,40 @@ class RouteDetailScreen extends StatelessWidget {
                           ],
                         ),
                         const Divider(height: 20),
-                        _row(scheme, Icons.airport_shuttle_outlined, 'Biển số',
-                            bienSo.isEmpty ? 'Chưa cập nhật' : bienSo),
-                        _row(scheme, Icons.person_outline, 'Tài xế',
-                            tenTaiXe.isEmpty ? 'Chưa cập nhật' : tenTaiXe),
+                        _row(
+                          scheme,
+                          Icons.airport_shuttle_outlined,
+                          'Biển số',
+                          bienSo.isEmpty ? 'Chưa cập nhật' : bienSo,
+                        ),
+                        _row(
+                          scheme,
+                          Icons.person_outline,
+                          'Tài xế',
+                          tenTaiXe.isEmpty ? 'Chưa cập nhật' : tenTaiXe,
+                        ),
                         if (sdtTaiXe.isNotEmpty)
-                          _row(scheme, Icons.phone_outlined, 'SĐT tài xế',
-                              sdtTaiXe),
+                          _row(
+                            scheme,
+                            Icons.phone_outlined,
+                            'SĐT tài xế',
+                            sdtTaiXe,
+                          ),
                         const SizedBox(height: 10),
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: scheme.primaryContainer
-                                .withValues(alpha: 0.45),
+                            color: scheme.primaryContainer.withValues(
+                              alpha: 0.45,
+                            ),
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: Row(
                             children: [
-                              Icon(Icons.location_on_rounded,
-                                  color: scheme.primary),
+                              Icon(
+                                Icons.location_on_rounded,
+                                color: scheme.primary,
+                              ),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Column(
@@ -128,7 +149,8 @@ class RouteDetailScreen extends StatelessWidget {
                                           ? 'Điểm dừng chưa xác định'
                                           : tenDiemDung,
                                       style: const TextStyle(
-                                          fontWeight: FontWeight.bold),
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
                                     Text(
                                       gioDuKien.isNotEmpty
@@ -154,16 +176,14 @@ class RouteDetailScreen extends StatelessWidget {
     );
   }
 
-  Widget _row(
-      ColorScheme scheme, IconData icon, String label, String value) {
+  Widget _row(ColorScheme scheme, IconData icon, String label, String value) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         children: [
           Icon(icon, size: 17, color: scheme.primary),
           const SizedBox(width: 8),
-          Text('$label: ',
-              style: const TextStyle(fontWeight: FontWeight.w600)),
+          Text('$label: ', style: const TextStyle(fontWeight: FontWeight.w600)),
           Expanded(child: Text(value)),
         ],
       ),
@@ -178,6 +198,8 @@ class RouteDetailScreen extends StatelessWidget {
         return 'Hoàn thành';
       case 'CHUA_CHAY':
         return 'Chưa chạy';
+      case 'CHUA_TAO':
+        return 'Chưa khởi tạo';
       default:
         return s;
     }

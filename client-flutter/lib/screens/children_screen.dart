@@ -322,49 +322,52 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Column(
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _FeatureTile(
-                                title: 'Theo dõi GPS',
-                                subtitle: 'Vị trí xe trực tiếp',
-                                icon: Icons.location_on_rounded,
-                                gradient: AppTheme.orangeGradient,
-                                onTap: () {
-                                  if (first == null) return;
-                                  Navigator.push(
-                                    context,
-                                    SmoothPageRoute(
-                                      page: ChildDetailScreen(
-                                        hocSinhId: int.tryParse(
-                                                first['id']?.toString() ??
-                                                    '') ??
-                                            0,
-                                        hoTen:
-                                            first['ho_ten']?.toString() ?? '',
-                                        anhUrl: first['anh_url']?.toString(),
-                                        tenLop: first['ten_lop']?.toString(),
-                                        tenTruong:
-                                            first['ten_truong']?.toString(),
-                                        onSessionExpired:
-                                            widget.onSessionExpired,
+                        IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(
+                                child: _FeatureTile(
+                                  title: 'Theo dõi GPS',
+                                  subtitle: 'Vị trí xe trực tiếp',
+                                  icon: Icons.location_on_rounded,
+                                  gradient: AppTheme.orangeGradient,
+                                  onTap: () {
+                                    if (first == null) return;
+                                    Navigator.push(
+                                      context,
+                                      SmoothPageRoute(
+                                        page: ChildDetailScreen(
+                                          hocSinhId: int.tryParse(
+                                                  first['id']?.toString() ??
+                                                      '') ??
+                                              0,
+                                          hoTen: first['ho_ten']?.toString() ??
+                                              '',
+                                          anhUrl: first['anh_url']?.toString(),
+                                          tenLop: first['ten_lop']?.toString(),
+                                          tenTruong:
+                                              first['ten_truong']?.toString(),
+                                          onSessionExpired:
+                                              widget.onSessionExpired,
+                                        ),
                                       ),
-                                    ),
-                                  );
-                                },
+                                    );
+                                  },
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: _FeatureTile(
-                                title: 'Thẻ QR học sinh',
-                                subtitle: 'Mở thẻ & quét lên xe',
-                                icon: Icons.qr_code_scanner_rounded,
-                                gradient: AppTheme.emeraldGradient,
-                                onTap: widget.onOpenQrTab,
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: _FeatureTile(
+                                  title: 'Thẻ QR học sinh',
+                                  subtitle: 'Mở thẻ & quét lên xe',
+                                  icon: Icons.qr_code_scanner_rounded,
+                                  gradient: AppTheme.emeraldGradient,
+                                  onTap: widget.onOpenQrTab,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 12),
 

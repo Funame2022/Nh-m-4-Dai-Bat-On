@@ -1,4 +1,4 @@
-# client_flutter
+# school_bus_client
 
 A new Flutter project.
 

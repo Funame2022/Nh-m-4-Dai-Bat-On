@@ -297,6 +297,37 @@ class ApiService {
     }
   }
 
+  static Future<void> registerNotificationDevice(
+    String token,
+    String platform,
+  ) async {
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/api/thong-bao/thiet-bi'),
+          headers: await _headers(),
+          body: jsonEncode({'fcmToken': token, 'nenTang': platform}),
+        )
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode == 401) throw const SessionExpiredException();
+    if (response.statusCode != 204) {
+      throw Exception('Không thể đăng ký thiết bị nhận thông báo');
+    }
+  }
+
+  static Future<void> removeNotificationDevice(String token) async {
+    final response = await http
+        .delete(
+          Uri.parse('$baseUrl/api/thong-bao/thiet-bi'),
+          headers: await _headers(),
+          body: jsonEncode({'fcmToken': token}),
+        )
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode == 401) throw const SessionExpiredException();
+    if (response.statusCode != 204) {
+      throw Exception('Không thể gỡ thiết bị nhận thông báo');
+    }
+  }
+
   // ─── 8. Cài đặt thông báo ─────────────────────────────────────────────────
   static Future<Map<String, bool>> getNotificationSettings() async {
     final response = await http

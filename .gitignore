@@ -1,2 +1,9 @@
 ﻿node_modules/
 .env
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+/build/
+/android/.gradle/
+/android/local.properties
+/school_bus_client.iml

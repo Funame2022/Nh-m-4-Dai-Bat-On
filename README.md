@@ -17,8 +17,8 @@ Toàn bộ mã nguồn được tổ chức theo mô hình Monorepo trên kho l�
 
 | Thư mục | Nội dung | Công nghệ |
 |---|---|---|
-| [`admin-android/`](https://github.com/Funame2022/Nh-m-4-Dai-Bat-On/tree/main/admin-android) | Ứng dụng cho **Quản trị viên**, **Tài xế** và **Bảo mẫu** | Android (Java + XML), Retrofit 2 + Gson, MPAndroidChart |
-| [`client-flutter/`](https://github.com/Funame2022/Nh-m-4-Dai-Bat-On/tree/main/client-flutter) | Ứng dụng dành cho **Phụ huynh** (và phân hệ vận hành mở rộng) | Flutter, Dart, `shared_preferences` |
+| [`admin-flutter/`](admin-flutter/) | Ứng dụng riêng cho **Quản trị viên** | Flutter, Dart, `flutter_secure_storage` |
+| [`client-flutter/`](client-flutter/) | Ứng dụng cho **Phụ huynh**, **Tài xế** và **Bảo mẫu** (phân nhánh theo vai trò sau đăng nhập) | Flutter, Dart, `flutter_secure_storage` |
 | [`backend/`](https://github.com/Funame2022/Nh-m-4-Dai-Bat-On/tree/main/backend) | REST API dùng chung cho các ứng dụng | Node.js + Express, PostgreSQL (`pg`), JWT, deploy Render |
 | [`designs/`](https://github.com/Funame2022/Nh-m-4-Dai-Bat-On/tree/main/designs) | Sơ đồ thiết kế Use Case, ERD và tài liệu phân tích | Draw.io / PNG / DOCX |
 
@@ -31,16 +31,15 @@ Toàn bộ mã nguồn được tổ chức theo mô hình Monorepo trên kho l�
 | 3 | `231A011125` | **Đỗ Thắng Lợi** | **App Admin (Android) & API Client:** Chức năng điểm danh lên/xuống xe tại từng điểm dừng; tích hợp Retrofit 2 + Gson gọi API; xử lý 3 trạng thái mạng (đang tải / thành công / lỗi); đóng gói APK release App Admin | 16 | 1,0 |
 | 4 | `231A010408` | **K' Khoa** | **App Client (Flutter – Dart):** Ứng dụng dành cho Phụ huynh; đăng nhập, lưu token (`shared_preferences`), Scaffold + Navigation; theo dõi vị trí xe trên bản đồ & xem lịch trình con; nhận thông báo lên/xuống xe, đăng ký báo nghỉ có lý do; đóng gói APK release App Client | 17 | 1,0 |
 
-## Tài khoản kiểm thử (Mật khẩu chung: `123456`)
+## Tài khoản mẫu cho phát triển cục bộ
 
-Dữ liệu mẫu đã được khởi tạo qua `backend/src/seed.js` gồm thông tin trường, lớp, xe, tuyến đường, điểm dừng, học sinh và chuyến đi trong ngày:
+Dữ liệu mẫu chỉ dùng cho môi trường phát triển cục bộ, được nạp qua `backend/src/seed.js`. Mật khẩu quản trị do người chạy seed tự đặt qua biến môi trường `DEMO_SEED_PASSWORD`; không chạy seed với `DATABASE_URL` production. Hai tài khoản nhân sự demo đã được đặt lại mật khẩu bằng script có allowlist; chỉ dùng cho mục đích trình diễn.
 
 | Vai trò | Mã vai trò | Email đăng nhập | Mật khẩu | Phạm vi chức năng |
 | :--- | :---: | :--- | :---: | :--- |
-| **Quản trị viên** | `QUAN_LY` | `admin@xetruong.vn` | `123456` | Quản lý xe, tuyến đường, học sinh, giám sát chuyến và xem báo cáo |
-| **Tài xế** | `TAI_XE` | `taixe@xetruong.vn` | `123456` | Tiếp nhận ca xe, bắt đầu/kết thúc chuyến, phát tọa độ GPS Live |
-| **Bảo mẫu** | `BAO_MAU` | `baomau@xetruong.vn` | `123456` | Điểm danh học sinh lên/xuống xe tại từng điểm dừng, xem đơn báo nghỉ |
-| **Phụ huynh** | `PHU_HUYNH` | `phuhuynh@xetruong.vn` | `123456` | Theo dõi vị trí xe của con, xem lịch sử điểm danh, gửi đơn báo nghỉ |
+| **Quản trị viên** | `QUAN_LY` | `admin@xetruong.vn` | `DEMO_SEED_PASSWORD` | Quản lý xe, tuyến đường, học sinh, giám sát chuyến và xem báo cáo |
+| **Tài xế** | `TAI_XE` | `taixe@xetruong.vn` | `12345678` (demo) | Tiếp nhận ca xe, bắt đầu/kết thúc chuyến, phát tọa độ GPS Live |
+| **Bảo mẫu** | `BAO_MAU` | `baomau@xetruong.vn` | `12345678` (demo) | Điểm danh học sinh lên/xuống xe tại từng điểm dừng, xem đơn báo nghỉ |
 
 ---
 
@@ -55,8 +54,8 @@ Dữ liệu mẫu đã được khởi tạo qua `backend/src/seed.js` gồm th�
 | Tác nhân | Ứng dụng sử dụng | Vai trò & Quyền hạn |
 | :--- | :--- | :--- |
 | **Phụ huynh** (`PHU_HUYNH`) | App Client (Flutter) | Đăng nhập & lưu phiên, xem lộ trình & điểm dừng, theo dõi vị trí xe (GPS), nhận thông báo lên/xuống xe, báo nghỉ cho con, xem lịch sử chuyến đi |
-| **Tài xế / Bảo mẫu** (`TAI_XE` / `BAO_MAU`) | App Admin / Vận hành | Đăng nhập phân quyền, bắt đầu chuyến đi, điểm danh `LEN_XE`, điểm danh `XUONG_XE`, cập nhật tọa độ xe, kết thúc chuyến đi (kiểm tra an toàn Lên = Xuống) |
-| **Quản trị viên** (`QUAN_LY`) | App Admin (Android) | Quản lý xe & hạn đăng kiểm, quản lý tuyến & điểm dừng, xếp học sinh vào tuyến/xe, giám sát chuyến đi thời gian thực, xem báo cáo thống kê & biểu đồ |
+| **Tài xế / Bảo mẫu** (`TAI_XE` / `BAO_MAU`) | App Client (Flutter) – chế độ nhân sự theo vai trò | Đăng nhập phân quyền, bắt đầu/kết thúc chuyến (tài xế), điểm danh `LEN_XE`/`XUONG_XE` (bảo mẫu), gửi GPS khi chuyến đang chạy, xem đơn nghỉ và hộp thư phân công |
+| **Quản trị viên** (`QUAN_LY`) | App Admin (Flutter) | Quản lý xe & hạn đăng kiểm, quản lý tuyến & điểm dừng, xếp học sinh vào tuyến/xe, duyệt nghỉ phép/báo nghỉ, giám sát chuyến đi, xem báo cáo thống kê |
 
 Mọi quy tắc nghiệp vụ (xác thực JWT, phân quyền vai trò, kiểm tra ràng buộc kết thúc chuyến) do **máy chủ** quyết định tập trung.
 
@@ -156,25 +155,40 @@ Cơ sở dữ liệu **PostgreSQL trên Supabase** được thiết kế chuẩn
 cd backend
 npm install
 # Tạo file .env chứa DATABASE_URL và JWT_SECRET
-node src/seed.js   # Nạp dữ liệu mẫu & tài khoản test
+# Chỉ chạy seed demo với DB phát triển cục bộ:
+# ENABLE_DEMO_SEED=true DEMO_SEED_PASSWORD='<mật-khẩu-mạnh-8-72-byte>' node src/seed.js
 npm start          # Khởi chạy server tại cổng 3000 / 10000
 ```
 
-### 5.2. App Admin (`admin-android/`)
+`node src/seed.js` sẽ từ chối chạy khi `NODE_ENV=production`, khi thiếu `ENABLE_DEMO_SEED=true`, hoặc khi thiếu mật khẩu demo hợp lệ. Seed không ghi đè mật khẩu/vai trò/trạng thái hoạt động của tài khoản đã tồn tại.
+
+Backend mặc định kết nối database bằng TLS và xác thực chứng chỉ (`rejectUnauthorized: true`), phù hợp với CA công khai của nhà cung cấp. Chỉ khi phát triển cục bộ với database không dùng TLS mới đặt `DATABASE_SSL=disable`; giá trị này bị từ chối khi `NODE_ENV=production`. Các giá trị `DATABASE_SSL` khác làm server dừng ngay với lỗi cấu hình. Không dùng `sslmode=no-verify` hoặc cấu hình bỏ xác thực chứng chỉ.
+
+### 5.2. App Admin (`admin-flutter/`)
 ```bash
-cd admin-android
-# Kiểm tra BASE_URL = "https://nh-m-4-dai-bat-on.onrender.com/"
-./gradlew assembleRelease   # Đóng gói file APK release
-./gradlew installDebug      # Cài đặt trực tiếp lên thiết bị / máy ảo (Android SDK >= 24)
+cd admin-flutter
+flutter pub get
+flutter analyze
+flutter test
+flutter run                     # Android emulator mặc định dùng http://10.0.2.2:3000
+flutter build apk --debug
+flutter build apk --release --dart-define=API_BASE_URL=https://<api-domain-cua-ban>
 ```
+
+Thiết bị thật dùng `flutter run --dart-define=API_BASE_URL=http://<IP-LAN-máy-chạy-backend>:3000`. Bản release cần endpoint HTTPS riêng; không commit credential/secret.
 
 ### 5.3. App Client (`client-flutter/`)
 ```bash
 cd client-flutter
 flutter pub get
-flutter run                     # Chạy chế độ debug
-flutter build apk --release     # Đóng gói file APK release
+flutter analyze
+flutter test
+flutter run                     # Android emulator mặc định dùng http://10.0.2.2:3000
+flutter build apk --debug
+flutter build apk --release --dart-define=API_BASE_URL=https://<api-domain-cua-ban>
 ```
+
+Thiết bị thật dùng `flutter run --dart-define=API_BASE_URL=http://<IP-LAN-máy-chạy-backend>:3000`. Bản release cần endpoint HTTPS riêng; không commit credential/secret.
 
 ## 6. Kế hoạch thực hiện theo tuần
 

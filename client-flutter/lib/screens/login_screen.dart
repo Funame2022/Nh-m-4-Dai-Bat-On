@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../services/session_store.dart';
 import '../theme/app_theme.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -14,9 +15,8 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen>
     with TickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
-  final _emailController =
-      TextEditingController(text: 'phuhuynh@xetruong.vn');
-  final _passwordController = TextEditingController(text: '123456');
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
   bool _isLoading = false;
   bool _obscurePassword = true;
 
@@ -35,6 +35,18 @@ class _LoginScreenState extends State<LoginScreen>
       vsync: this,
       duration: const Duration(milliseconds: 700),
     )..forward();
+    _loadRememberedAccount();
+  }
+
+  Future<void> _loadRememberedAccount() async {
+    final saved = await SessionStore().readRemembered();
+    if (!mounted || saved == null) return;
+    if (_emailController.text.isEmpty) {
+      _emailController.text = saved.email;
+    }
+    if (_passwordController.text.isEmpty && saved.password.isNotEmpty) {
+      _passwordController.text = saved.password;
+    }
   }
 
   @override
@@ -53,7 +65,7 @@ class _LoginScreenState extends State<LoginScreen>
 
     final result = await ApiService.login(
       _emailController.text.trim(),
-      _passwordController.text.trim(),
+      _passwordController.text,
     );
 
     if (!mounted) return;
@@ -313,6 +325,11 @@ class _LoginScreenState extends State<LoginScreen>
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor: Colors.white,
                                         foregroundColor: AppTheme.emeraldDark,
+                                        disabledBackgroundColor:
+                                            Colors.white.withValues(alpha: 0.6),
+                                        disabledForegroundColor:
+                                            AppTheme.emeraldDark.withValues(
+                                                alpha: 0.7),
                                         minimumSize:
                                             const Size(double.infinity, 50),
                                         elevation: 0,
@@ -322,13 +339,34 @@ class _LoginScreenState extends State<LoginScreen>
                                         ),
                                       ),
                                       child: _isLoading
-                                          ? const SizedBox(
-                                              width: 22,
-                                              height: 22,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2.5,
-                                                color: AppTheme.emerald,
-                                              ),
+                                          ? const Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                SizedBox(
+                                                  width: 20,
+                                                  height: 20,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                    strokeWidth: 2.5,
+                                                    color: AppTheme.emerald,
+                                                  ),
+                                                ),
+                                                SizedBox(width: 10),
+                                                Flexible(
+                                                  child: Text(
+                                                    'Đang đăng nhập…',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 15,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      letterSpacing: 0.5,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
                                             )
                                           : const Text(
                                               'ĐĂNG NHẬP',

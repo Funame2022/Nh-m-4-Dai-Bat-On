@@ -5,17 +5,27 @@ const http = require('node:http');
 const { truyVan, pool } = require('./db');
 const { ganKenhGiamSat } = require('./giamSatSocket');
 const { apDungMigrations } = require('./migrations');
+const { ganMaLoiChoPhanHoi, guiLoi } = require('./apiErrors');
 
 const app = express();
 app.use(cors());
 app.use(express.json());
+app.use(ganMaLoiChoPhanHoi);
 
 app.get('/health', async (req, res) => {
   try {
     await truyVan('SELECT 1');
     res.status(200).json({ status: 'OK', db: 'Connected', project: 'De 7 - Xe Truong - Nhom 4' });
   } catch (err) {
-    res.status(500).json({ status: 'ERROR', loi: err.message });
+    console.error('Health check database failed:', {
+      code: err?.code ?? null,
+      name: err?.name ?? 'Error',
+    });
+    res.status(500).json({
+      status: 'ERROR',
+      maLoi: 'LOI_HE_THONG',
+      loi: 'Không thể kiểm tra trạng thái máy chủ.',
+    });
   }
 });
 
@@ -30,6 +40,23 @@ app.get('/', (req, res) => {
     version: '1.0.0',
     status: 'Live'
   });
+});
+app.use('/api', (req, res) =>
+  guiLoi(res, 404, 'KHONG_TIM_THAY', 'Không tìm thấy API được yêu cầu.'),
+);
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  const laLoiDuLieu = error?.type === 'entity.parse.failed';
+  const trangThai = laLoiDuLieu ? 400 : 500;
+  console.error('Request failed:', error?.message);
+  return guiLoi(
+    res,
+    trangThai,
+    laLoiDuLieu ? 'DU_LIEU_KHONG_HOP_LE' : 'LOI_HE_THONG',
+    laLoiDuLieu
+      ? 'Nội dung yêu cầu không phải JSON hợp lệ.'
+      : 'Máy chủ gặp lỗi. Vui lòng thử lại sau.',
+  );
 });
 const PORT = process.env.PORT || 3000;
 const server = http.createServer(app);

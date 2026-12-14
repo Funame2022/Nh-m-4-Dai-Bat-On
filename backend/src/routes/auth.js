@@ -3,29 +3,85 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { truyVan } = require('../db');
 const { xacThuc } = require('../middleware/auth');
+const { guiLoi, guiLoiTuException } = require('../apiErrors');
 
 const router = express.Router();
+const HASH_MAT_KHAU_GIA = bcrypt.hashSync('khong-phai-mat-khau-that', 10);
+
+function thoiHanToken(vaiTro) {
+  if (vaiTro === 'PHU_HUYNH') {
+    return process.env.JWT_PARENT_EXPIRES || '7d';
+  }
+  if (vaiTro === 'TAI_XE' || vaiTro === 'BAO_MAU') {
+    return process.env.JWT_STAFF_EXPIRES || '12h';
+  }
+  return process.env.JWT_ADMIN_EXPIRES || '7d';
+}
 
 router.post('/dang-nhap', async (req, res) => {
   try {
-    const { email, matKhau } = req.body;
-    if (!email || !matKhau) return res.status(400).json({ loi: 'Thieu email hoac mat khau' });
-    const kq = await truyVan('SELECT * FROM nguoi_dung WHERE email = $1', [email]);
+    const { email, matKhau, ungDung } = req.body || {};
+    if (
+      typeof email !== 'string' ||
+      !email.trim() ||
+      typeof matKhau !== 'string' ||
+      !matKhau
+    ) {
+      return guiLoi(res, 400, 'DU_LIEU_KHONG_HOP_LE', 'Vui lòng nhập email và mật khẩu.');
+    }
+    if (ungDung != null && !['ADMIN', 'CLIENT'].includes(ungDung)) {
+      return guiLoi(res, 400, 'DU_LIEU_KHONG_HOP_LE', 'Ứng dụng đăng nhập không hợp lệ.');
+    }
+    const kq = await truyVan(
+      'SELECT * FROM nguoi_dung WHERE email = $1',
+      [email.trim().toLowerCase()],
+    );
     const user = kq.rows[0];
-    if (!user || !(await bcrypt.compare(matKhau, user.mat_khau_hash))) {
-      return res.status(401).json({ loi: 'Sai email hoac mat khau' });
+    const matKhauDung = await bcrypt.compare(
+      matKhau,
+      user?.mat_khau_hash || HASH_MAT_KHAU_GIA,
+    );
+    if (!user || !matKhauDung) {
+      return guiLoi(res, 401, 'SAI_THONG_TIN_DANG_NHAP', 'Email hoặc mật khẩu không đúng.');
+    }
+    if (
+      (ungDung === 'ADMIN' && user.vai_tro !== 'QUAN_LY') ||
+      (ungDung === 'CLIENT' && user.vai_tro === 'QUAN_LY')
+    ) {
+      return guiLoi(
+        res,
+        403,
+        'SAI_UNG_DUNG',
+        ungDung === 'ADMIN'
+          ? 'Tài khoản này không phải quản lý. Vui lòng dùng ứng dụng Client.'
+          : 'Tài khoản quản lý vui lòng dùng ứng dụng BusCare Admin.',
+      );
+    }
+    if (user.dang_hoat_dong === false) {
+      return guiLoi(
+        res,
+        403,
+        'TAI_KHOAN_BI_KHOA',
+        'Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.',
+      );
     }
     const token = jwt.sign(
-      { id: user.id, vaiTro: user.vai_tro, hoTen: user.ho_ten },
+      {
+        id: user.id,
+        vaiTro: user.vai_tro,
+        hoTen: user.ho_ten,
+        authVersion: user.auth_version ?? 0,
+      },
       process.env.JWT_SECRET,
-      { expiresIn: '7d' }
+      { expiresIn: thoiHanToken(user.vai_tro) }
     );
     res.json({
       token,
       nguoiDung: { id: user.id, email: user.email, hoTen: user.ho_ten, sdt: user.sdt, vaiTro: user.vai_tro }
     });
   } catch (e) {
-    res.status(500).json({ loi: e.message });
+    console.error('Login failed:', { code: e?.code ?? null, name: e?.name ?? 'Error' });
+    guiLoiTuException(res, e, 'Không thể đăng nhập lúc này. Vui lòng thử lại.');
   }
 });
 

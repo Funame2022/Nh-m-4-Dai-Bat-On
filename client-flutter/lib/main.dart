@@ -1,10 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
+import 'screens/staff/staff_screens.dart';
 import 'services/api_service.dart';
+import 'services/session_policy.dart';
+import 'services/session_store.dart';
 import 'theme/app_theme.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(const BusCareParentApp());
 }
 
@@ -15,15 +21,69 @@ class BusCareParentApp extends StatefulWidget {
   State<BusCareParentApp> createState() => _BusCareParentAppState();
 }
 
-class _BusCareParentAppState extends State<BusCareParentApp> {
+class _BusCareParentAppState extends State<BusCareParentApp>
+    with WidgetsBindingObserver {
   ThemeMode _themeMode = ThemeMode.light;
   bool _checkingSession = true;
   bool _loggedIn = false;
+  String? _vaiTro;
+  Timer? _heartbeat;
+  bool _isForeground = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    ApiService.onSessionExpired = _handleSessionExpired;
+    _heartbeat = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (_loggedIn && _isForeground) {
+        SessionStore().markActive();
+      }
+    });
     _initApp();
+  }
+
+  @override
+  void dispose() {
+    _heartbeat?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    ApiService.onSessionExpired = null;
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _isForeground = true;
+      _checkIdle();
+    } else {
+      _isForeground = false;
+      if (_loggedIn) {
+        SessionStore().markActive();
+      }
+    }
+  }
+
+  Future<void> _handleSessionExpired() async {
+    await ApiService.logout(keepRemembered: true);
+    if (!mounted) return;
+    setState(() => _loggedIn = false);
+  }
+
+  Future<void> _checkIdle() async {
+    if (!_loggedIn || !SessionPolicy.isStaff(_vaiTro)) return;
+    final lastActive = await SessionStore().lastActive();
+    if (SessionPolicy.shouldExpireStaff(
+      role: _vaiTro,
+      lastActive: lastActive,
+      now: DateTime.now().toUtc(),
+    )) {
+      await ApiService.logout(keepRemembered: true);
+      if (!mounted) return;
+      setState(() => _loggedIn = false);
+    } else {
+      await SessionStore().markActive();
+    }
   }
 
   Future<void> _initApp() async {
@@ -31,12 +91,34 @@ class _BusCareParentAppState extends State<BusCareParentApp> {
     final hasToken = await ApiService.hasToken();
     bool sessionValid = false;
     if (hasToken) {
-      try {
-        final profile = await ApiService.fetchProfile();
-        sessionValid = profile != null;
-      } catch (_) {
-        await ApiService.logout();
-        sessionValid = false;
+      final cached = await ApiService.getNguoiDungHienTai();
+      final cachedRole = cached?['vaiTro']?.toString();
+      final lastActive = await SessionStore().lastActive();
+      if (SessionPolicy.shouldExpireStaff(
+        role: cachedRole,
+        lastActive: lastActive,
+        now: DateTime.now().toUtc(),
+      )) {
+        await ApiService.logout(keepRemembered: true);
+      } else {
+        try {
+          final profile = await ApiService.fetchProfile();
+          sessionValid = profile != null;
+          if (sessionValid) {
+            _vaiTro = profile['vai_tro']?.toString();
+            if (!['PHU_HUYNH', 'TAI_XE', 'BAO_MAU'].contains(_vaiTro)) {
+              await ApiService.logout(keepRemembered: true);
+              sessionValid = false;
+            } else {
+              await SessionStore().markActive();
+            }
+          }
+        } on SessionExpiredException {
+          await ApiService.logout(keepRemembered: true);
+          sessionValid = false;
+        } catch (_) {
+          sessionValid = ['PHU_HUYNH', 'TAI_XE', 'BAO_MAU'].contains(cachedRole);
+        }
       }
     }
     if (!mounted) return;
@@ -90,17 +172,46 @@ class _BusCareParentAppState extends State<BusCareParentApp> {
                 ),
               )
             : _loggedIn
-                ? HomeScreen(
-                    key: const ValueKey('home'),
-                    isDark: _themeMode == ThemeMode.dark,
-                    onToggleTheme: _toggleTheme,
-                    onLogout: () => setState(() => _loggedIn = false),
-                  )
+                ? _buildHome()
                 : LoginScreen(
                     key: const ValueKey('login'),
-                    onLoginSuccess: () => setState(() => _loggedIn = true),
+                    onLoginSuccess: () async {
+                      final vaiTro = await ApiService.getVaiTro();
+                      if (!mounted) return;
+                      setState(() {
+                        _vaiTro = vaiTro;
+                        _loggedIn = true;
+                      });
+                    },
                   ),
       ),
+    );
+  }
+
+  Widget _buildHome() {
+    if (_vaiTro == 'TAI_XE') {
+      return DriverHomeScreen(
+        key: const ValueKey('driver'),
+        onLogout: () async {
+          await ApiService.logout();
+          if (mounted) setState(() => _loggedIn = false);
+        },
+      );
+    }
+    if (_vaiTro == 'BAO_MAU') {
+      return CaregiverHomeScreen(
+        key: const ValueKey('caregiver'),
+        onLogout: () async {
+          await ApiService.logout();
+          if (mounted) setState(() => _loggedIn = false);
+        },
+      );
+    }
+    return HomeScreen(
+      key: const ValueKey('home'),
+      isDark: _themeMode == ThemeMode.dark,
+      onToggleTheme: _toggleTheme,
+      onLogout: () => setState(() => _loggedIn = false),
     );
   }
 }

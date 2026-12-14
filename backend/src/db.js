@@ -1,10 +1,55 @@
 ﻿const { Pool } = require('pg');
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
-  max: 5,
-});
+// pg-connection-string sẽ ghi đè config.ssl bằng sslmode trong DATABASE_URL.
+// Bỏ các tham số làm yếu TLS khỏi URL để chính sách an toàn của ứng dụng quyết định.
+function chuanHoaChuoiKetNoi(chuoiKetNoi, { tatTls = false } = {}) {
+  if (!chuoiKetNoi) return chuoiKetNoi;
+  let url;
+  try {
+    url = new URL(chuoiKetNoi);
+  } catch (_) {
+    throw new Error('DATABASE_URL phai la URL hop le de cau hinh TLS an toan');
+  }
+
+  url.searchParams.delete('sslmode');
+  url.searchParams.delete('ssl');
+  if (tatTls) {
+    url.searchParams.delete('sslrootcert');
+    url.searchParams.delete('sslcert');
+    url.searchParams.delete('sslkey');
+  }
+  return url.toString();
+}
+
+function taoCauHinhPool(env = process.env) {
+  const cheDoSsl = (env.DATABASE_SSL || '').trim().toLowerCase();
+  const cauHinh = { max: 5 };
+  let tatTls = false;
+
+  if (cheDoSsl === '' || ['verify-full', 'verify', '1', 'true'].includes(cheDoSsl)) {
+    // Mặc định an toàn: TLS + xác thực chứng chỉ bằng CA hệ thống.
+    cauHinh.ssl = { rejectUnauthorized: true };
+  } else if (cheDoSsl === 'disable') {
+    if (env.NODE_ENV === 'production') {
+      throw new Error('DATABASE_SSL=disable khong duoc phep khi NODE_ENV=production');
+    }
+    cauHinh.ssl = false;
+    tatTls = true;
+  } else {
+    throw new Error(
+      `DATABASE_SSL=${cheDoSsl} khong hop le; chi ho tro verify-full hoac disable (chi local)`,
+    );
+  }
+
+  if (env.DATABASE_URL) {
+    cauHinh.connectionString = chuanHoaChuoiKetNoi(env.DATABASE_URL, { tatTls });
+  }
+  return cauHinh;
+}
+
+const cauHinhPool = taoCauHinhPool();
+
+const pool = new Pool(cauHinhPool);
 
 const truyVan = (sql, params) => pool.query(sql, params);
 
@@ -23,4 +68,4 @@ async function trongGiaoDich(callback) {
   }
 }
 
-module.exports = { pool, truyVan, trongGiaoDich };
+module.exports = { pool, truyVan, trongGiaoDich, taoCauHinhPool };

@@ -12,6 +12,12 @@ function guiTuChoi(socket) {
   );
 }
 
+function guiLoiHeThong(socket) {
+  socket.end(
+    'HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',
+  );
+}
+
 function tuChoiDuongDan(socket) {
   socket.end(
     'HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',
@@ -49,6 +55,29 @@ function ganKenhGiamSat(server) {
       nguoiDung = jwt.verify(token, process.env.JWT_SECRET);
     } catch (_) {
       guiTuChoi(socket);
+      return;
+    }
+
+    try {
+      // Cùng kiểm tra với middleware HTTP: phiên phải còn hiệu lực và quyền
+      // hiện tại phải khớp với thông tin trong token.
+      const xacThuc = await truyVan(`
+        SELECT vai_tro, dang_hoat_dong, auth_version
+        FROM nguoi_dung
+        WHERE id = $1 AND vai_tro = $2 AND dang_hoat_dong = TRUE
+      `, [nguoiDung.id, nguoiDung.vaiTro]);
+      const hienTai = xacThuc.rows[0];
+      if (
+        !hienTai ||
+        hienTai.dang_hoat_dong !== true ||
+        hienTai.vai_tro !== nguoiDung.vaiTro ||
+        Number(hienTai.auth_version ?? 0) !== Number(nguoiDung.authVersion ?? 0)
+      ) {
+        guiTuChoi(socket);
+        return;
+      }
+    } catch (_) {
+      guiLoiHeThong(socket);
       return;
     }
 
@@ -95,9 +124,7 @@ function ganKenhGiamSat(server) {
           ),
         };
       } catch (_) {
-        socket.end(
-          'HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',
-        );
+        guiLoiHeThong(socket);
         return;
       }
     }

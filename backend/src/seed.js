@@ -11,7 +11,6 @@ const DS_NGUOI_DUNG = [
   ['admin@xetruong.vn', 'Nguyễn Văn Quản Lý', '0901000001', 'QUAN_LY'],
   ['taixe@xetruong.vn', 'Trần Văn Tài Xế', '0901000002', 'TAI_XE'],
   ['baomau@xetruong.vn', 'Lê Thị Bảo Mẫu', '0901000003', 'BAO_MAU'],
-  ['phuhuynh@xetruong.vn', 'Phạm Minh Phụ Huynh', '0901000004', 'PHU_HUYNH'],
 ];
 
 const DS_DIEM_DUNG = [
@@ -20,8 +19,19 @@ const DS_DIEM_DUNG = [
   { thuTu: 3, ten: 'Cổng trường THPT Thực Hành Sài Gòn', viDo: 10.7599, kinhDo: 106.6822, gioDuKien: '07:05' },
 ];
 
-async function napDuLieuMau() {
-  const hash = await bcrypt.hash('123456', 10);
+function xacThucMatKhauDemo(matKhau) {
+  if (
+    typeof matKhau !== 'string' ||
+    matKhau.length < 8 ||
+    Buffer.byteLength(matKhau, 'utf8') > 72
+  ) {
+    throw new Error('Mat khau demo phai tu 8 den 72 byte');
+  }
+}
+
+async function napDuLieuMau(matKhau) {
+  xacThucMatKhauDemo(matKhau);
+  const hash = await bcrypt.hash(matKhau, 10);
 
   return trongGiaoDich(async (client) => {
     // 1. Trường & lớp: dùng SELECT trước để không tạo bản ghi trùng khi chạy lại.
@@ -53,20 +63,41 @@ async function napDuLieuMau() {
       lopId = r.rows[0].id;
     }
 
-    // 2. Bốn tài khoản mẫu: cập nhật cả mật khẩu và vai trò để thông tin đăng nhập mẫu luôn dùng được.
+    // 2. Bốn tài khoản mẫu: chỉ tạo mới khi email chưa tồn tại. Tài khoản đã có
+    //    chỉ được cập nhật họ tên/số điện thoại, không ghi đè mật khẩu, vai trò
+    //    hay trạng thái hoạt động. Vai trò lệch hoặc tài khoản đã bị vô hiệu hóa
+    //    thì dừng toàn bộ seed để tránh sửa nhầm dữ liệu.
     const userIds = {};
     for (const [email, hoTen, sdt, vaiTro] of DS_NGUOI_DUNG) {
-      const nguoiDung = await client.query(`
-        INSERT INTO nguoi_dung (email, mat_khau_hash, ho_ten, sdt, vai_tro)
-        VALUES ($1, $2, $3, $4, $5)
-        ON CONFLICT (email) DO UPDATE
-          SET mat_khau_hash = EXCLUDED.mat_khau_hash,
-              ho_ten = EXCLUDED.ho_ten,
-              sdt = EXCLUDED.sdt,
-              vai_tro = EXCLUDED.vai_tro
-        RETURNING id
-      `, [email, hash, hoTen, sdt, vaiTro]);
-      userIds[vaiTro] = nguoiDung.rows[0].id;
+      const hienCo = await client.query(
+        'SELECT id, vai_tro, dang_hoat_dong FROM nguoi_dung WHERE email = $1',
+        [email],
+      );
+      if (hienCo.rows[0]) {
+        const nguoiDung = hienCo.rows[0];
+        if (nguoiDung.vai_tro !== vaiTro) {
+          throw new Error(
+            `Tai khoan demo ${email} co vai tro ${nguoiDung.vai_tro}, khong khop ${vaiTro}`,
+          );
+        }
+        if (nguoiDung.dang_hoat_dong === false) {
+          throw new Error(
+            `Tai khoan demo ${email} dang bi vo hieu hoa; seed khong tu kich hoat lai`,
+          );
+        }
+        await client.query(
+          'UPDATE nguoi_dung SET ho_ten = $1, sdt = $2 WHERE id = $3',
+          [hoTen, sdt, nguoiDung.id],
+        );
+        userIds[vaiTro] = nguoiDung.id;
+      } else {
+        const nguoiDung = await client.query(`
+          INSERT INTO nguoi_dung (email, mat_khau_hash, ho_ten, sdt, vai_tro)
+          VALUES ($1, $2, $3, $4, $5)
+          RETURNING id
+        `, [email, hash, hoTen, sdt, vaiTro]);
+        userIds[vaiTro] = nguoiDung.rows[0].id;
+      }
     }
 
     // 3. Hồ sơ tài xế, bảo mẫu và xe.
@@ -212,12 +243,6 @@ async function napDuLieuMau() {
       RETURNING id
     `, [lopId]);
 
-    await client.query(`
-      INSERT INTO phu_huynh_hoc_sinh (phu_huynh_id, hoc_sinh_id, quan_he)
-      VALUES ($1, $2, 'Bố')
-      ON CONFLICT (phu_huynh_id, hoc_sinh_id) DO UPDATE SET quan_he = EXCLUDED.quan_he
-    `, [userIds.PHU_HUYNH, hocSinh1.rows[0].id]);
-
     for (const hocSinhId of [hocSinh1.rows[0].id, hocSinh2.rows[0].id]) {
       await client.query(`
         INSERT INTO dang_ky_tuyen (hoc_sinh_id, tuyen_id, diem_dung_id, chieu)
@@ -240,10 +265,20 @@ async function napDuLieuMau() {
 
 async function main() {
   try {
-    await napDuLieuMau();
-    console.log('THANH CONG! Da nap xong du lieu mau va 4 tai khoan (mat khau: 123456).');
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Khong duoc chay seed demo khi NODE_ENV=production');
+    }
+    if (String(process.env.ENABLE_DEMO_SEED || '').toLowerCase() !== 'true') {
+      throw new Error('Thieu ENABLE_DEMO_SEED=true de chay seed demo');
+    }
+    const matKhau = process.env.DEMO_SEED_PASSWORD;
+    xacThucMatKhauDemo(matKhau);
+    await napDuLieuMau(matKhau);
+    console.log(
+      'THANH CONG! Da nap xong du lieu mau (chi dung cho moi truong phat trien).',
+    );
   } catch (err) {
-    console.error('Loi nap du lieu:', err);
+    console.error('Loi nap du lieu:', err.message || err);
     process.exitCode = 1;
   } finally {
     await pool.end();

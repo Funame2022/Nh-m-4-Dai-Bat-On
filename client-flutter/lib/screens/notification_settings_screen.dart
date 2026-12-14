@@ -58,7 +58,7 @@ class _NotificationSettingsScreenState
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Không tải được cài đặt thông báo';
+        _error = e is ApiException ? e.message : 'Không tải được cài đặt thông báo';
         _loading = false;
       });
     }
@@ -72,12 +72,16 @@ class _NotificationSettingsScreenState
       Navigator.pop(context, true);
     } on SessionExpiredException {
       await widget.onSessionExpired();
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Lưu cài đặt thất bại. Vui lòng thử lại.'),
+        SnackBar(
+          content: Text(
+            e is ApiException
+                ? e.message
+                : 'Lưu cài đặt thất bại. Vui lòng thử lại.',
+          ),
           behavior: SnackBarBehavior.floating,
         ),
       );

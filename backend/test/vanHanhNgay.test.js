@@ -13,7 +13,12 @@ require.cache[duongDanDb] = {
   filename: duongDanDb,
   loaded: true,
   exports: {
-    truyVan: (...args) => hienTai.truyVan(...args),
+    truyVan: (sql, params) => {
+      if (/SELECT vai_tro, dang_hoat_dong, auth_version\s+FROM nguoi_dung/.test(sql)) {
+        return Promise.resolve({ rows: [{ vai_tro: params[1], dang_hoat_dong: true }] });
+      }
+      return hienTai.truyVan(sql, params);
+    },
     trongGiaoDich: async (fn) => fn({ query: hienTai.truyVan }),
     pool: { end: async () => {} },
   },
@@ -66,17 +71,28 @@ test('tạo các ca còn thiếu cho tuyến được giao khi tài xế hoặc 
 
     assert.equal(response.status, 200);
     assert.deepEqual(response.body, []);
-    assert.equal(cacTruyVan.length, 3);
+    assert.equal(cacTruyVan.length, 4);
     assert.match(cacTruyVan[0].sql, /pg_advisory_xact_lock/);
-    assert.match(cacTruyVan[1].sql, /INSERT INTO chuyen_di/);
-    assert.match(cacTruyVan[1].sql, /CROSS JOIN \(VALUES \('DON_SANG'\), \('TRA_CHIEU'\)\)/);
-    assert.match(cacTruyVan[1].sql, /AND NOT EXISTS/);
-    assert.doesNotMatch(cacTruyVan[1].sql, /ON CONFLICT \(tuyen_id, ngay, chieu\)/);
-    assert.match(cacTruyVan[1].sql, /tx\.nguoi_dung_id = \$1 OR bm\.nguoi_dung_id = \$1/);
+    assert.match(cacTruyVan[1].sql, /SELECT t\.id/);
+    assert.match(cacTruyVan[1].sql, /FOR UPDATE OF t/);
+    assert.match(cacTruyVan[2].sql, /INSERT INTO chuyen_di/);
+    assert.match(cacTruyVan[2].sql, /CROSS JOIN \(VALUES \('DON_SANG'\), \('TRA_CHIEU'\)\)/);
+    assert.match(cacTruyVan[2].sql, /AND NOT EXISTS/);
+    assert.doesNotMatch(cacTruyVan[2].sql, /ON CONFLICT \(tuyen_id, ngay, chieu\)/);
+    assert.match(cacTruyVan[2].sql, /tx\.nguoi_dung_id = \$1 OR bm\.nguoi_dung_id = \$1/);
+    assert.match(cacTruyVan[2].sql, /nd_tx\.dang_hoat_dong = TRUE/);
+    assert.match(
+      cacTruyVan[2].sql,
+      /t\.bao_mau_id IS NULL OR nd_bm\.dang_hoat_dong = TRUE/,
+    );
+    assert.match(cacTruyVan[2].sql, /FROM don_nghi dn/);
+    assert.match(cacTruyVan[2].sql, /dn\.trang_thai = 'APPROVED'/);
+    assert.match(cacTruyVan[2].sql, /t\.bao_mau_id IS NOT NULL/);
     assert.deepEqual(cacTruyVan[0].params, [731082146]);
-    assert.deepEqual(cacTruyVan[1].params, [id, vaiTro, ngay]);
+    assert.deepEqual(cacTruyVan[1].params, [id, vaiTro]);
     assert.deepEqual(cacTruyVan[2].params, [id, vaiTro, ngay]);
-    assert.match(cacTruyVan[2].sql, /SELECT cd\.\*/);
+    assert.deepEqual(cacTruyVan[3].params, [id, vaiTro, ngay]);
+    assert.match(cacTruyVan[3].sql, /SELECT cd\.\*/);
   }
 });
 
@@ -88,9 +104,9 @@ test('không tạo chuyến cho ngày quá khứ và từ chối ngày sai đị
   );
 
   assert.equal(quaKhu.status, 200);
-  assert.equal(cacTruyVan.length, 3);
-  assert.match(cacTruyVan[1].sql, /COALESCE\(\$3::date, CURRENT_DATE\) >= CURRENT_DATE/);
-  assert.match(cacTruyVan[2].sql, /SELECT cd\.\*/);
+  assert.equal(cacTruyVan.length, 4);
+  assert.match(cacTruyVan[2].sql, /COALESCE\(\$3::date, CURRENT_DATE\) >= CURRENT_DATE/);
+  assert.match(cacTruyVan[3].sql, /SELECT cd\.\*/);
 
   cacTruyVan.length = 0;
   const sai = await goi(
@@ -122,10 +138,11 @@ test('tạo ca được cả khi cơ sở dữ liệu không có unique index ch
   );
 
   assert.equal(response.status, 200);
-  assert.equal(cacTruyVan.length, 3);
+  assert.equal(cacTruyVan.length, 4);
   assert.match(cacTruyVan[0].sql, /pg_advisory_xact_lock/);
-  assert.match(cacTruyVan[1].sql, /AND NOT EXISTS/);
-  assert.doesNotMatch(cacTruyVan[1].sql, /ON CONFLICT \(tuyen_id, ngay, chieu\)/);
+  assert.match(cacTruyVan[1].sql, /FOR UPDATE OF t/);
+  assert.match(cacTruyVan[2].sql, /AND NOT EXISTS/);
+  assert.doesNotMatch(cacTruyVan[2].sql, /ON CONFLICT \(tuyen_id, ngay, chieu\)/);
 });
 
 test('trả lỗi dịch vụ thay vì làm rơi request khi DB từ chối tạo ca', async () => {

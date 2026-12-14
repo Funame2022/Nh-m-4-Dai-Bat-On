@@ -7,3 +7,11 @@
 /android/.gradle/
 /android/local.properties
 /school_bus_client.iml
+
+# Backend secrets
+backend/.env.*
+!backend/.env.example
+
+# Flutter build output
+admin-flutter/build/
+client-flutter/build/

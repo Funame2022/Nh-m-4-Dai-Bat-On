@@ -8,13 +8,33 @@ const WebSocket = require('ws');
 process.env.JWT_SECRET = 'khoa-thu-nghiem';
 
 const hienTai = { truyVan: async () => ({ rows: [] }) };
+const phienGia = {
+  coTaiKhoan: true,
+  dangHoatDong: true,
+  authVersion: 0,
+  vaiTro: null,
+  loi: null,
+};
 const duongDanDb = require.resolve('../src/db');
 require.cache[duongDanDb] = {
   id: duongDanDb,
   filename: duongDanDb,
   loaded: true,
   exports: {
-    truyVan: (...args) => hienTai.truyVan(...args),
+    truyVan: (sql, params) => {
+      if (/SELECT vai_tro, dang_hoat_dong, auth_version\s+FROM nguoi_dung/.test(sql)) {
+        if (phienGia.loi) return Promise.reject(phienGia.loi);
+        if (!phienGia.coTaiKhoan) return Promise.resolve({ rows: [] });
+        return Promise.resolve({
+          rows: [{
+            vai_tro: phienGia.vaiTro || params[1],
+            dang_hoat_dong: phienGia.dangHoatDong,
+            auth_version: phienGia.authVersion,
+          }],
+        });
+      }
+      return hienTai.truyVan(sql, params);
+    },
     pool: { end: async () => {} },
   },
 };
@@ -45,6 +65,11 @@ after(async () => {
 });
 
 beforeEach(() => {
+  phienGia.coTaiKhoan = true;
+  phienGia.dangHoatDong = true;
+  phienGia.authVersion = 0;
+  phienGia.vaiTro = null;
+  phienGia.loi = null;
   hienTai.truyVan = async () => ({
     rows: [{
       id: 41,
@@ -57,7 +82,11 @@ beforeEach(() => {
 });
 
 function taoToken(vaiTro = 'QUAN_LY') {
-  return jwt.sign({ id: 1, vaiTro }, process.env.JWT_SECRET, { expiresIn: '1h' });
+  return jwt.sign(
+    { id: 1, vaiTro, authVersion: 0 },
+    process.env.JWT_SECRET,
+    { expiresIn: '1h' },
+  );
 }
 
 function moSocket(token = taoToken()) {
@@ -68,9 +97,11 @@ function moSocket(token = taoToken()) {
 }
 
 function taoTokenPhuHuynh(id = 3) {
-  return jwt.sign({ id, vaiTro: 'PHU_HUYNH' }, process.env.JWT_SECRET, {
-    expiresIn: '1h',
-  });
+  return jwt.sign(
+    { id, vaiTro: 'PHU_HUYNH', authVersion: 0 },
+    process.env.JWT_SECRET,
+    { expiresIn: '1h' },
+  );
 }
 
 function moSocketPhuHuynh(hocSinhId, token = taoTokenPhuHuynh()) {
@@ -78,6 +109,20 @@ function moSocketPhuHuynh(hocSinhId, token = taoTokenPhuHuynh()) {
     `ws://127.0.0.1:${server.address().port}/api/phu-huynh/theo-doi/ws?hocSinhId=${hocSinhId}`,
     { headers: token ? { Authorization: `Bearer ${token}` } : {} },
   );
+}
+
+function choKetQuaKetNoi(socket) {
+  return new Promise((resolve, reject) => {
+    socket.once('unexpected-response', (_request, response) => {
+      response.resume();
+      socket.terminate();
+      resolve(response.statusCode);
+    });
+    socket.once('open', () => resolve('open'));
+    socket.once('error', (error) => {
+      if (!socket.listenerCount('unexpected-response')) resolve(error.message);
+    });
+  });
 }
 
 function docTin(socket) {
@@ -122,6 +167,42 @@ test('WebSocket yêu cầu token hợp lệ và vai trò QUAN_LY', async () => {
       socket.once('unexpected-response', resolve);
     });
   }
+});
+
+test('WebSocket quản lý bị từ chối khi tài khoản đã vô hiệu hóa hoặc đổi vai trò', async () => {
+  phienGia.dangHoatDong = false;
+  assert.equal(await choKetQuaKetNoi(moSocket()), 401);
+
+  phienGia.dangHoatDong = true;
+  phienGia.vaiTro = 'TAI_XE';
+  assert.equal(await choKetQuaKetNoi(moSocket()), 401);
+});
+
+test('WebSocket phụ huynh bị từ chối khi tài khoản đã vô hiệu hóa hoặc đổi vai trò', async () => {
+  phienGia.dangHoatDong = false;
+  assert.equal(await choKetQuaKetNoi(moSocketPhuHuynh(9)), 401);
+
+  phienGia.dangHoatDong = true;
+  phienGia.vaiTro = 'QUAN_LY';
+  assert.equal(await choKetQuaKetNoi(moSocketPhuHuynh(9)), 401);
+});
+
+test('WebSocket trả 503 khi không thể kiểm tra trạng thái tài khoản', async () => {
+  phienGia.loi = new Error('mat ket noi');
+  assert.equal(await choKetQuaKetNoi(moSocket()), 503);
+});
+
+test('WebSocket vẫn cho tài khoản đang hoạt động kết nối', async () => {
+  const socket = moSocket();
+  const tinKetNoi = docTin(socket);
+  assert.equal(await choKetQuaKetNoi(socket), 'open');
+  assert.deepEqual(await tinKetNoi, { type: 'connected' });
+  socket.close();
+});
+
+test('WebSocket từ chối token cũ sau khi auth_version tăng', async () => {
+  phienGia.authVersion = 1;
+  assert.equal(await choKetQuaKetNoi(moSocket()), 401);
 });
 
 test('GPS mới được phát tới phiên QUAN_LY sau khi API lưu thành công', async () => {

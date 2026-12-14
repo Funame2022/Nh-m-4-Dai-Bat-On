@@ -1,0 +1,564 @@
+import 'package:flutter/material.dart';
+
+import '../services/api_service.dart';
+import 'account_detail_screen.dart';
+import 'common.dart';
+
+class PeopleScreen extends StatelessWidget {
+  const PeopleScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Column(
+        children: [
+          const TabBar(
+            tabs: [
+              Tab(text: 'Phụ huynh'),
+              Tab(text: 'Học sinh'),
+            ],
+          ),
+          Expanded(child: TabBarView(children: [_ParentTab(), _StudentTab()])),
+        ],
+      ),
+    );
+  }
+}
+
+class _ParentTab extends StatefulWidget {
+  @override
+  State<_ParentTab> createState() => _ParentTabState();
+}
+
+class _ParentTabState extends State<_ParentTab> {
+  final _search = TextEditingController();
+  late Future<List<dynamic>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<List<dynamic>> _load() => ApiService.list(
+    '/api/quan-ly/phu-huynh${_search.text.trim().isEmpty ? '' : '?q=${Uri.encodeQueryComponent(_search.text.trim())}'}',
+  );
+
+  void _reload() {
+    if (!mounted) return;
+    setState(() {
+      _future = _load();
+    });
+  }
+
+  Future<void> _edit([Map<String, dynamic>? item]) async {
+    List<dynamic> students;
+    try {
+      students = await ApiService.list('/api/quan-ly/hoc-sinh');
+    } catch (e) {
+      if (mounted) showError(context, e);
+      return;
+    }
+    if (!mounted) return;
+    final data = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (context) => _ParentFormDialog(item: item, students: students),
+    );
+    if (data == null) return;
+    try {
+      if (item == null) {
+        await ApiService.request(
+          'POST',
+          '/api/quan-ly/phu-huynh',
+          body: {
+            'email': data['email'],
+            'matKhau': data['matKhau'],
+            'hoTen': data['hoTen'],
+            'sdt': data['sdt'],
+            'hocSinhIds': data['hocSinhIds'],
+          },
+        );
+      } else {
+        await ApiService.request(
+          'PUT',
+          '/api/quan-ly/phu-huynh/${item['id']}',
+          body: {
+            'hoTen': data['hoTen'],
+            'sdt': data['sdt'],
+            'hocSinhIds': data['hocSinhIds'],
+          },
+        );
+      }
+      if (!mounted) return;
+      showSuccess(context, 'Đã lưu phụ huynh');
+      _reload();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'fab-people-parent',
+        onPressed: () => _edit(),
+        child: const Icon(Icons.person_add),
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+            child: TextField(
+              controller: _search,
+              decoration: InputDecoration(
+                labelText: 'Tìm theo email / tên / SĐT',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: IconButton(
+                  onPressed: _reload,
+                  icon: const Icon(Icons.refresh),
+                ),
+              ),
+              onSubmitted: (_) => _reload(),
+            ),
+          ),
+          Expanded(
+            child: FutureBuilder<List<dynamic>>(
+              future: _future,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting)
+                  return const Center(child: CircularProgressIndicator());
+                if (snapshot.hasError)
+                  return ErrorState(error: snapshot.error!, onRetry: _reload);
+                final items = snapshot.data!;
+                if (items.isEmpty) {
+                  return RefreshIndicator(
+                    onRefresh: () {
+                      _reload();
+                      return finishRefresh(_future);
+                    },
+                    child: emptyScrollableState('Không có phụ huynh'),
+                  );
+                }
+                return RefreshIndicator(
+                  onRefresh: () {
+                    _reload();
+                    return finishRefresh(_future);
+                  },
+                  child: ListView.builder(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.only(bottom: 90),
+                    itemCount: items.length,
+                    itemBuilder: (context, index) {
+                      final item = items[index] as Map<String, dynamic>;
+                      final active = boolOf(item, 'dang_hoat_dong', true);
+                      final linked = (item['hoc_sinh_ids'] as List? ?? []).join(
+                        ', ',
+                      );
+                      return Card(
+                        child: ListTile(
+                          leading: Icon(
+                            Icons.family_restroom,
+                            color: active ? Colors.green : Colors.grey,
+                          ),
+                          title: Text(textOf(item, 'ho_ten')),
+                          subtitle: Text(
+                            '${textOf(item, 'email')} • ${active ? 'Hoạt động' : 'Đã khóa'} • HS: ${linked.isEmpty ? '—' : linked}',
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AccountActionsMenu(
+                                active: active,
+                                onSelected: (action) async {
+                                  switch (action) {
+                                    case AccountMenuAction.edit:
+                                      await _edit(item);
+                                    case AccountMenuAction.toggleStatus:
+                                      await toggleAccountLock(
+                                        context: context,
+                                        account: item,
+                                        active: active,
+                                        lockPath:
+                                            '/api/quan-ly/phu-huynh/${item['id']}',
+                                        unlockPath:
+                                            '/api/quan-ly/tai-khoan/${intOf(item, 'nguoi_dung_id') ?? intOf(item, 'id')}/mo-khoa',
+                                        onChanged: _reload,
+                                      );
+                                    case AccountMenuAction.resetPassword:
+                                      await resetAccountPassword(context, item);
+                                    case AccountMenuAction.copyEmail:
+                                      await copyAccountEmail(context, item);
+                                  }
+                                },
+                              ),
+                              const SizedBox(width: 4),
+                              IconButton(
+                                tooltip: 'Chi tiết tài khoản',
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => AccountDetailScreen(
+                                      type: AccountType.parent,
+                                      account: item,
+                                    ),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.chevron_right),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ParentFormDialog extends StatefulWidget {
+  final Map<String, dynamic>? item;
+  final List<dynamic> students;
+
+  const _ParentFormDialog({this.item, required this.students});
+
+  @override
+  State<_ParentFormDialog> createState() => _ParentFormDialogState();
+}
+
+class _ParentFormDialogState extends State<_ParentFormDialog> {
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  late final TextEditingController _name;
+  late final TextEditingController _phone;
+  late final Set<int> _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    final item = widget.item;
+    _name = TextEditingController(
+      text: item == null ? '' : textOf(item, 'ho_ten'),
+    );
+    _phone = TextEditingController(
+      text: item == null ? '' : textOf(item, 'sdt'),
+    );
+    _selected = <int>{
+      if (item != null)
+        ...(item['hoc_sinh_ids'] as List? ?? []).map((e) => int.parse('$e')),
+    };
+  }
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    _name.dispose();
+    _phone.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (_name.text.trim().isEmpty ||
+        (widget.item == null &&
+            (_email.text.trim().isEmpty || _password.text.isEmpty))) {
+      showError(context, 'Nhập đủ email, mật khẩu và họ tên');
+      return;
+    }
+    Navigator.pop(context, {
+      'email': _email.text.trim(),
+      'matKhau': _password.text,
+      'hoTen': _name.text.trim(),
+      'sdt': _phone.text.trim(),
+      'hocSinhIds': _selected.toList(),
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    return AlertDialog(
+      title: Text(item == null ? 'Thêm phụ huynh' : 'Sửa phụ huynh'),
+      content: SizedBox(
+        width: (MediaQuery.sizeOf(context).width - 80).clamp(0, 420).toDouble(),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (item == null)
+                TextField(
+                  controller: _email,
+                  decoration: const InputDecoration(labelText: 'Email'),
+                ),
+              if (item == null)
+                TextField(
+                  controller: _password,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Mật khẩu (8-72 ký tự)',
+                  ),
+                ),
+              TextField(
+                controller: _name,
+                decoration: const InputDecoration(labelText: 'Họ tên'),
+              ),
+              TextField(
+                controller: _phone,
+                decoration: const InputDecoration(labelText: 'Số điện thoại'),
+              ),
+              const SizedBox(height: 8),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Học sinh liên kết'),
+              ),
+              SizedBox(
+                height: (MediaQuery.sizeOf(context).height * 0.28)
+                    .clamp(120, 190)
+                    .toDouble(),
+                child: widget.students.isEmpty
+                    ? const Center(child: Text('Chưa có học sinh'))
+                    : ListView(
+                        children: widget.students.map((e) {
+                          final student = e as Map<String, dynamic>;
+                          final id = student['id'] as int;
+                          return CheckboxListTile(
+                            value: _selected.contains(id),
+                            title: Text(textOf(student, 'ho_ten')),
+                            subtitle: Text(
+                              '${textOf(student, 'ma_hs')} • ${textOf(student, 'ten_lop')}',
+                            ),
+                            onChanged: (checked) => setState(() {
+                              if (checked == true) {
+                                _selected.add(id);
+                              } else {
+                                _selected.remove(id);
+                              }
+                            }),
+                          );
+                        }).toList(),
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Hủy'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Lưu')),
+      ],
+    );
+  }
+}
+
+class _StudentTab extends StatefulWidget {
+  @override
+  State<_StudentTab> createState() => _StudentTabState();
+}
+
+class _StudentTabState extends State<_StudentTab> {
+  late Future<List<dynamic>> _future;
+  @override
+  void initState() {
+    super.initState();
+    _future = ApiService.list('/api/quan-ly/hoc-sinh');
+  }
+
+  void _reload() {
+    if (!mounted) return;
+    setState(() {
+      _future = ApiService.list('/api/quan-ly/hoc-sinh');
+    });
+  }
+
+  Future<void> _add() async {
+    List<dynamic> classes;
+    try {
+      classes = await ApiService.list('/api/quan-ly/lop');
+    } catch (e) {
+      if (mounted) showError(context, e);
+      return;
+    }
+    if (!mounted) return;
+    if (classes.isEmpty) {
+      showError(context, 'Chưa có lớp để chọn');
+      return;
+    }
+    final data = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (context) => _StudentFormDialog(classes: classes),
+    );
+    if (data == null) return;
+    try {
+      await ApiService.request(
+        'POST',
+        '/api/quan-ly/hoc-sinh',
+        body: {
+          'maHs': data['maHs'],
+          'hoTen': data['hoTen'],
+          'lopId': data['lopId'],
+        },
+      );
+      if (!mounted) return;
+      showSuccess(context, 'Đã thêm học sinh');
+      _reload();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'fab-people-student',
+        onPressed: _add,
+        child: const Icon(Icons.add),
+      ),
+      body: FutureBuilder<List<dynamic>>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting)
+            return const Center(child: CircularProgressIndicator());
+          if (snapshot.hasError)
+            return ErrorState(error: snapshot.error!, onRetry: _reload);
+          final items = snapshot.data!;
+          if (items.isEmpty) {
+            return RefreshIndicator(
+              onRefresh: () {
+                _reload();
+                return finishRefresh(_future);
+              },
+              child: emptyScrollableState('Chưa có học sinh'),
+            );
+          }
+          return RefreshIndicator(
+            onRefresh: () {
+              _reload();
+              return finishRefresh(_future);
+            },
+            child: ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(bottom: 90),
+              itemCount: items.length,
+              itemBuilder: (context, index) {
+                final item = items[index] as Map<String, dynamic>;
+                return Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.school),
+                    title: Text(textOf(item, 'ho_ten')),
+                    subtitle: Text(
+                      '${textOf(item, 'ma_hs')} • ${textOf(item, 'ten_lop')} • ${textOf(item, 'ten_truong')}',
+                    ),
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _StudentFormDialog extends StatefulWidget {
+  const _StudentFormDialog({required this.classes});
+
+  final List<dynamic> classes;
+
+  @override
+  State<_StudentFormDialog> createState() => _StudentFormDialogState();
+}
+
+class _StudentFormDialogState extends State<_StudentFormDialog> {
+  final _maHs = TextEditingController();
+  final _hoTen = TextEditingController();
+  int? _lopId;
+
+  @override
+  void initState() {
+    super.initState();
+    _lopId = (widget.classes.first as Map<String, dynamic>)['id'] as int;
+  }
+
+  @override
+  void dispose() {
+    _maHs.dispose();
+    _hoTen.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (_maHs.text.trim().isEmpty ||
+        _hoTen.text.trim().isEmpty ||
+        _lopId == null) {
+      showError(context, 'Nhập mã, họ tên và chọn lớp');
+      return;
+    }
+    Navigator.pop(context, {
+      'maHs': _maHs.text.trim(),
+      'hoTen': _hoTen.text.trim(),
+      'lopId': _lopId,
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Thêm học sinh'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _maHs,
+              decoration: const InputDecoration(labelText: 'Mã học sinh'),
+            ),
+            TextField(
+              controller: _hoTen,
+              decoration: const InputDecoration(labelText: 'Họ tên'),
+            ),
+            DropdownButtonFormField<int>(
+              initialValue: _lopId,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Lớp'),
+              items: widget.classes.map((e) {
+                final item = e as Map<String, dynamic>;
+                return DropdownMenuItem<int>(
+                  value: item['id'] as int,
+                  child: Text(
+                    '${textOf(item, 'ten_lop')} • ${textOf(item, 'ten_truong')}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                );
+              }).toList(),
+              onChanged: (v) => setState(() => _lopId = v),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Hủy'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Lưu')),
+      ],
+    );
+  }
+}

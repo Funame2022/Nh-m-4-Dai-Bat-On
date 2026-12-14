@@ -3,6 +3,8 @@ const { truyVan, trongGiaoDich } = require('../db');
 const { xacThuc, choPhep } = require('../middleware/auth');
 const { phatCapNhatGps } = require('../giamSatSocket');
 const { taoThongBaoChoChuyen } = require('../thongBao');
+const { tuyenCoNhanSuNghiPhep } = require('../nghiPhep');
+const { guiLoiTuException } = require('../apiErrors');
 
 const router = express.Router();
 router.use(xacThuc, choPhep('TAI_XE', 'BAO_MAU', 'QUAN_LY'));
@@ -29,6 +31,89 @@ function ngayIsoHopLe(ngay) {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === ngay;
 }
 
+function laNhanVienDieuHanh(vaiTro) {
+  return vaiTro === 'TAI_XE' || vaiTro === 'BAO_MAU';
+}
+
+function laIdDuong(giaTri) {
+  return typeof giaTri === 'string' && /^[1-9]\d*$/.test(giaTri) &&
+    Number.isSafeInteger(Number(giaTri));
+}
+
+// Route: POST /api/van-hanh/nghi-phep, GET /api/van-hanh/nghi-phep/cua-toi
+router.post('/nghi-phep', async (req, res) => {
+  if (!laNhanVienDieuHanh(req.nguoiDung.vaiTro)) {
+    return res.status(403).json({ loi: 'Chỉ tài xế hoặc bảo mẫu được gửi đơn nghỉ phép' });
+  }
+  const { tuNgay, denNgay, lyDo } = req.body || {};
+  if (!ngayIsoHopLe(tuNgay) || !ngayIsoHopLe(denNgay)) {
+    return res.status(400).json({ loi: 'Ngày phải theo định dạng YYYY-MM-DD hợp lệ' });
+  }
+  if (tuNgay > denNgay) {
+    return res.status(400).json({ loi: 'Ngày bắt đầu phải trước hoặc bằng ngày kết thúc' });
+  }
+
+  try {
+    const kq = await truyVan(`
+      INSERT INTO don_nghi (nguoi_dung_id, tu_ngay, den_ngay, ly_do)
+      VALUES ($1, $2, $3, $4)
+      RETURNING *
+    `, [req.nguoiDung.id, tuNgay, denNgay, lyDo ?? null]);
+    res.status(201).json(kq.rows[0]);
+  } catch (e) { guiLoiTuException(res, e); }
+});
+
+router.get('/nghi-phep/cua-toi', async (req, res) => {
+  if (!laNhanVienDieuHanh(req.nguoiDung.vaiTro)) {
+    return res.status(403).json({ loi: 'Chỉ tài xế hoặc bảo mẫu xem được đơn của mình' });
+  }
+  try {
+    const kq = await truyVan(
+      'SELECT * FROM don_nghi WHERE nguoi_dung_id = $1 ORDER BY id DESC',
+      [req.nguoiDung.id],
+    );
+    res.json(kq.rows);
+  } catch (e) { guiLoiTuException(res, e); }
+});
+
+// Route: GET /api/van-hanh/thong-bao-nhan-vien,
+//        PATCH /api/van-hanh/thong-bao-nhan-vien/:id/doc
+router.get('/thong-bao-nhan-vien', async (req, res) => {
+  if (!laNhanVienDieuHanh(req.nguoiDung.vaiTro)) {
+    return res.status(403).json({ loi: 'Chỉ tài xế hoặc bảo mẫu xem được thông báo của mình' });
+  }
+  try {
+    const kq = await truyVan(
+      `SELECT * FROM thong_bao_nhan_vien
+       WHERE nguoi_nhan_id = $1
+       ORDER BY id DESC`,
+      [req.nguoiDung.id],
+    );
+    res.json(kq.rows);
+  } catch (e) { guiLoiTuException(res, e); }
+});
+
+router.patch('/thong-bao-nhan-vien/:id/doc', async (req, res) => {
+  if (!laNhanVienDieuHanh(req.nguoiDung.vaiTro)) {
+    return res.status(403).json({ loi: 'Chỉ tài xế hoặc bảo mẫu đánh dấu thông báo của mình' });
+  }
+  if (!laIdDuong(req.params.id)) {
+    return res.status(400).json({ loi: 'Ma thong bao khong hop le' });
+  }
+  try {
+    const kq = await truyVan(`
+      UPDATE thong_bao_nhan_vien
+      SET da_doc_luc = COALESCE(da_doc_luc, NOW())
+      WHERE id = $1 AND nguoi_nhan_id = $2
+      RETURNING *
+    `, [req.params.id, req.nguoiDung.id]);
+    if (!kq.rows[0]) {
+      return res.status(404).json({ loi: 'Không tìm thấy thông báo' });
+    }
+    res.json(kq.rows[0]);
+  } catch (e) { guiLoiTuException(res, e); }
+});
+
 router.get('/chuyen-hom-nay', async (req, res) => {
   const ngay = req.query.ngay;
   if (ngay !== undefined && !ngayIsoHopLe(ngay)) {
@@ -38,14 +123,44 @@ router.get('/chuyen-hom-nay', async (req, res) => {
   try {
     await trongGiaoDich(async (client) => {
       await client.query('SELECT pg_advisory_xact_lock($1)', [KHOA_TAO_CHUYEN]);
+      // Khóa các tuyến có thể tạo chuyến để tuần tự hóa với trigger thay đổi
+      // đăng ký tuyến (trigger cũng khóa dòng tuyen theo thứ tự id).
+      await client.query(`
+        SELECT t.id
+        FROM tuyen t
+        LEFT JOIN tai_xe tx ON t.tai_xe_id = tx.id
+        LEFT JOIN bao_mau bm ON t.bao_mau_id = bm.id
+        WHERE ($2 = 'QUAN_LY' OR tx.nguoi_dung_id = $1 OR bm.nguoi_dung_id = $1)
+        ORDER BY t.id
+        FOR UPDATE OF t
+      `, [req.nguoiDung.id, req.nguoiDung.vaiTro]);
       await client.query(`
         INSERT INTO chuyen_di (tuyen_id, ngay, chieu, trang_thai)
         SELECT t.id, COALESCE($3::date, CURRENT_DATE), ca.chieu, 'CHUA_CHAY'
         FROM tuyen t
         LEFT JOIN tai_xe tx ON t.tai_xe_id = tx.id
         LEFT JOIN bao_mau bm ON t.bao_mau_id = bm.id
+        LEFT JOIN nguoi_dung nd_tx ON nd_tx.id = tx.nguoi_dung_id
+        LEFT JOIN nguoi_dung nd_bm ON nd_bm.id = bm.nguoi_dung_id
         CROSS JOIN (VALUES ('DON_SANG'), ('TRA_CHIEU')) AS ca(chieu)
         WHERE ($2 = 'QUAN_LY' OR tx.nguoi_dung_id = $1 OR bm.nguoi_dung_id = $1)
+          AND nd_tx.dang_hoat_dong = TRUE
+          AND (t.bao_mau_id IS NULL OR nd_bm.dang_hoat_dong = TRUE)
+          AND NOT EXISTS (
+            SELECT 1
+            FROM don_nghi dn
+            WHERE dn.nguoi_dung_id = tx.nguoi_dung_id
+              AND dn.trang_thai = 'APPROVED'
+              AND COALESCE($3::date, CURRENT_DATE) BETWEEN dn.tu_ngay AND dn.den_ngay
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM don_nghi dn
+            WHERE t.bao_mau_id IS NOT NULL
+              AND dn.nguoi_dung_id = bm.nguoi_dung_id
+              AND dn.trang_thai = 'APPROVED'
+              AND COALESCE($3::date, CURRENT_DATE) BETWEEN dn.tu_ngay AND dn.den_ngay
+          )
           AND COALESCE($3::date, CURRENT_DATE) >= CURRENT_DATE
           AND NOT EXISTS (
             SELECT 1
@@ -110,21 +225,65 @@ router.post('/chuyen/:id/bat-dau', async (req, res) => {
     return res.status(403).json({ loi: 'Không có quyền bắt đầu chuyến này' });
   }
   try {
-    const chuyen = await trongGiaoDich(async (client) => {
-      const kq = await client.query(
-        "UPDATE chuyen_di SET trang_thai = 'DANG_CHAY', bat_dau_luc = NOW() WHERE id = $1 RETURNING *",
+    const ketQua = await trongGiaoDich(async (client) => {
+      // Khóa dòng chuyến để hai thao tác chuyển trạng thái không chồng lên nhau.
+      const khoa = await client.query(
+        'SELECT * FROM chuyen_di WHERE id = $1 FOR UPDATE',
         [req.params.id],
       );
-      if (kq.rows[0]) {
-        await taoThongBaoChoChuyen(client, {
-          chuyenId: Number(req.params.id),
-          loai: 'TRIP_STARTED',
-        });
+      const chuyenHienTai = khoa.rows[0];
+      if (!chuyenHienTai) return { trangThai: 404 };
+      if (chuyenHienTai.trang_thai !== 'CHUA_CHAY') return { trangThai: 409 };
+
+      const nhanSu = await client.query(`
+        SELECT 1
+        FROM tuyen t
+        JOIN tai_xe tx ON tx.id = t.tai_xe_id
+        JOIN nguoi_dung nd_tx ON nd_tx.id = tx.nguoi_dung_id
+        LEFT JOIN bao_mau bm ON bm.id = t.bao_mau_id
+        LEFT JOIN nguoi_dung nd_bm ON nd_bm.id = bm.nguoi_dung_id
+        WHERE t.id = $1
+          AND nd_tx.dang_hoat_dong = TRUE
+          AND (t.bao_mau_id IS NULL OR nd_bm.dang_hoat_dong = TRUE)
+      `, [chuyenHienTai.tuyen_id]);
+      if (nhanSu.rows.length === 0) {
+        return {
+          trangThai: 409,
+          loi: 'Tuyến chưa có tài xế hoặc bảo mẫu đang hoạt động',
+        };
       }
-      return kq.rows[0];
+      if (await tuyenCoNhanSuNghiPhep(
+        client,
+        chuyenHienTai.tuyen_id,
+        chuyenHienTai.ngay,
+      )) {
+        return {
+          trangThai: 409,
+          loi: 'Không thể bắt đầu: nhân sự được phân công có nghỉ phép đã duyệt trong ngày này',
+        };
+      }
+
+      const kq = await client.query(
+        "UPDATE chuyen_di SET trang_thai = 'DANG_CHAY', bat_dau_luc = NOW() WHERE id = $1 AND trang_thai = 'CHUA_CHAY' RETURNING *",
+        [req.params.id],
+      );
+      if (!kq.rows[0]) return { trangThai: 409 };
+
+      await taoThongBaoChoChuyen(client, {
+        chuyenId: Number(req.params.id),
+        loai: 'TRIP_STARTED',
+      });
+      return { chuyen: kq.rows[0] };
     });
-    if (!chuyen) return res.status(404).json({ loi: 'Không tìm thấy chuyến đi' });
-    res.json(chuyen);
+    if (ketQua.trangThai === 404) {
+      return res.status(404).json({ loi: 'Không tìm thấy chuyến đi' });
+    }
+    if (ketQua.trangThai === 409) {
+      return res.status(409).json({
+        loi: ketQua.loi || 'Chỉ có thể bắt đầu chuyến đang ở trạng thái chưa chạy',
+      });
+    }
+    res.json(ketQua.chuyen);
   } catch (e) {
     res.status(500).json({ loi: 'Không thể bắt đầu chuyến đi' });
   }
@@ -134,50 +293,72 @@ router.post('/chuyen/:id/ket-thuc', async (req, res) => {
   if (!(await kiemTraQuyenChuyen(req.params.id, req.nguoiDung))) {
     return res.status(403).json({ loi: 'Không có quyền kết thúc chuyến này' });
   }
-
-  // Kiểm tra TẤT CẢ học sinh đăng ký trên chuyến: phải (Đã lên & Đã xuống) HOẶC (Có đơn báo nghỉ)
-  const chuaHoanTat = await truyVan(`
-    SELECT hs.ho_ten,
-      EXISTS(SELECT 1 FROM diem_danh dd1 WHERE dd1.chuyen_di_id = cd.id AND dd1.hoc_sinh_id = hs.id AND dd1.su_kien = 'LEN_XE') AS da_len,
-      EXISTS(SELECT 1 FROM diem_danh dd2 WHERE dd2.chuyen_di_id = cd.id AND dd2.hoc_sinh_id = hs.id AND dd2.su_kien = 'XUONG_XE') AS da_xuong
-    FROM chuyen_di cd
-    JOIN dang_ky_tuyen dk ON dk.tuyen_id = cd.tuyen_id AND dk.chieu = cd.chieu
-    JOIN hoc_sinh hs ON dk.hoc_sinh_id = hs.id
-    WHERE cd.id = $1
-      AND NOT EXISTS (SELECT 1 FROM bao_nghi bn WHERE bn.hoc_sinh_id = hs.id AND bn.ngay = cd.ngay)
-      AND NOT (
-        EXISTS(SELECT 1 FROM diem_danh dd1 WHERE dd1.chuyen_di_id = cd.id AND dd1.hoc_sinh_id = hs.id AND dd1.su_kien = 'LEN_XE')
-        AND
-        EXISTS(SELECT 1 FROM diem_danh dd2 WHERE dd2.chuyen_di_id = cd.id AND dd2.hoc_sinh_id = hs.id AND dd2.su_kien = 'XUONG_XE')
-      )
-  `, [req.params.id]);
-
-  if (chuaHoanTat.rows.length > 0) {
-    const chiTiet = chuaHoanTat.rows.map(
-      (r) => `${r.ho_ten} (${r.da_len ? 'chưa xuống xe' : 'chưa điểm danh lên xe'})`
-    );
-    return res.status(409).json({
-      canhBao: 'Không thể kết thúc chuyến vì còn học sinh chưa hoàn tất điểm danh!',
-      danhSachChuaHoanTat: chiTiet,
-    });
-  }
-
   try {
-    const chuyen = await trongGiaoDich(async (client) => {
-      const kq = await client.query(
-        "UPDATE chuyen_di SET trang_thai = 'HOAN_THANH', ket_thuc_luc = NOW() WHERE id = $1 RETURNING *",
+    const ketQua = await trongGiaoDich(async (client) => {
+      // Khóa chuyến trước khi kiểm tra điểm danh để không có điểm danh nào chen vào giữa.
+      const khoa = await client.query(
+        'SELECT * FROM chuyen_di WHERE id = $1 FOR UPDATE',
         [req.params.id],
       );
-      if (kq.rows[0]) {
-        await taoThongBaoChoChuyen(client, {
-          chuyenId: Number(req.params.id),
-          loai: 'TRIP_COMPLETED',
-        });
+      const chuyenHienTai = khoa.rows[0];
+      if (!chuyenHienTai) return { trangThai: 404 };
+      if (chuyenHienTai.trang_thai !== 'DANG_CHAY') return { trangThai: 409, loi: 'Chỉ có thể kết thúc chuyến đang chạy' };
+
+      // Học sinh đã lên xe thì bắt buộc phải xuống xe; báo nghỉ chỉ miễn khi
+      // quản lý đã chấp nhận rõ ràng và học sinh chưa lên xe.
+      const chuaHoanTat = await client.query(`
+        SELECT hs.ho_ten,
+          EXISTS(SELECT 1 FROM diem_danh dd1 WHERE dd1.chuyen_di_id = cd.id AND dd1.hoc_sinh_id = hs.id AND dd1.su_kien = 'LEN_XE') AS da_len,
+          EXISTS(SELECT 1 FROM diem_danh dd2 WHERE dd2.chuyen_di_id = cd.id AND dd2.hoc_sinh_id = hs.id AND dd2.su_kien = 'XUONG_XE') AS da_xuong,
+          EXISTS(SELECT 1 FROM bao_nghi bn WHERE bn.hoc_sinh_id = hs.id AND bn.ngay = cd.ngay AND bn.da_chap_nhan = TRUE) AS nghi_da_chap_nhan
+        FROM chuyen_di cd
+        JOIN dang_ky_tuyen dk ON dk.tuyen_id = cd.tuyen_id AND dk.chieu = cd.chieu
+        JOIN hoc_sinh hs ON dk.hoc_sinh_id = hs.id
+        WHERE cd.id = $1
+          AND NOT (
+            EXISTS(SELECT 1 FROM diem_danh dd1 WHERE dd1.chuyen_di_id = cd.id AND dd1.hoc_sinh_id = hs.id AND dd1.su_kien = 'LEN_XE')
+            AND
+            EXISTS(SELECT 1 FROM diem_danh dd2 WHERE dd2.chuyen_di_id = cd.id AND dd2.hoc_sinh_id = hs.id AND dd2.su_kien = 'XUONG_XE')
+          )
+          AND NOT (
+            NOT EXISTS(SELECT 1 FROM diem_danh dd1 WHERE dd1.chuyen_di_id = cd.id AND dd1.hoc_sinh_id = hs.id AND dd1.su_kien = 'LEN_XE')
+            AND
+            EXISTS(SELECT 1 FROM bao_nghi bn WHERE bn.hoc_sinh_id = hs.id AND bn.ngay = cd.ngay AND bn.da_chap_nhan = TRUE)
+          )
+      `, [req.params.id]);
+
+      if (chuaHoanTat.rows.length > 0) {
+        return {
+          trangThai: 409,
+          canhBao: 'Không thể kết thúc chuyến vì còn học sinh chưa hoàn tất điểm danh!',
+          danhSachChuaHoanTat: chuaHoanTat.rows.map(
+            (r) => `${r.ho_ten} (${r.da_len ? 'chưa xuống xe' : 'chưa điểm danh lên xe'})`
+          ),
+        };
       }
-      return kq.rows[0];
+
+      const kq = await client.query(
+        "UPDATE chuyen_di SET trang_thai = 'HOAN_THANH', ket_thuc_luc = NOW() WHERE id = $1 AND trang_thai = 'DANG_CHAY' RETURNING *",
+        [req.params.id],
+      );
+      if (!kq.rows[0]) return { trangThai: 409, loi: 'Chỉ có thể kết thúc chuyến đang chạy' };
+
+      await taoThongBaoChoChuyen(client, {
+        chuyenId: Number(req.params.id),
+        loai: 'TRIP_COMPLETED',
+      });
+      return { chuyen: kq.rows[0] };
     });
-    if (!chuyen) return res.status(404).json({ loi: 'Không tìm thấy chuyến đi' });
-    res.json(chuyen);
+    if (ketQua.trangThai === 404) {
+      return res.status(404).json({ loi: 'Không tìm thấy chuyến đi' });
+    }
+    if (ketQua.trangThai === 409) {
+      const body = { loi: ketQua.loi || ketQua.canhBao };
+      if (ketQua.canhBao) body.canhBao = ketQua.canhBao;
+      if (ketQua.danhSachChuaHoanTat) body.danhSachChuaHoanTat = ketQua.danhSachChuaHoanTat;
+      return res.status(409).json(body);
+    }
+    res.json(ketQua.chuyen);
   } catch (e) {
     res.status(500).json({ loi: 'Không thể hoàn tất chuyến đi' });
   }
@@ -196,39 +377,86 @@ router.post('/chuyen/:id/diem-danh', async (req, res) => {
     ) {
       return res.status(400).json({ loi: 'Thông tin điểm danh không hợp lệ' });
     }
-    const kq = await trongGiaoDich(async (client) => {
+    const ketQua = await trongGiaoDich(async (client) => {
+      // Khóa chuyến: điểm danh và kết thúc chuyến dùng cùng một điểm tuần tự hóa.
+      const khoa = await client.query(
+        'SELECT tuyen_id, chieu, trang_thai FROM chuyen_di WHERE id = $1 FOR UPDATE',
+        [req.params.id],
+      );
+      const chuyen = khoa.rows[0];
+      if (!chuyen) return { trangThai: 404 };
+      if (chuyen.trang_thai !== 'DANG_CHAY') {
+        return { trangThai: 409, loi: 'Chỉ có thể điểm danh khi chuyến đang chạy' };
+      }
+
+      // Khóa dòng đăng ký của học sinh để hai lần điểm danh không chạy song song.
       const phanCong = await client.query(`
         SELECT 1
-        FROM chuyen_di cd
-        JOIN dang_ky_tuyen dk ON dk.tuyen_id = cd.tuyen_id AND dk.chieu = cd.chieu
-        WHERE cd.id = $1 AND dk.hoc_sinh_id = $2
-      `, [req.params.id, hocSinhId]);
-      if (phanCong.rows.length === 0) return null;
+        FROM dang_ky_tuyen
+        WHERE tuyen_id = $1 AND chieu = $2 AND hoc_sinh_id = $3
+        FOR UPDATE
+      `, [chuyen.tuyen_id, chuyen.chieu, hocSinhId]);
+      if (phanCong.rows.length === 0) {
+        return { trangThai: 400, loi: 'Học sinh không thuộc chuyến này' };
+      }
 
-      let diemDanh = await client.query(`
-        INSERT INTO diem_danh (chuyen_di_id, hoc_sinh_id, diem_dung_id, su_kien)
-        VALUES ($1, $2, $3, $4)
+      if (diemDungId != null) {
+        const diemDung = await client.query(
+          'SELECT 1 FROM diem_dung WHERE id = $1 AND tuyen_id = $2',
+          [diemDungId, chuyen.tuyen_id],
+        );
+        if (diemDung.rows.length === 0) {
+          return { trangThai: 400, loi: 'Điểm dừng không thuộc tuyến của chuyến đi' };
+        }
+      }
+
+      // Điểm danh lặp lại trả nguyên bản ghi cũ, không ghi đè thời điểm.
+      const daCo = await client.query(`
+        SELECT * FROM diem_danh
+        WHERE chuyen_di_id = $1 AND hoc_sinh_id = $2 AND su_kien = $3
+      `, [req.params.id, hocSinhId, suKien]);
+      if (daCo.rows[0]) return { diemDanh: daCo.rows[0] };
+
+      if (suKien === 'XUONG_XE') {
+        const daLenXe = await client.query(`
+          SELECT 1 FROM diem_danh
+          WHERE chuyen_di_id = $1 AND hoc_sinh_id = $2 AND su_kien = 'LEN_XE'
+        `, [req.params.id, hocSinhId]);
+        if (daLenXe.rows.length === 0) {
+          return { trangThai: 400, loi: 'Học sinh chưa lên xe nên không thể xuống xe' };
+        }
+      }
+
+      const diemDanh = await client.query(`
+        INSERT INTO diem_danh (chuyen_di_id, hoc_sinh_id, diem_dung_id, su_kien, nguoi_dung_id)
+        VALUES ($1, $2, $3, $4, $5)
         ON CONFLICT (chuyen_di_id, hoc_sinh_id, su_kien) DO NOTHING
         RETURNING *
-      `, [req.params.id, hocSinhId, diemDungId ?? null, suKien]);
-      const laSuKienMoi = diemDanh.rows.length > 0;
-      if (!laSuKienMoi) {
-        diemDanh = await client.query(`
-          UPDATE diem_danh SET thoi_diem = NOW()
+      `, [req.params.id, hocSinhId, diemDungId ?? null, suKien, req.nguoiDung.id]);
+
+      if (!diemDanh.rows[0]) {
+        // Một tiến trình khác vừa chèn cùng sự kiện: trả bản ghi của họ.
+        const lai = await client.query(`
+          SELECT * FROM diem_danh
           WHERE chuyen_di_id = $1 AND hoc_sinh_id = $2 AND su_kien = $3
-          RETURNING *
         `, [req.params.id, hocSinhId, suKien]);
-      } else {
-        await taoThongBaoChoChuyen(client, {
-          chuyenId: Number(req.params.id),
-          hocSinhId,
-          loai: suKien === 'LEN_XE' ? 'STUDENT_BOARDED' : 'STUDENT_DROPPED_OFF',
-        });
+        return { diemDanh: lai.rows[0] };
       }
-      return diemDanh.rows[0];
+
+      await taoThongBaoChoChuyen(client, {
+        chuyenId: Number(req.params.id),
+        hocSinhId,
+        loai: suKien === 'LEN_XE' ? 'STUDENT_BOARDED' : 'STUDENT_DROPPED_OFF',
+      });
+      return { diemDanh: diemDanh.rows[0] };
     });
-    if (!kq) return res.status(400).json({ loi: 'Học sinh không thuộc chuyến này' });
-    res.status(201).json(kq);
+    if (ketQua.trangThai === 404) {
+      return res.status(404).json({ loi: 'Không tìm thấy chuyến đi' });
+    }
+    if (ketQua.trangThai) {
+      return res.status(ketQua.trangThai).json({ loi: ketQua.loi });
+    }
+    res.status(201).json(ketQua.diemDanh);
   } catch (_) {
     res.status(500).json({ loi: 'Không thể ghi nhận điểm danh' });
   }
@@ -269,7 +497,7 @@ router.post('/chuyen/:id/vi-tri', async (req, res) => {
       thoi_diem: viTri.thoi_diem,
     });
     res.status(201).json(viTri);
-  } catch (e) { res.status(400).json({ loi: e.message }); }
+  } catch (e) { guiLoiTuException(res, e); }
 });
 
 module.exports = router;

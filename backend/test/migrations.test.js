@@ -1,5 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { apDungMigrations } = require('../src/migrations');
 
 test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặp', async () => {
@@ -9,6 +11,10 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   const migrationChieu = [];
   const migrationChuyen = [];
   const migrationTuyChon = [];
+  const migrationAnToan = [];
+  const migrationRoster = [];
+  const migrationNghiPhep = [];
+  const migrationPhanCong = [];
   const client = {
     async query(sql, params = []) {
       if (sql.includes('pg_advisory_lock')) cacKhoa.push(`lock:${params[0]}`);
@@ -22,6 +28,10 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
       if (sql.includes('dang_ky_tuyen_chieu_check')) migrationChieu.push(sql);
       if (sql.includes('chuyen_di_tuyen_id_ngay_chieu_key')) migrationChuyen.push(sql);
       if (sql.includes('ALTER COLUMN gio_du_kien DROP NOT NULL')) migrationTuyChon.push(sql);
+      if (sql.includes('dang_ky_tuyen_diem_dung_tuyen_fkey')) migrationAnToan.push(sql);
+      if (sql.includes('chan_thay_doi_dang_ky_khi_chuyen_chua_ket_thuc')) migrationRoster.push(sql);
+      if (sql.includes('CREATE TABLE IF NOT EXISTS don_nghi')) migrationNghiPhep.push(sql);
+      if (sql.includes('CREATE TABLE IF NOT EXISTS thong_bao_nhan_vien')) migrationPhanCong.push(sql);
       if (sql.includes('INSERT INTO schema_migrations')) daApDung.add(params[0]);
       return { rows: [] };
     },
@@ -44,8 +54,63 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   assert.match(migrationTuyChon[0], /ALTER TABLE nguoi_dung ALTER COLUMN sdt DROP NOT NULL/);
   assert.match(migrationTuyChon[0], /ALTER TABLE xe ALTER COLUMN suc_chua SET DEFAULT 29/);
   assert.match(migrationTuyChon[0], /ALTER COLUMN quan_he SET DEFAULT 'PHU_HUYNH'/);
-  assert.equal(daApDung.size, 4);
+  assert.equal(migrationAnToan.length, 1);
+  assert.match(migrationAnToan[0], /RAISE EXCEPTION[\s\S]*diem_dung_id khong thuoc tuyen_id/);
+  assert.match(migrationAnToan[0], /UNIQUE \(id, tuyen_id\)/);
+  assert.match(
+    migrationAnToan[0],
+    /FOREIGN KEY \(diem_dung_id, tuyen_id\)\s*REFERENCES diem_dung \(id, tuyen_id\)/,
+  );
+  assert.match(migrationAnToan[0], /ADD COLUMN IF NOT EXISTS dang_hoat_dong BOOLEAN NOT NULL DEFAULT TRUE/);
+  assert.equal(migrationRoster.length, 1);
+  assert.match(migrationRoster[0], /BEFORE INSERT OR UPDATE OR DELETE ON dang_ky_tuyen/);
+  assert.match(migrationRoster[0], /ORDER BY id\s+FOR UPDATE/);
+  assert.match(migrationRoster[0], /ARRAY\[tuyen_cu, tuyen_moi\]/);
+  assert.match(
+    migrationRoster[0],
+    /trang_thai IN \('CHUA_CHAY', 'DANG_CHAY'\)/,
+  );
+  assert.match(migrationRoster[0], /RAISE EXCEPTION[\s\S]*Hay ket thuc chuyen truoc/);
+  assert.equal(migrationNghiPhep.length, 1);
+  assert.match(migrationNghiPhep[0], /trang_thai VARCHAR\(20\) NOT NULL DEFAULT 'PENDING'/);
+  assert.match(migrationNghiPhep[0], /CHECK \(den_ngay >= tu_ngay\)/);
+  assert.match(migrationNghiPhep[0], /nguoi_duyet_id INT REFERENCES nguoi_dung\(id\)/);
+  assert.match(migrationNghiPhep[0], /idx_don_nghi_nhan_vien_ngay/);
+  assert.equal(migrationPhanCong.length, 1);
+  assert.match(migrationPhanCong[0], /ADD COLUMN IF NOT EXISTS phien_ban_phan_cong INT NOT NULL DEFAULT 1/);
+  assert.match(migrationPhanCong[0], /CREATE TABLE IF NOT EXISTS thong_bao_nhan_vien/);
+  assert.match(migrationPhanCong[0], /loai_su_kien VARCHAR\(30\) NOT NULL/);
+  assert.match(migrationPhanCong[0], /'ASSIGNMENT_CREATED', 'ASSIGNMENT_CHANGED'/);
+  assert.match(migrationPhanCong[0], /khoa_chong_trung VARCHAR\(200\) NOT NULL UNIQUE/);
+  assert.match(migrationPhanCong[0], /idx_thong_bao_nhan_vien_nguoi_nhan/);
+  assert.equal(daApDung.size, 9);
   assert.equal(cacKhoa.length, 4);
   assert.equal(cacKhoa[0], 'lock:731082145');
   assert.equal(cacKhoa[3], 'unlock:731082145');
+});
+
+test('schema.sql dong bo rang buoc composite va trigger bao ve diem danh', () => {
+  const schema = fs.readFileSync(path.resolve(__dirname, '../schema.sql'), 'utf8');
+
+  assert.match(schema, /UNIQUE \(id, tuyen_id\)/);
+  assert.match(
+    schema,
+    /FOREIGN KEY \(diem_dung_id, tuyen_id\) REFERENCES diem_dung\(id, tuyen_id\)/,
+  );
+  assert.match(schema, /dang_hoat_dong BOOLEAN NOT NULL DEFAULT TRUE/);
+  assert.match(schema, /da_chap_nhan BOOLEAN NOT NULL DEFAULT FALSE/);
+  assert.match(schema, /nguoi_dung_id INT REFERENCES nguoi_dung\(id\)/);
+  assert.match(schema, /CREATE TRIGGER trg_kiem_tra_diem_danh_thuoc_chuyen/);
+  assert.match(
+    schema,
+    /CREATE TRIGGER trg_chan_thay_doi_dang_ky_khi_chuyen_chua_ket_thuc/,
+  );
+  assert.match(schema, /ORDER BY id\s+FOR UPDATE/);
+  assert.match(schema, /trang_thai IN \('CHUA_CHAY', 'DANG_CHAY'\)/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS don_nghi/);
+  assert.match(schema, /trang_thai VARCHAR\(20\) NOT NULL DEFAULT 'PENDING'/);
+  assert.match(schema, /CHECK \(den_ngay >= tu_ngay\)/);
+  assert.match(schema, /phien_ban_phan_cong INT NOT NULL DEFAULT 1/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS thong_bao_nhan_vien/);
+  assert.match(schema, /'ASSIGNMENT_CREATED', 'ASSIGNMENT_CHANGED'/);
 });

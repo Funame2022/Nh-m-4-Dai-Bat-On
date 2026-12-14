@@ -1,7 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'session_policy.dart';
+import 'session_store.dart';
+import 'token_storage.dart';
 
 class SessionExpiredException implements Exception {
   final String message;
@@ -12,15 +18,29 @@ class SessionExpiredException implements Exception {
   String toString() => message;
 }
 
+class ApiException implements Exception {
+  final String message;
+  final int? statusCode;
+  final String? code;
+
+  const ApiException(this.message, {this.statusCode, this.code});
+
+  @override
+  String toString() => message;
+}
+
 class ApiService {
-  static const String baseUrl = 'https://nh-m-4-dai-bat-on.onrender.com';
+  static const String baseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://10.0.2.2:3000',
+  );
   static const String logTag = 'BusCare_Nhom09';
   static const Duration _timeout = Duration(seconds: 90);
+  static void Function()? onSessionExpired;
 
   // ─── Headers tự động gắn Token ────────────────────────────────────────────
   static Future<Map<String, String>> _headers() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('token') ?? '';
+    final token = await TokenStorage().read() ?? '';
     return {
       'Content-Type': 'application/json; charset=utf-8',
       if (token.isNotEmpty) 'Authorization': 'Bearer $token',
@@ -28,9 +48,7 @@ class ApiService {
   }
 
   static Future<bool> hasToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('token') ?? '';
-    return token.isNotEmpty;
+    return (await TokenStorage().read()) != null;
   }
 
   // ─── Theme Mode (đồng bộ với admin-flutter) ───────────────────────────────
@@ -65,42 +83,295 @@ class ApiService {
     String email,
     String matKhau,
   ) async {
+    late http.Response response;
     try {
-      final response = await http
+      response = await http
           .post(
             Uri.parse('$baseUrl/api/auth/dang-nhap'),
             headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'email': email, 'matKhau': matKhau}),
+            body: jsonEncode({
+              'email': email,
+              'matKhau': matKhau,
+              'ungDung': 'CLIENT',
+            }),
           )
           .timeout(_timeout);
+    } on TimeoutException {
+      return {
+        'ok': false,
+        'maLoi': 'HET_THOI_GIAN',
+        'loi': 'Máy chủ phản hồi quá lâu. Vui lòng thử lại.',
+      };
+    } on SocketException {
+      return {
+        'ok': false,
+        'maLoi': 'KHONG_KET_NOI',
+        'loi': 'Không thể kết nối máy chủ. Vui lòng kiểm tra kết nối.',
+      };
+    } on http.ClientException {
+      return {
+        'ok': false,
+        'maLoi': 'KHONG_KET_NOI',
+        'loi': 'Không thể kết nối máy chủ. Vui lòng kiểm tra kết nối.',
+      };
+    } catch (_) {
+      return {
+        'ok': false,
+        'maLoi': 'LOI_CLIENT',
+        'loi': 'Không thể gửi yêu cầu đăng nhập. Vui lòng thử lại.',
+      };
+    }
 
-      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
-      if (response.statusCode == 200) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('token', decoded['token'] ?? '');
-        await prefs.setString(
-          'nguoiDung',
-          jsonEncode(decoded['nguoiDung'] ?? {}),
+    final decoded = _decode(response);
+    if (decoded['_phanHoiKhongHopLe'] == true) {
+      return {
+        'ok': false,
+        'maLoi': 'PHAN_HOI_KHONG_HOP_LE',
+        'loi': 'Máy chủ trả về dữ liệu không hợp lệ.',
+      };
+    }
+    if (response.statusCode != 200) {
+      return {
+        'ok': false,
+        'maLoi': decoded['maLoi']?.toString() ?? 'DANG_NHAP_THAT_BAI',
+        'loi': decoded['loi']?.toString() ??
+            decoded['canhBao']?.toString() ??
+            'Đăng nhập thất bại. Vui lòng thử lại.',
+      };
+    }
+
+    final vaiTro = decoded['nguoiDung']?['vaiTro']?.toString();
+    if (vaiTro == 'QUAN_LY') {
+      return {
+        'ok': false,
+        'maLoi': 'SAI_UNG_DUNG',
+        'loi': 'Tài khoản quản lý vui lòng dùng ứng dụng BusCare Admin.',
+      };
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await TokenStorage().write(decoded['token']?.toString() ?? '');
+      await prefs.setString(
+        'nguoiDung',
+        jsonEncode(decoded['nguoiDung'] ?? {}),
+      );
+      try {
+        final role = vaiTro ?? '';
+        await SessionStore().saveRemembered(
+          email: email.trim(),
+          password: SessionPolicy.isStaff(role) ? matKhau : '',
+          role: role,
         );
-        return {'ok': true, 'data': decoded};
+        await SessionStore().markActive();
+      } catch (_) {
+        // Authentication succeeded; remembered-session metadata is optional.
       }
+    } catch (_) {
       return {
         'ok': false,
-        'loi': decoded['loi'] ?? 'Email hoặc mật khẩu không đúng',
+        'maLoi': 'LOI_LUU_PHIEU',
+        'loi': 'Đăng nhập thành công nhưng không thể lưu phiên trên thiết bị.',
       };
-    } catch (e) {
-      return {
-        'ok': false,
-        'loi': 'Không thể kết nối máy chủ. Vui lòng thử lại.',
-      };
+    }
+    return {'ok': true, 'data': decoded};
+  }
+
+  static Future<String?> getVaiTro() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('nguoiDung');
+    if (raw == null || raw.isEmpty) return null;
+    return (jsonDecode(raw) as Map<String, dynamic>)['vaiTro']?.toString();
+  }
+
+  static Map<String, dynamic> _decode(http.Response response) {
+    if (response.bodyBytes.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      return decoded is Map<String, dynamic>
+          ? decoded
+          : {'_phanHoiKhongHopLe': true};
+    } on FormatException {
+      return {'_phanHoiKhongHopLe': true};
     }
   }
 
+  static ApiException _apiError(http.Response response) {
+    final decoded = _decode(response);
+    if (decoded['_phanHoiKhongHopLe'] == true) {
+      return ApiException(
+        'Máy chủ trả về thông báo lỗi không hợp lệ.',
+        statusCode: response.statusCode,
+        code: 'PHAN_HOI_KHONG_HOP_LE',
+      );
+    }
+    return ApiException(
+      decoded['loi']?.toString() ??
+          decoded['canhBao']?.toString() ??
+          'Yêu cầu thất bại (${response.statusCode}).',
+      statusCode: response.statusCode,
+      code: decoded['maLoi']?.toString(),
+    );
+  }
+
+  static Never _throwTransportError(Object error) {
+    if (error is TimeoutException) {
+      throw const ApiException(
+        'Máy chủ phản hồi quá lâu. Vui lòng thử lại.',
+        code: 'HET_THOI_GIAN',
+      );
+    }
+    if (error is SocketException || error is http.ClientException) {
+      throw const ApiException(
+        'Không thể kết nối máy chủ. Vui lòng kiểm tra kết nối.',
+        code: 'KHONG_KET_NOI',
+      );
+    }
+    throw const ApiException(
+      'Không thể gửi yêu cầu đến máy chủ.',
+      code: 'LOI_CLIENT',
+    );
+  }
+
+  static Future<dynamic> _goiApi(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
+    final uri = Uri.parse('$baseUrl$path');
+    late http.Response response;
+    final headers = await _headers();
+    try {
+      switch (method) {
+        case 'POST':
+          response = await http.post(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(_timeout);
+          break;
+        case 'PATCH':
+          response = await http.patch(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(_timeout);
+          break;
+        case 'PUT':
+          response = await http.put(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(_timeout);
+          break;
+        case 'DELETE':
+          response = await http.delete(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(_timeout);
+          break;
+        default:
+          response = await http.get(uri, headers: headers).timeout(_timeout);
+      }
+    } catch (e) {
+      _throwTransportError(e);
+    }
+    if (response.statusCode == 401) {
+      onSessionExpired?.call();
+      throw const SessionExpiredException();
+    }
+    if (response.statusCode >= 400) {
+      throw _apiError(response);
+    }
+    if (response.bodyBytes.isEmpty) return null;
+    try {
+      return jsonDecode(utf8.decode(response.bodyBytes));
+    } on FormatException {
+      throw const ApiException(
+        'Máy chủ trả về dữ liệu không hợp lệ.',
+        code: 'PHAN_HOI_KHONG_HOP_LE',
+      );
+    }
+  }
+
+  static Future<List<dynamic>> getTodayTrips() async {
+    final data = await _goiApi('GET', '/api/van-hanh/chuyen-hom-nay');
+    if (data is List) return data;
+    throw const ApiException(
+      'Máy chủ trả về danh sách chuyến không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> getTripDetail(int id) async {
+    final data = await _goiApi('GET', '/api/van-hanh/chuyen/$id');
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về chi tiết chuyến không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<void> startTrip(int id) =>
+      _goiApi('POST', '/api/van-hanh/chuyen/$id/bat-dau');
+
+  static Future<void> finishTrip(int id) =>
+      _goiApi('POST', '/api/van-hanh/chuyen/$id/ket-thuc');
+
+  static Future<void> submitAttendance(
+    int tripId, {
+    required int hocSinhId,
+    required int diemDungId,
+    required String suKien,
+  }) =>
+      _goiApi('POST', '/api/van-hanh/chuyen/$tripId/diem-danh', body: {
+        'hocSinhId': hocSinhId,
+        'diemDungId': diemDungId,
+        'suKien': suKien,
+      });
+
+  static Future<void> sendGps(
+    int tripId, {
+    required double viDo,
+    required double kinhDo,
+  }) =>
+      _goiApi('POST', '/api/van-hanh/chuyen/$tripId/vi-tri', body: {
+        'viDo': viDo,
+        'kinhDo': kinhDo,
+      });
+
+  static Future<List<dynamic>> getMyLeaveRequests() async {
+    final data = await _goiApi('GET', '/api/van-hanh/nghi-phep/cua-toi');
+    if (data is List) return data;
+    throw const ApiException(
+      'Máy chủ trả về danh sách đơn nghỉ không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> submitLeave({
+    required String tuNgay,
+    required String denNgay,
+    String? lyDo,
+  }) async {
+    final data = await _goiApi('POST', '/api/van-hanh/nghi-phep', body: {
+      'tuNgay': tuNgay,
+      'denNgay': denNgay,
+      'lyDo': lyDo,
+    });
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về đơn nghỉ không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<List<dynamic>> getStaffNotifications() async {
+    final data = await _goiApi('GET', '/api/van-hanh/thong-bao-nhan-vien');
+    if (data is List) return data;
+    throw const ApiException(
+      'Máy chủ trả về thông báo không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<void> markStaffNotificationRead(int id) =>
+      _goiApi('PATCH', '/api/van-hanh/thong-bao-nhan-vien/$id/doc');
+
   // ─── 2. Đăng xuất ─────────────────────────────────────────────────────────
-  static Future<void> logout() async {
+  static Future<void> logout({bool keepRemembered = false}) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('token');
+    await TokenStorage().clear();
     await prefs.remove('nguoiDung');
+    if (keepRemembered) {
+      return;
+    }
+    await SessionStore().clearPassword();
+    await SessionStore().clearLastActive();
   }
 
   // ─── 3. Thông tin tài khoản ───────────────────────────────────────────────
@@ -112,59 +383,56 @@ class ApiService {
   }
 
   static Future<Map<String, dynamic>?> fetchProfile() async {
-    final response = await http
-        .get(Uri.parse('$baseUrl/api/auth/toi'), headers: await _headers())
-        .timeout(_timeout);
-    if (response.statusCode == 401) throw const SessionExpiredException();
-    if (response.statusCode == 200) {
-      final data =
-          jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        'nguoiDung',
-        jsonEncode({
-          'id': data['id'],
-          'email': data['email'],
-          'hoTen': data['ho_ten'],
-          'sdt': data['sdt'],
-          'vaiTro': data['vai_tro'],
-        }),
+    final data = await _goiApi('GET', '/api/auth/toi');
+    if (data is! Map<String, dynamic>) {
+      throw const ApiException(
+        'Máy chủ trả về hồ sơ không hợp lệ.',
+        code: 'PHAN_HOI_KHONG_HOP_LE',
       );
-      return data;
     }
-    return null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'nguoiDung',
+      jsonEncode({
+        'id': data['id'],
+        'email': data['email'],
+        'hoTen': data['ho_ten'],
+        'sdt': data['sdt'],
+        'vaiTro': data['vai_tro'],
+      }),
+    );
+    return data;
   }
 
   static Future<String?> updateProfileName(String hoTen) async {
     try {
-      final response = await http
-          .patch(
-            Uri.parse('$baseUrl/api/auth/toi'),
-            headers: await _headers(),
-            body: jsonEncode({'hoTen': hoTen}),
-          )
-          .timeout(_timeout);
-      if (response.statusCode == 401) throw const SessionExpiredException();
-      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
-      if (response.statusCode == 200) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(
-          'nguoiDung',
-          jsonEncode({
-            'id': decoded['id'],
-            'email': decoded['email'],
-            'hoTen': decoded['ho_ten'],
-            'sdt': decoded['sdt'],
-            'vaiTro': decoded['vai_tro'],
-          }),
+      final decoded = await _goiApi(
+        'PATCH',
+        '/api/auth/toi',
+        body: {'hoTen': hoTen},
+      );
+      if (decoded is! Map<String, dynamic>) {
+        throw const ApiException(
+          'Máy chủ trả về hồ sơ không hợp lệ.',
+          code: 'PHAN_HOI_KHONG_HOP_LE',
         );
-        return null;
       }
-      return decoded['loi']?.toString() ?? 'Không thể cập nhật tên';
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'nguoiDung',
+        jsonEncode({
+          'id': decoded['id'],
+          'email': decoded['email'],
+          'hoTen': decoded['ho_ten'],
+          'sdt': decoded['sdt'],
+          'vaiTro': decoded['vai_tro'],
+        }),
+      );
+      return null;
     } on SessionExpiredException {
       rethrow;
-    } catch (_) {
-      return 'Lỗi kết nối máy chủ';
+    } on ApiException catch (e) {
+      return e.message;
     }
   }
 
@@ -173,59 +441,41 @@ class ApiService {
     String matKhauMoi,
   ) async {
     try {
-      final response = await http
-          .patch(
-            Uri.parse('$baseUrl/api/auth/mat-khau'),
-            headers: await _headers(),
-            body: jsonEncode({
-              'matKhauHienTai': matKhauHienTai,
-              'matKhauMoi': matKhauMoi,
-            }),
-          )
-          .timeout(_timeout);
-      if (response.statusCode == 401) throw const SessionExpiredException();
-      if (response.statusCode == 200) return null;
-      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
-      return decoded['loi']?.toString() ?? 'Không thể đổi mật khẩu';
+      await _goiApi(
+        'PATCH',
+        '/api/auth/mat-khau',
+        body: {
+          'matKhauHienTai': matKhauHienTai,
+          'matKhauMoi': matKhauMoi,
+        },
+      );
+      return null;
     } on SessionExpiredException {
       rethrow;
-    } catch (_) {
-      return 'Lỗi kết nối máy chủ';
+    } on ApiException catch (e) {
+      return e.message;
     }
   }
 
   // ─── 4. Lấy danh sách con của phụ huynh ───────────────────────────────────
   static Future<List<dynamic>> getChildren() async {
-    final response = await http
-        .get(
-          Uri.parse('$baseUrl/api/phu-huynh/con-cua-toi'),
-          headers: await _headers(),
-        )
-        .timeout(_timeout);
-
-    if (response.statusCode == 401) throw const SessionExpiredException();
-    if (response.statusCode == 200) {
-      return jsonDecode(utf8.decode(response.bodyBytes)) as List<dynamic>;
-    }
-    throw Exception('Lỗi máy chủ (${response.statusCode})');
+    final data = await _goiApi('GET', '/api/phu-huynh/con-cua-toi');
+    if (data is List) return data;
+    throw const ApiException(
+      'Máy chủ trả về danh sách con không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
   }
 
   // ─── 5. Theo dõi chuyến đi hôm nay của con ────────────────────────────────
   static Future<List<dynamic>> getTracking(int hocSinhId) async {
-    final response = await http
-        .get(
-          Uri.parse('$baseUrl/api/phu-huynh/con/$hocSinhId/theo-doi'),
-          headers: await _headers(),
-        )
-        .timeout(_timeout);
-
-    if (response.statusCode == 401) throw const SessionExpiredException();
-    if (response.statusCode == 200) {
-      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
-      if (decoded is List) return decoded;
-      return [];
-    }
-    throw Exception('Lỗi máy chủ (${response.statusCode})');
+    final data =
+        await _goiApi('GET', '/api/phu-huynh/con/$hocSinhId/theo-doi');
+    if (data is List) return data;
+    throw const ApiException(
+      'Máy chủ trả về dữ liệu theo dõi không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
   }
 
   // ─── 6. Gửi đơn báo nghỉ ──────────────────────────────────────────────────
@@ -234,150 +484,86 @@ class ApiService {
     String ngay,
     String lyDo,
   ) async {
-    final response = await http
-        .post(
-          Uri.parse('$baseUrl/api/phu-huynh/bao-nghi'),
-          headers: await _headers(),
-          body: jsonEncode({
-            'hocSinhId': hocSinhId,
-            'ngay': ngay,
-            'lyDo': lyDo,
-          }),
-        )
-        .timeout(_timeout);
-
-    if (response.statusCode == 401) throw const SessionExpiredException();
-    return response.statusCode == 201;
+    await _goiApi(
+      'POST',
+      '/api/phu-huynh/bao-nghi',
+      body: {'hocSinhId': hocSinhId, 'ngay': ngay, 'lyDo': lyDo},
+    );
+    return true;
   }
 
   // ─── 7. Thông báo ─────────────────────────────────────────────────────────
   static Future<Map<String, dynamic>> getThongBao({int limit = 50}) async {
-    final response = await http
-        .get(
-          Uri.parse('$baseUrl/api/phu-huynh/thong-bao?limit=$limit'),
-          headers: await _headers(),
-        )
-        .timeout(_timeout);
-
-    if (response.statusCode == 401) throw const SessionExpiredException();
-    if (response.statusCode == 200) {
-      return jsonDecode(utf8.decode(response.bodyBytes))
-          as Map<String, dynamic>;
-    }
-    throw Exception('Lỗi tải thông báo (${response.statusCode})');
+    final data =
+        await _goiApi('GET', '/api/phu-huynh/thong-bao?limit=$limit');
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về danh sách thông báo không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
   }
 
-  static Future<void> docTatCaThongBao() async {
-    final response = await http
-        .patch(
-          Uri.parse('$baseUrl/api/phu-huynh/thong-bao/doc-tat-ca'),
-          headers: await _headers(),
-        )
-        .timeout(const Duration(seconds: 30));
-    if (response.statusCode == 401) throw const SessionExpiredException();
-  }
+  static Future<void> docTatCaThongBao() =>
+      _goiApi('PATCH', '/api/phu-huynh/thong-bao/doc-tat-ca');
 
-  static Future<void> docThongBao(int thongBaoId) async {
-    final response = await http
-        .patch(
-          Uri.parse('$baseUrl/api/phu-huynh/thong-bao/$thongBaoId/doc'),
-          headers: await _headers(),
-        )
-        .timeout(const Duration(seconds: 30));
-    if (response.statusCode == 401) throw const SessionExpiredException();
-  }
+  static Future<void> docThongBao(int thongBaoId) =>
+      _goiApi('PATCH', '/api/phu-huynh/thong-bao/$thongBaoId/doc');
 
-  static Future<void> xoaThongBao(int thongBaoId) async {
-    final response = await http
-        .delete(
-          Uri.parse('$baseUrl/api/phu-huynh/thong-bao/$thongBaoId'),
-          headers: await _headers(),
-        )
-        .timeout(const Duration(seconds: 30));
-    if (response.statusCode == 401) throw const SessionExpiredException();
-    if (response.statusCode != 200) {
-      throw Exception('Không thể xóa thông báo (${response.statusCode})');
-    }
-  }
+  static Future<void> xoaThongBao(int thongBaoId) =>
+      _goiApi('DELETE', '/api/phu-huynh/thong-bao/$thongBaoId');
 
-  static Future<void> khoiPhucThongBao(int thongBaoId) async {
-    final response = await http
-        .patch(
-          Uri.parse('$baseUrl/api/phu-huynh/thong-bao/$thongBaoId/khoi-phuc'),
-          headers: await _headers(),
-        )
-        .timeout(const Duration(seconds: 30));
-    if (response.statusCode == 401) throw const SessionExpiredException();
-    if (response.statusCode != 200) {
-      throw Exception('Không thể khôi phục thông báo (${response.statusCode})');
-    }
-  }
+  static Future<void> khoiPhucThongBao(int thongBaoId) =>
+      _goiApi('PATCH', '/api/phu-huynh/thong-bao/$thongBaoId/khoi-phuc');
 
   static Future<void> registerNotificationDevice(
     String token,
     String platform,
-  ) async {
-    final response = await http
-        .post(
-          Uri.parse('$baseUrl/api/thong-bao/thiet-bi'),
-          headers: await _headers(),
-          body: jsonEncode({'fcmToken': token, 'nenTang': platform}),
-        )
-        .timeout(const Duration(seconds: 30));
-    if (response.statusCode == 401) throw const SessionExpiredException();
-    if (response.statusCode != 204) {
-      throw Exception('Không thể đăng ký thiết bị nhận thông báo');
-    }
-  }
+  ) =>
+      _goiApi(
+        'POST',
+        '/api/thong-bao/thiet-bi',
+        body: {'fcmToken': token, 'nenTang': platform},
+      );
 
-  static Future<void> removeNotificationDevice(String token) async {
-    final response = await http
-        .delete(
-          Uri.parse('$baseUrl/api/thong-bao/thiet-bi'),
-          headers: await _headers(),
-          body: jsonEncode({'fcmToken': token}),
-        )
-        .timeout(const Duration(seconds: 30));
-    if (response.statusCode == 401) throw const SessionExpiredException();
-    if (response.statusCode != 204) {
-      throw Exception('Không thể gỡ thiết bị nhận thông báo');
-    }
-  }
+  static Future<void> removeNotificationDevice(String token) =>
+      _goiApi(
+        'DELETE',
+        '/api/thong-bao/thiet-bi',
+        body: {'fcmToken': token},
+      );
 
   // ─── 8. Cài đặt thông báo ─────────────────────────────────────────────────
   static Future<Map<String, bool>> getNotificationSettings() async {
-    final response = await http
-        .get(
-          Uri.parse('$baseUrl/api/phu-huynh/thong-bao/cai-dat'),
-          headers: await _headers(),
-        )
-        .timeout(_timeout);
-    if (response.statusCode == 401) throw const SessionExpiredException();
-    if (response.statusCode == 200) {
-      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    final decoded = await _goiApi(
+      'GET',
+      '/api/phu-huynh/thong-bao/cai-dat',
+    );
+    if (decoded is Map<String, dynamic>) {
       final prefs = decoded['preferences'] as Map<String, dynamic>? ?? {};
       return prefs.map((k, v) => MapEntry(k, v == true));
     }
-    throw Exception('Không thể tải cài đặt thông báo');
+    throw const ApiException(
+      'Máy chủ trả về cài đặt thông báo không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
   }
 
   static Future<Map<String, bool>> updateNotificationSettings(
     Map<String, bool> preferences,
   ) async {
-    final response = await http
-        .put(
-          Uri.parse('$baseUrl/api/phu-huynh/thong-bao/cai-dat'),
-          headers: await _headers(),
-          body: jsonEncode({'preferences': preferences}),
-        )
-        .timeout(_timeout);
-    if (response.statusCode == 401) throw const SessionExpiredException();
-    if (response.statusCode == 200) {
-      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    final decoded = await _goiApi(
+      'PUT',
+      '/api/phu-huynh/thong-bao/cai-dat',
+      body: {'preferences': preferences},
+    );
+    if (decoded is Map<String, dynamic>) {
       final prefs = decoded['preferences'] as Map<String, dynamic>? ?? {};
       return prefs.map((k, v) => MapEntry(k, v == true));
     }
-    throw Exception('Không thể lưu cài đặt thông báo');
+    throw const ApiException(
+      'Máy chủ trả về cài đặt thông báo không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
   }
 
   // ─── 9. Ghi chú một chiều tới bảo mẫu (ưu tiên API server, fallback cục bộ) ─

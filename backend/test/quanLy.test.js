@@ -1,6 +1,7 @@
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
+const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
 process.env.JWT_SECRET = 'khoa-thu-nghiem';
@@ -11,7 +12,12 @@ const hienTai = {
 };
 
 const fakeDb = {
-  truyVan: (sql, params) => hienTai.truyVan(sql, params),
+  truyVan: (sql, params) => {
+    if (/SELECT vai_tro, dang_hoat_dong, auth_version\s+FROM nguoi_dung/.test(sql)) {
+      return Promise.resolve({ rows: [{ vai_tro: params[1], dang_hoat_dong: true }] });
+    }
+    return hienTai.truyVan(sql, params);
+  },
   trongGiaoDich: (callback) => hienTai.trongGiaoDich(callback),
   pool: { end: async () => {} },
 };
@@ -488,6 +494,8 @@ const DS_ROUTE_CRUD_XE_TAI_XE = [
   ['POST', '/api/quan-ly/tai-xe'],
   ['PUT', '/api/quan-ly/tai-xe/1'],
   ['DELETE', '/api/quan-ly/tai-xe/1'],
+  ['PATCH', '/api/quan-ly/tai-xe/1/mo-khoa'],
+  ['PATCH', '/api/quan-ly/bao-mau/1/mo-khoa'],
 ];
 
 test('CRUD xe/tai-xe tu choi vai tro khong phai QUAN_LY ma khong goi DB', async () => {
@@ -543,6 +551,36 @@ test('CRUD xe/tai-xe khong co token tra 401 ma khong goi DB', async () => {
 
   assert.equal(soLanTruyVan, 0);
   assert.equal(soLanGiaoDich, 0);
+});
+
+test('GET /tai-xe tra ve trang thai dang hoat dong', async () => {
+  let daGoi;
+  hienTai.truyVan = async (sql) => {
+    daGoi = sql;
+    return { rows: [{ id: 1, dang_hoat_dong: false }] };
+  };
+
+  const kq = await goi('/api/quan-ly/tai-xe');
+
+  assert.equal(kq.status, 200);
+  assert.equal(kq.body[0].dang_hoat_dong, false);
+  assert.match(daGoi, /nd\.dang_hoat_dong/);
+});
+
+test('GET /lop tra ve lop kem truong de admin chon', async () => {
+  let daGoi;
+  hienTai.truyVan = async (sql) => {
+    daGoi = sql;
+    return { rows: [{ id: 3, ten_lop: '10A1', ten_truong: 'THPT A' }] };
+  };
+
+  const kq = await goi('/api/quan-ly/lop');
+
+  assert.equal(kq.status, 200);
+  assert.equal(kq.body[0].ten_lop, '10A1');
+  assert.match(daGoi, /FROM lop l/);
+  assert.match(daGoi, /JOIN truong tr/);
+  assert.match(daGoi, /ORDER BY tr\.ten ASC, l\.ten_lop ASC/);
 });
 
 // ================= DELETE TUYEN =================
@@ -803,4 +841,1216 @@ test('DELETE /tuyen/:id/diem-dung tu choi id khong hop le truoc khi truy van', a
     assert.equal(kq.status, 400, duongDan);
   }
   assert.equal(soLanGoiDb, 0);
+});
+
+// ================= TẠO TÀI XẾ / VÔ HIỆU HÓA / ĐĂNG KÝ TUYẾN =================
+
+test('POST /tai-xe tu choi thieu hoac mat khau qua ngan truoc khi mo giao dich', async () => {
+  let soLanGiaoDich = 0;
+  hienTai.trongGiaoDich = async () => {
+    soLanGiaoDich += 1;
+    throw new Error('khong duoc mo giao dich');
+  };
+
+  for (const body of [
+    { email: 'tx@example.com', hoTen: 'Tài Xế', soGplx: 'GPLX1' },
+    { email: 'tx@example.com', matKhau: '123456', hoTen: 'Tài Xế', soGplx: 'GPLX1' },
+    { email: 'tx@example.com', matKhau: '', hoTen: 'Tài Xế', soGplx: 'GPLX1' },
+  ]) {
+    const kq = await goi('/api/quan-ly/tai-xe', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+    assert.equal(kq.status, 400);
+  }
+  assert.equal(soLanGiaoDich, 0);
+});
+
+test('POST /tai-xe voi mat khau hop le tao tai khoan va ho so trong cung giao dich', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/INSERT INTO nguoi_dung/.test(sql)) {
+        return { rows: [{ id: 11, email: 'tx@example.com', ho_ten: 'Tài Xế', sdt: '0909' }] };
+      }
+      if (/INSERT INTO tai_xe/.test(sql)) {
+        return { rows: [{ id: 3, nguoi_dung_id: 11, so_gplx: 'GPLX1', han_gplx: null }] };
+      }
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/tai-xe', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'tx@example.com',
+      matKhau: 'MatKhauMoi123!',
+      hoTen: 'Tài Xế',
+      sdt: '0909',
+      soGplx: 'GPLX1',
+    }),
+  });
+
+  assert.equal(kq.status, 201);
+  assert.equal(kq.body.id, 3);
+  assert.equal(kq.body.nguoi_dung_id, 11);
+  assert.equal(cacLenh.length, 2);
+  assert.notEqual(cacLenh[0].params[1], '123456');
+});
+
+test('DELETE /tai-xe vo hieu hoa tai khoan thay vi xoa cung du lieu lich su', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/SELECT nguoi_dung_id FROM tai_xe/.test(sql)) {
+        return { rows: [{ nguoi_dung_id: 11 }] };
+      }
+      return { rows: [] };
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/tai-xe/3', { method: 'DELETE' });
+
+  assert.equal(kq.status, 200);
+  assert.ok(
+    cacLenh.some(({ sql }) =>
+      /UPDATE nguoi_dung[\s\S]*dang_hoat_dong = FALSE[\s\S]*auth_version = auth_version \+ CASE/.test(sql),
+    ),
+  );
+  assert.ok(!cacLenh.some(({ sql }) => /DELETE FROM tai_xe|DELETE FROM nguoi_dung/.test(sql)));
+});
+
+test('PATCH mo-khoa cap nhat tai khoan theo nguoi_dung.id va chi vai tro nhan su/phu huynh', async () => {
+  const cacLenh = [];
+  const vaiTro = ['TAI_XE', 'BAO_MAU', 'PHU_HUYNH'];
+  hienTai.truyVan = async (sql, params) => {
+    cacLenh.push({ sql, params });
+    return {
+      rows: [{
+        id: params[0],
+        email: `${params[0]}@example.com`,
+        ho_ten: 'Tài khoản thử nghiệm',
+        vai_tro: vaiTro[cacLenh.length - 1],
+        dang_hoat_dong: true,
+      }],
+    };
+  };
+
+  for (const id of [11, 30, 40]) {
+    const kq = await goi(`/api/quan-ly/tai-khoan/${id}/mo-khoa`, {
+      method: 'PATCH',
+    });
+    assert.equal(kq.status, 200);
+    assert.equal(kq.body.taiKhoan.id, id);
+    assert.equal(kq.body.taiKhoan.dang_hoat_dong, true);
+    assert.equal(kq.body.thongBao, 'Đã mở khóa tài khoản.');
+  }
+
+  assert.deepEqual(cacLenh.map(({ params }) => params), [[11], [30], [40]]);
+  assert.ok(cacLenh.every(({ sql }) =>
+    /UPDATE nguoi_dung[\s\S]*dang_hoat_dong = TRUE[\s\S]*vai_tro IN \('TAI_XE', 'BAO_MAU', 'PHU_HUYNH'\)/.test(sql),
+  ));
+});
+
+test('PATCH mo-khoa tu choi id sai, tai khoan khong ton tai va nguoi khong co quyen', async () => {
+  let soLanGoiDb = 0;
+  hienTai.truyVan = async () => {
+    soLanGoiDb += 1;
+    return { rows: [] };
+  };
+
+  const idSai = await goi('/api/quan-ly/tai-khoan/0/mo-khoa', {
+    method: 'PATCH',
+  });
+  const khongTonTai = await goi('/api/quan-ly/tai-khoan/55/mo-khoa', {
+    method: 'PATCH',
+  });
+  const tokenTaiXe = jwt.sign(
+    { id: 9, vaiTro: 'TAI_XE' },
+    process.env.JWT_SECRET,
+    { expiresIn: '1h' },
+  );
+  const khongCoQuyen = await goi('/api/quan-ly/tai-khoan/11/mo-khoa', {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${tokenTaiXe}` },
+  });
+
+  assert.equal(idSai.status, 400);
+  assert.equal(idSai.body.maLoi, 'DU_LIEU_KHONG_HOP_LE');
+  assert.equal(khongTonTai.status, 404);
+  assert.equal(khongTonTai.body.maLoi, 'KHONG_TIM_THAY_TAI_KHOAN');
+  assert.equal(khongCoQuyen.status, 403);
+  assert.equal(khongCoQuyen.body.maLoi, 'KHONG_CO_QUYEN');
+  assert.equal(soLanGoiDb, 1);
+});
+
+test('PATCH mo-khoa theo ID ho so tai xe va bao mau, khong phu thuoc nguoi_dung_id tu client', async () => {
+  const daGoi = [];
+  hienTai.truyVan = async (sql, params) => {
+    daGoi.push({ sql, params });
+    const taiXe = sql.includes('FROM tai_xe');
+    return {
+      rows: [{
+        id: taiXe ? 11 : 30,
+        email: taiXe ? 'driver@example.com' : 'caregiver@example.com',
+        ho_ten: 'Tài khoản thử nghiệm',
+        vai_tro: taiXe ? 'TAI_XE' : 'BAO_MAU',
+        dang_hoat_dong: true,
+      }],
+    };
+  };
+
+  for (const [path, profileId, table, role, accountId] of [
+    ['/api/quan-ly/tai-xe/3/mo-khoa', 3, 'tai_xe', 'TAI_XE', 11],
+    ['/api/quan-ly/bao-mau/5/mo-khoa', 5, 'bao_mau', 'BAO_MAU', 30],
+  ]) {
+    const kq = await goi(path, { method: 'PATCH' });
+
+    assert.equal(kq.status, 200);
+    assert.equal(kq.body.taiKhoan.id, accountId);
+    assert.equal(kq.body.taiKhoan.vai_tro, role);
+    assert.equal(daGoi.at(-1).params[0], profileId);
+    assert.equal(daGoi.at(-1).params[1], role);
+    assert.match(daGoi.at(-1).sql, new RegExp(`FROM ${table}`));
+    assert.match(daGoi.at(-1).sql, /auth_version = auth_version \+ CASE/);
+  }
+
+  let soLanTruyVan = 0;
+  hienTai.truyVan = async () => {
+    soLanTruyVan += 1;
+    return { rows: [] };
+  };
+  const idSai = await goi('/api/quan-ly/tai-xe/0/mo-khoa', {
+    method: 'PATCH',
+  });
+  const hoSoKhongTonTai = await goi('/api/quan-ly/bao-mau/99/mo-khoa', {
+    method: 'PATCH',
+  });
+
+  assert.equal(idSai.status, 400);
+  assert.equal(hoSoKhongTonTai.status, 404);
+  assert.equal(soLanTruyVan, 1);
+});
+
+test('PATCH dat-lai-mat-khau tao mat khau tam, tang auth_version va giu trang thai tai khoan', async () => {
+  const lenh = [];
+  hienTai.truyVan = async (sql, params) => {
+    lenh.push({ sql, params });
+    return {
+      rows: [{
+        id: params[1],
+        email: 'locked@example.com',
+        vai_tro: 'TAI_XE',
+        dang_hoat_dong: false,
+        auth_version: 8,
+      }],
+    };
+  };
+
+  const kq = await goi('/api/quan-ly/tai-khoan/11/dat-lai-mat-khau', {
+    method: 'PATCH',
+  });
+
+  assert.equal(kq.status, 200);
+  assert.equal(kq.body.taiKhoan.id, 11);
+  assert.equal(kq.body.taiKhoan.dang_hoat_dong, false);
+  assert.match(kq.body.matKhauTam, /^[A-Za-z0-9_-]{24}$/);
+  assert.equal(lenh.length, 1);
+  assert.equal(lenh[0].params[1], 11);
+  assert.equal(await bcrypt.compare(kq.body.matKhauTam, lenh[0].params[0]), true);
+  assert.doesNotMatch(lenh[0].sql, /dang_hoat_dong\s*=/);
+  assert.match(lenh[0].sql, /auth_version\s*=\s*auth_version\s*\+\s*1/);
+  assert.ok(!lenh[0].params.includes(kq.body.matKhauTam));
+});
+
+test('PATCH dat-lai-mat-khau tu choi vai tro quan ly va ID khong hop le', async () => {
+  let soLanGoiDb = 0;
+  let sqlDatLai;
+  hienTai.truyVan = async (sql) => {
+    soLanGoiDb += 1;
+    sqlDatLai = sql;
+    return { rows: [] };
+  };
+
+  const idSai = await goi('/api/quan-ly/tai-khoan/0/dat-lai-mat-khau', {
+    method: 'PATCH',
+  });
+  const quanLy = await goi('/api/quan-ly/tai-khoan/1/dat-lai-mat-khau', {
+    method: 'PATCH',
+  });
+
+  assert.equal(idSai.status, 400);
+  assert.equal(idSai.body.maLoi, 'DU_LIEU_KHONG_HOP_LE');
+  assert.equal(quanLy.status, 404);
+  assert.equal(quanLy.body.maLoi, 'KHONG_TIM_THAY_TAI_KHOAN');
+  assert.equal(soLanGoiDb, 1);
+  assert.match(sqlDatLai, /vai_tro IN \('TAI_XE', 'BAO_MAU', 'PHU_HUYNH'\)/);
+});
+
+test('POST /dang-ky-tuyen tu choi diem dung khong thuoc tuyen truoc khi upsert', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/SELECT 1 FROM diem_dung WHERE id = \$1 AND tuyen_id = \$2/.test(sql)) {
+        return { rows: [] };
+      }
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/dang-ky-tuyen', {
+    method: 'POST',
+    body: JSON.stringify({
+      hocSinhId: 7,
+      tuyenId: 2,
+      diemDungId: 99,
+      chieu: 'DON_SANG',
+    }),
+  });
+
+  assert.equal(kq.status, 400);
+  assert.match(kq.body.loi, /không thuộc tuyến/);
+  assert.ok(!cacLenh.some(({ sql }) => /INSERT INTO dang_ky_tuyen/.test(sql)));
+});
+
+test('POST /dang-ky-tuyen upsert sau khi xac nhan diem dung thuoc tuyen', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/SELECT 1 FROM diem_dung WHERE id = \$1 AND tuyen_id = \$2/.test(sql)) {
+        return { rows: [{ '?column?': 1 }] };
+      }
+      if (/INSERT INTO dang_ky_tuyen/.test(sql)) {
+        return {
+          rows: [{ hoc_sinh_id: 7, tuyen_id: 2, diem_dung_id: 10, chieu: 'DON_SANG' }],
+        };
+      }
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/dang-ky-tuyen', {
+    method: 'POST',
+    body: JSON.stringify({
+      hocSinhId: 7,
+      tuyenId: 2,
+      diemDungId: 10,
+      chieu: 'DON_SANG',
+    }),
+  });
+
+  assert.equal(kq.status, 201);
+  assert.equal(kq.body.diem_dung_id, 10);
+  assert.deepEqual(cacLenh[0].params, [10, 2]);
+  assert.deepEqual(cacLenh[1].params, [7, 2, 10, 'DON_SANG']);
+});
+
+test('PATCH /bao-nghi/:id/chap-nhan danh dau ro rang de mo khoa ket thuc chuyen', async () => {
+  let daGoi;
+  hienTai.truyVan = async (sql, params) => {
+    daGoi = { sql, params };
+    return {
+      rows: [{
+        id: 5,
+        hoc_sinh_id: 7,
+        ngay: '2026-12-13',
+        da_chap_nhan: true,
+        duyet_boi: 1,
+      }],
+    };
+  };
+
+  const kq = await goi('/api/quan-ly/bao-nghi/5/chap-nhan', { method: 'PATCH' });
+
+  assert.equal(kq.status, 200);
+  assert.equal(kq.body.da_chap_nhan, true);
+  assert.deepEqual(daGoi.params, [1, '5']);
+  assert.match(daGoi.sql, /SET da_chap_nhan = TRUE/);
+});
+
+// ================= PHÂN CÔNG NHÂN SỰ ĐANG HOẠT ĐỘNG =================
+
+test('POST /tuyen tu choi tai xe da bi vo hieu hoa truoc khi tao tuyen', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/FROM tai_xe tx/.test(sql)) return { rows: [] };
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/tuyen', {
+    method: 'POST',
+    body: JSON.stringify({ tenTuyen: 'Tuyến mới', xeId: 1, taiXeId: 2 }),
+  });
+
+  assert.equal(kq.status, 409);
+  assert.match(kq.body.loi, /không còn hoạt động/);
+  assert.ok(!cacLenh.some(({ sql }) => /INSERT INTO tuyen/.test(sql)));
+});
+
+test('POST /tuyen cho phep khong co bao mau nhung van kiem tra tai xe', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/tai_xe_nguoi_dung_id/.test(sql)) {
+        return { rows: [{ tai_xe_nguoi_dung_id: 10, bao_mau_nguoi_dung_id: null }] };
+      }
+      if (/FROM tai_xe tx/.test(sql)) return { rows: [{ '?column?': 1 }] };
+      if (/INSERT INTO tuyen/.test(sql)) {
+        return { rows: [{ id: 9, ten_tuyen: 'Tuyến mới', tai_xe_id: 2, bao_mau_id: null }] };
+      }
+      if (/INSERT INTO thong_bao_nhan_vien/.test(sql)) return { rows: [] };
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/tuyen', {
+    method: 'POST',
+    body: JSON.stringify({ tenTuyen: 'Tuyến mới', xeId: 1, taiXeId: 2 }),
+  });
+
+  assert.equal(kq.status, 201);
+  assert.equal(kq.body.bao_mau_id, null);
+  assert.ok(!cacLenh.some(({ sql }) => /FROM bao_mau bm/.test(sql)));
+  const thongBao = cacLenh.filter(({ sql }) => /INSERT INTO thong_bao_nhan_vien/.test(sql));
+  assert.equal(thongBao.length, 1);
+  assert.match(thongBao[0].params[5], /^9:1:10:ASSIGNMENT_CREATED$/);
+});
+
+test('PUT /tuyen tu choi bao mau da bi vo hieu hoa truoc khi cap nhat', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/SELECT \* FROM tuyen WHERE id = \$1 FOR UPDATE/.test(sql)) {
+        return {
+          rows: [{
+            id: 2,
+            ten_tuyen: 'Tuyến 2',
+            xe_id: 1,
+            tai_xe_id: 2,
+            bao_mau_id: null,
+            phien_ban_phan_cong: 1,
+          }],
+        };
+      }
+      if (/FROM tai_xe tx/.test(sql)) return { rows: [{ '?column?': 1 }] };
+      if (/FROM bao_mau bm/.test(sql)) return { rows: [] };
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/tuyen/2', {
+    method: 'PUT',
+    body: JSON.stringify({ tenTuyen: 'Tuyến 2', xeId: 1, taiXeId: 2, baoMauId: 3 }),
+  });
+
+  assert.equal(kq.status, 409);
+  assert.ok(!cacLenh.some(({ sql }) => /UPDATE tuyen SET/.test(sql)));
+});
+
+test('POST /tuyen tao mot thong bao cho tai xe va mot cho bao mau', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/tai_xe_nguoi_dung_id/.test(sql)) {
+        return { rows: [{ tai_xe_nguoi_dung_id: 10, bao_mau_nguoi_dung_id: 20 }] };
+      }
+      if (/FROM tai_xe tx/.test(sql) || /FROM bao_mau bm/.test(sql)) {
+        return { rows: [{ '?column?': 1 }] };
+      }
+      if (/INSERT INTO tuyen/.test(sql)) {
+        return {
+          rows: [{
+            id: 9,
+            ten_tuyen: 'Tuyến mới',
+            xe_id: 1,
+            tai_xe_id: 2,
+            bao_mau_id: 3,
+          }],
+        };
+      }
+      if (/INSERT INTO thong_bao_nhan_vien/.test(sql)) return { rows: [] };
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/tuyen', {
+    method: 'POST',
+    body: JSON.stringify({ tenTuyen: 'Tuyến mới', xeId: 1, taiXeId: 2, baoMauId: 3 }),
+  });
+
+  assert.equal(kq.status, 201);
+  const thongBao = cacLenh.filter(({ sql }) => /INSERT INTO thong_bao_nhan_vien/.test(sql));
+  assert.equal(thongBao.length, 2);
+  assert.deepEqual(
+    thongBao.map(({ params }) => params[0]).sort((a, b) => a - b),
+    [10, 20],
+  );
+  assert.match(thongBao[0].params[5], /ASSIGNMENT_CREATED$/);
+  assert.match(thongBao[1].params[5], /ASSIGNMENT_CREATED$/);
+  assert.ok(
+    cacLenh.findIndex(({ sql }) => /INSERT INTO tuyen/.test(sql)) <
+      cacLenh.findIndex(({ sql }) => /INSERT INTO thong_bao_nhan_vien/.test(sql)),
+    'thông báo phải được ghi trong cùng callback giao dịch sau khi tạo tuyến',
+  );
+});
+
+test('PUT /tuyen voi phan cong khong doi khong bump revision va khong tao thong bao', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/SELECT \* FROM tuyen WHERE id = \$1 FOR UPDATE/.test(sql)) {
+        return {
+          rows: [{
+            id: 2,
+            ten_tuyen: 'Tuyến 2',
+            xe_id: 1,
+            tai_xe_id: 2,
+            bao_mau_id: 3,
+            phien_ban_phan_cong: 1,
+          }],
+        };
+      }
+      if (/FROM tai_xe tx/.test(sql) || /FROM bao_mau bm/.test(sql)) {
+        return { rows: [{ '?column?': 1 }] };
+      }
+      if (/UPDATE tuyen/.test(sql)) {
+        return {
+          rows: [{
+            id: 2,
+            ten_tuyen: 'Tuyến 2 đổi tên',
+            xe_id: 1,
+            tai_xe_id: 2,
+            bao_mau_id: 3,
+          }],
+        };
+      }
+      if (/tai_xe_nguoi_dung_id/.test(sql)) {
+        return { rows: [{ tai_xe_nguoi_dung_id: 10, bao_mau_nguoi_dung_id: 20 }] };
+      }
+      if (/INSERT INTO thong_bao_nhan_vien/.test(sql)) return { rows: [] };
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/tuyen/2', {
+    method: 'PUT',
+    body: JSON.stringify({ tenTuyen: 'Tuyến 2 đổi tên', xeId: 1, taiXeId: 2, baoMauId: 3 }),
+  });
+
+  assert.equal(kq.status, 200);
+  const capNhat = cacLenh.find(({ sql }) => /UPDATE tuyen/.test(sql));
+  assert.equal(capNhat.params[4], 1);
+  assert.ok(!cacLenh.some(({ sql }) => /INSERT INTO thong_bao_nhan_vien/.test(sql)));
+});
+
+test('PUT /tuyen doi phan cong bump revision va tao thong bao cho nguoi moi', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/SELECT \* FROM tuyen WHERE id = \$1 FOR UPDATE/.test(sql)) {
+        return {
+          rows: [{
+            id: 2,
+            ten_tuyen: 'Tuyến 2',
+            xe_id: 1,
+            tai_xe_id: 2,
+            bao_mau_id: 3,
+            phien_ban_phan_cong: 1,
+          }],
+        };
+      }
+      if (/tai_xe_nguoi_dung_id/.test(sql)) {
+        return { rows: [{ tai_xe_nguoi_dung_id: 30, bao_mau_nguoi_dung_id: 40 }] };
+      }
+      if (/FROM tai_xe tx/.test(sql) || /FROM bao_mau bm/.test(sql)) {
+        return { rows: [{ '?column?': 1 }] };
+      }
+      if (/UPDATE tuyen/.test(sql)) {
+        return {
+          rows: [{
+            id: 2,
+            ten_tuyen: 'Tuyến 2',
+            xe_id: 2,
+            tai_xe_id: 5,
+            bao_mau_id: 6,
+          }],
+        };
+      }
+      if (/INSERT INTO thong_bao_nhan_vien/.test(sql)) return { rows: [] };
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/tuyen/2', {
+    method: 'PUT',
+    body: JSON.stringify({ tenTuyen: 'Tuyến 2', xeId: 2, taiXeId: 5, baoMauId: 6 }),
+  });
+
+  assert.equal(kq.status, 200);
+  const capNhat = cacLenh.find(({ sql }) => /UPDATE tuyen/.test(sql));
+  assert.equal(capNhat.params[4], 2);
+  const thongBao = cacLenh.filter(({ sql }) => /INSERT INTO thong_bao_nhan_vien/.test(sql));
+  assert.equal(thongBao.length, 2);
+  assert.ok(
+    thongBao.every(({ params }) => /^2:2:\d+:ASSIGNMENT_CHANGED$/.test(params[5])),
+  );
+});
+
+test('POST /chuyen-di tu choi tao chuyen khi tuyen khong co nhan su hoat dong', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/SELECT id FROM tuyen WHERE id = \$1 FOR UPDATE/.test(sql)) {
+        return { rows: [{ id: 2 }] };
+      }
+      if (/FROM tuyen t/.test(sql)) return { rows: [] };
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/chuyen-di', {
+    method: 'POST',
+    body: JSON.stringify({ tuyenId: 2, chieu: 'DON_SANG' }),
+  });
+
+  assert.equal(kq.status, 409);
+  assert.match(cacLenh[0].sql, /SELECT id FROM tuyen WHERE id = \$1 FOR UPDATE/);
+  assert.ok(!cacLenh.some(({ sql }) => /INSERT INTO chuyen_di/.test(sql)));
+});
+
+test('POST /dang-ky-tuyen tra 409 khi trigger chan thay doi roster cua chuyen chua ket thuc', async () => {
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql) => {
+      if (/SELECT 1 FROM diem_dung WHERE id = \$1 AND tuyen_id = \$2/.test(sql)) {
+        return { rows: [{ '?column?': 1 }] };
+      }
+      if (/INSERT INTO dang_ky_tuyen/.test(sql)) {
+        const loi = new Error('Khong the thay doi dang_ky_tuyen');
+        loi.code = '23514';
+        throw loi;
+      }
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/dang-ky-tuyen', {
+    method: 'POST',
+    body: JSON.stringify({
+      hocSinhId: 7,
+      tuyenId: 2,
+      diemDungId: 10,
+      chieu: 'DON_SANG',
+    }),
+  });
+
+  assert.equal(kq.status, 409);
+  assert.match(kq.body.loi, /chưa hoàn thành/);
+});
+
+test('DELETE /dang-ky-tuyen tra 409 khi trigger chan thay doi roster cua chuyen chua ket thuc', async () => {
+  hienTai.truyVan = async () => {
+    const loi = new Error('Khong the thay doi dang_ky_tuyen');
+    loi.code = '23514';
+    throw loi;
+  };
+
+  const kq = await goi('/api/quan-ly/dang-ky-tuyen/7/2/DON_SANG', {
+    method: 'DELETE',
+  });
+
+  assert.equal(kq.status, 409);
+  assert.match(kq.body.loi, /chưa hoàn thành/);
+});
+
+test('POST /dang-ky-tuyen van thanh cong khi khong con chuyen chua ket thuc', async () => {
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql) => {
+      if (/SELECT 1 FROM diem_dung WHERE id = \$1 AND tuyen_id = \$2/.test(sql)) {
+        return { rows: [{ '?column?': 1 }] };
+      }
+      if (/INSERT INTO dang_ky_tuyen/.test(sql)) {
+        return {
+          rows: [{ hoc_sinh_id: 7, tuyen_id: 2, diem_dung_id: 10, chieu: 'DON_SANG' }],
+        };
+      }
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/dang-ky-tuyen', {
+    method: 'POST',
+    body: JSON.stringify({
+      hocSinhId: 7,
+      tuyenId: 2,
+      diemDungId: 10,
+      chieu: 'DON_SANG',
+    }),
+  });
+
+  assert.equal(kq.status, 201);
+});
+
+test('DELETE /dang-ky-tuyen van thanh cong khi khong con chuyen chua ket thuc', async () => {
+  hienTai.truyVan = async () => ({ rows: [{ hoc_sinh_id: 7 }] });
+
+  const kq = await goi('/api/quan-ly/dang-ky-tuyen/7/2/DON_SANG', {
+    method: 'DELETE',
+  });
+
+  assert.equal(kq.status, 200);
+});
+
+// ================= TÀI KHOẢN BẢO MẪU =================
+
+test('POST /bao-mau tu choi thieu mat khau truoc khi ghi du lieu', async () => {
+  let soLanGiaoDich = 0;
+  hienTai.trongGiaoDich = async () => {
+    soLanGiaoDich += 1;
+    throw new Error('khong duoc mo giao dich');
+  };
+
+  const kq = await goi('/api/quan-ly/bao-mau', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'bm@example.com', hoTen: 'Bảo Mẫu' }),
+  });
+
+  assert.equal(kq.status, 400);
+  assert.equal(soLanGiaoDich, 0);
+});
+
+test('POST /bao-mau tao tai khoan, hash mat khau va khong tra hash', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/INSERT INTO nguoi_dung/.test(sql)) {
+        return {
+          rows: [{
+            id: 30,
+            email: 'bm@example.com',
+            ho_ten: 'Bảo Mẫu',
+            sdt: '0909',
+            dang_hoat_dong: true,
+          }],
+        };
+      }
+      if (/INSERT INTO bao_mau/.test(sql)) {
+        return { rows: [{ id: 5, nguoi_dung_id: 30 }] };
+      }
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/bao-mau', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'bm@example.com',
+      matKhau: 'MatKhauMoi123!',
+      hoTen: 'Bảo Mẫu',
+      sdt: '0909',
+    }),
+  });
+
+  assert.equal(kq.status, 201);
+  assert.equal(kq.body.id, 5);
+  assert.equal(kq.body.nguoi_dung_id, 30);
+  assert.equal(kq.body.mat_khau_hash, undefined);
+  assert.notEqual(cacLenh[0].params[1], 'MatKhauMoi123!');
+});
+
+test('POST /bao-mau tra 409 khi email da ton tai', async () => {
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async () => {
+      const loi = new Error('duplicate key');
+      loi.code = '23505';
+      throw loi;
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/bao-mau', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'bm@example.com',
+      matKhau: 'MatKhauMoi123!',
+      hoTen: 'Bảo Mẫu',
+    }),
+  });
+
+  assert.equal(kq.status, 409);
+});
+
+test('PUT /bao-mau cap nhat ho so va khong tra hash', async () => {
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql) => {
+      if (/FROM bao_mau WHERE id = \$1 FOR UPDATE/.test(sql)) {
+        return { rows: [{ id: 5, nguoi_dung_id: 30 }] };
+      }
+      if (/UPDATE nguoi_dung/.test(sql)) {
+        return {
+          rows: [{
+            id: 30,
+            email: 'bm@example.com',
+            ho_ten: 'Bảo Mẫu Mới',
+            sdt: '0911',
+            dang_hoat_dong: true,
+          }],
+        };
+      }
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/bao-mau/5', {
+    method: 'PUT',
+    body: JSON.stringify({ hoTen: 'Bảo Mẫu Mới', sdt: '0911' }),
+  });
+
+  assert.equal(kq.status, 200);
+  assert.equal(kq.body.ho_ten, 'Bảo Mẫu Mới');
+  assert.equal(kq.body.mat_khau_hash, undefined);
+});
+
+test('DELETE /bao-mau vo hieu hoa tai khoan va khong xoa du lieu', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/SELECT nguoi_dung_id FROM bao_mau/.test(sql)) {
+        return { rows: [{ nguoi_dung_id: 30 }] };
+      }
+      return { rows: [] };
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/bao-mau/5', { method: 'DELETE' });
+
+  assert.equal(kq.status, 200);
+  assert.ok(cacLenh.some(({ sql }) =>
+    /UPDATE nguoi_dung[\s\S]*dang_hoat_dong = FALSE[\s\S]*auth_version = auth_version \+ CASE/.test(sql),
+  ));
+  assert.ok(!cacLenh.some(({ sql }) => /DELETE FROM/.test(sql)));
+});
+
+// ================= TÀI KHOẢN PHỤ HUYNH =================
+
+test('GET /phu-huynh tim kiem va tra ve lien ket hoc sinh', async () => {
+  let daGoi;
+  hienTai.truyVan = async (sql, params) => {
+    daGoi = { sql, params };
+    return {
+      rows: [{
+        id: 40,
+        email: 'ph@example.com',
+        ho_ten: 'Phụ Huynh',
+        dang_hoat_dong: true,
+        hoc_sinh_ids: [8, 9],
+      }],
+    };
+  };
+
+  const kq = await goi('/api/quan-ly/phu-huynh?q=ph');
+
+  assert.equal(kq.status, 200);
+  assert.deepEqual(kq.body[0].hoc_sinh_ids, [8, 9]);
+  assert.deepEqual(daGoi.params, ['ph']);
+  assert.match(daGoi.sql, /vai_tro = 'PHU_HUYNH'/);
+  assert.match(daGoi.sql, /array_agg/);
+});
+
+test('POST /phu-huynh tu choi thieu mat khau truoc khi ghi du lieu', async () => {
+  let soLanGiaoDich = 0;
+  hienTai.trongGiaoDich = async () => {
+    soLanGiaoDich += 1;
+    throw new Error('khong duoc mo giao dich');
+  };
+
+  const kq = await goi('/api/quan-ly/phu-huynh', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'ph@example.com',
+      hoTen: 'Phụ Huynh',
+      hocSinhIds: [8],
+    }),
+  });
+
+  assert.equal(kq.status, 400);
+  assert.equal(soLanGiaoDich, 0);
+});
+
+test('POST /phu-huynh tu choi hoc sinh khong ton tai ma khong tao tai khoan', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/SELECT id FROM hoc_sinh WHERE id = ANY/.test(sql)) {
+        return { rows: [{ id: 8 }] };
+      }
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/phu-huynh', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'ph@example.com',
+      matKhau: 'MatKhauMoi123!',
+      hoTen: 'Phụ Huynh',
+      hocSinhIds: [8, 999],
+    }),
+  });
+
+  assert.equal(kq.status, 400);
+  assert.match(kq.body.loi, /không tồn tại/);
+  assert.ok(!cacLenh.some(({ sql }) => /INSERT INTO nguoi_dung/.test(sql)));
+});
+
+test('POST /phu-huynh tao tai khoan va lien ket hoc sinh, khong tra hash', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/SELECT id FROM hoc_sinh WHERE id = ANY/.test(sql)) {
+        return { rows: [{ id: 8 }, { id: 9 }] };
+      }
+      if (/INSERT INTO nguoi_dung/.test(sql)) {
+        return {
+          rows: [{
+            id: 40,
+            email: 'ph@example.com',
+            ho_ten: 'Phụ Huynh',
+            sdt: '0909',
+            dang_hoat_dong: true,
+          }],
+        };
+      }
+      if (/INSERT INTO phu_huynh_hoc_sinh/.test(sql)) return { rows: [] };
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/phu-huynh', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'ph@example.com',
+      matKhau: 'MatKhauMoi123!',
+      hoTen: 'Phụ Huynh',
+      hocSinhIds: [8, 9],
+    }),
+  });
+
+  assert.equal(kq.status, 201);
+  assert.equal(kq.body.id, 40);
+  assert.deepEqual(kq.body.hoc_sinh_ids, [8, 9]);
+  assert.equal(kq.body.mat_khau_hash, undefined);
+  assert.equal(
+    cacLenh.filter(({ sql }) => /INSERT INTO phu_huynh_hoc_sinh/.test(sql)).length,
+    2,
+  );
+});
+
+test('POST /phu-huynh tra 409 khi email da ton tai', async () => {
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql) => {
+      if (/INSERT INTO nguoi_dung/.test(sql)) {
+        const loi = new Error('duplicate key');
+        loi.code = '23505';
+        throw loi;
+      }
+      return { rows: [] };
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/phu-huynh', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'ph@example.com',
+      matKhau: 'MatKhauMoi123!',
+      hoTen: 'Phụ Huynh',
+      hocSinhIds: [],
+    }),
+  });
+
+  assert.equal(kq.status, 409);
+});
+
+test('POST /phu-huynh bao dung truong bi trung: so dien thoai', async () => {
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql) => {
+      if (/INSERT INTO nguoi_dung/.test(sql)) {
+        const loi = new Error('duplicate key');
+        loi.code = '23505';
+        loi.constraint = 'nguoi_dung_sdt_key';
+        throw loi;
+      }
+      return { rows: [] };
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/phu-huynh', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'moi@example.com',
+      matKhau: 'MatKhauMoi123!',
+      hoTen: 'Phụ Huynh',
+      sdt: '0123456789',
+      hocSinhIds: [],
+    }),
+  });
+
+  assert.equal(kq.status, 409);
+  assert.equal(kq.body.loi, 'Số điện thoại đã được sử dụng');
+});
+
+test('POST /phu-huynh chuan hoa email va bo trong so dien thoai', async () => {
+  const daGoi = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      daGoi.push({ sql, params });
+      if (/INSERT INTO nguoi_dung/.test(sql)) {
+        return {
+          rows: [
+            {
+              id: 40,
+              email: 'ph@example.com',
+              ho_ten: 'Phụ Huynh',
+              sdt: null,
+              dang_hoat_dong: true,
+            },
+          ],
+        };
+      }
+      return { rows: [] };
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/phu-huynh', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: '  PH@Example.COM ',
+      matKhau: 'MatKhauMoi123!',
+      hoTen: 'Phụ Huynh',
+      sdt: '   ',
+      hocSinhIds: [],
+    }),
+  });
+
+  assert.equal(kq.status, 201);
+  assert.equal(daGoi[0].params[0], 'ph@example.com');
+  assert.equal(daGoi[0].params[3], null);
+});
+
+test('PUT /phu-huynh tu choi id khong phai phu huynh', async () => {
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql) => {
+      if (/SELECT id FROM nguoi_dung/.test(sql)) return { rows: [] };
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/phu-huynh/10', {
+    method: 'PUT',
+    body: JSON.stringify({ hoTen: 'Tên mới', sdt: '0909', hocSinhIds: [8] }),
+  });
+
+  assert.equal(kq.status, 404);
+});
+
+test('PUT /phu-huynh cap nhat ho so va thay lien ket trong mot giao dich', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/SELECT id FROM nguoi_dung/.test(sql)) return { rows: [{ id: 40 }] };
+      if (/SELECT id FROM hoc_sinh WHERE id = ANY/.test(sql)) return { rows: [{ id: 8 }] };
+      if (/UPDATE nguoi_dung/.test(sql)) {
+        return {
+          rows: [{
+            id: 40,
+            email: 'ph@example.com',
+            ho_ten: 'Tên mới',
+            sdt: '0909',
+            dang_hoat_dong: true,
+          }],
+        };
+      }
+      if (/DELETE FROM phu_huynh_hoc_sinh/.test(sql)) return { rows: [] };
+      if (/INSERT INTO phu_huynh_hoc_sinh/.test(sql)) return { rows: [] };
+      if (/SELECT hoc_sinh_id FROM phu_huynh_hoc_sinh/.test(sql)) {
+        return { rows: [{ hoc_sinh_id: 8 }] };
+      }
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/phu-huynh/40', {
+    method: 'PUT',
+    body: JSON.stringify({ hoTen: 'Tên mới', sdt: '0909', hocSinhIds: [8] }),
+  });
+
+  assert.equal(kq.status, 200);
+  assert.equal(kq.body.ho_ten, 'Tên mới');
+  assert.deepEqual(kq.body.hoc_sinh_ids, [8]);
+  assert.equal(kq.body.mat_khau_hash, undefined);
+  assert.ok(cacLenh.some(({ sql }) => /DELETE FROM phu_huynh_hoc_sinh/.test(sql)));
+});
+
+test('DELETE /phu-huynh vo hieu hoa va giu lien ket hoc sinh', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/SELECT id FROM nguoi_dung/.test(sql)) return { rows: [{ id: 40 }] };
+      return { rows: [] };
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/phu-huynh/40', { method: 'DELETE' });
+
+  assert.equal(kq.status, 200);
+  assert.ok(cacLenh.some(({ sql }) => /dang_hoat_dong = FALSE/.test(sql)));
+  assert.ok(!cacLenh.some(({ sql }) => /DELETE FROM/.test(sql)));
+});
+
+// ================= DUYỆT NGHỈ PHÉP NHÂN VIÊN =================
+
+test('GET /nghi-phep loc danh sach don nghi', async () => {
+  let daGoi;
+  hienTai.truyVan = async (sql, params) => {
+    daGoi = { sql, params };
+    return { rows: [{ id: 1, trang_thai: 'PENDING', ho_ten: 'Tài Xế' }] };
+  };
+
+  const kq = await goi('/api/quan-ly/nghi-phep?trangThai=PENDING&nguoiDungId=10');
+
+  assert.equal(kq.status, 200);
+  assert.deepEqual(daGoi.params, ['PENDING', 10]);
+  assert.match(daGoi.sql, /FROM don_nghi/);
+});
+
+test('PATCH /nghi-phep/:id/duyet duyet don PENDING khi khong co chuyen xung dot', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/FROM don_nghi dn/.test(sql) && /FOR UPDATE OF dn/.test(sql)) {
+        return {
+          rows: [{
+            id: 1,
+            nguoi_dung_id: 10,
+            tu_ngay: '2027-01-05',
+            den_ngay: '2027-01-06',
+            trang_thai: 'PENDING',
+            vai_tro: 'TAI_XE',
+          }],
+        };
+      }
+      if (/FROM chuyen_di cd/.test(sql)) return { rows: [] };
+      if (/UPDATE don_nghi/.test(sql)) {
+        return {
+          rows: [{
+            id: 1,
+            trang_thai: 'APPROVED',
+            nguoi_duyet_id: 1,
+            duyet_luc: '2026-12-13T00:00:00.000Z',
+          }],
+        };
+      }
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/nghi-phep/1/duyet', {
+    method: 'PATCH',
+    body: JSON.stringify({ trangThai: 'APPROVED' }),
+  });
+
+  assert.equal(kq.status, 200);
+  assert.equal(kq.body.trang_thai, 'APPROVED');
+});
+
+test('PATCH /nghi-phep/:id/duyet tu choi duyet khi con chuyen chua hoan thanh', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql) => {
+      cacLenh.push({ sql });
+      if (/FROM don_nghi dn/.test(sql) && /FOR UPDATE OF dn/.test(sql)) {
+        return {
+          rows: [{
+            id: 1,
+            nguoi_dung_id: 10,
+            tu_ngay: '2027-01-05',
+            den_ngay: '2027-01-06',
+            trang_thai: 'PENDING',
+            vai_tro: 'TAI_XE',
+          }],
+        };
+      }
+      if (/FROM chuyen_di cd/.test(sql)) return { rows: [{ '?column?': 1 }] };
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/nghi-phep/1/duyet', {
+    method: 'PATCH',
+    body: JSON.stringify({ trangThai: 'APPROVED' }),
+  });
+
+  assert.equal(kq.status, 409);
+  assert.match(kq.body.loi, /Hãy phân công lại tuyến/);
+  assert.ok(!cacLenh.some(({ sql }) => /UPDATE don_nghi/.test(sql)));
+});
+
+test('PATCH /nghi-phep/:id/duyet tu choi duyet lai don da quyet dinh', async () => {
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql) => {
+      if (/FROM don_nghi dn/.test(sql)) {
+        return { rows: [{ id: 1, trang_thai: 'APPROVED', vai_tro: 'TAI_XE' }] };
+      }
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/nghi-phep/1/duyet', {
+    method: 'PATCH',
+    body: JSON.stringify({ trangThai: 'REJECTED' }),
+  });
+
+  assert.equal(kq.status, 409);
+});
+
+test('POST /chuyen-di tu choi tao chuyen khi nhan su co nghi phep da duyet', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/SELECT id FROM tuyen WHERE id = \$1 FOR UPDATE/.test(sql)) {
+        return { rows: [{ id: 2 }] };
+      }
+      if (/FROM don_nghi/.test(sql)) return { rows: [{ '?column?': 1 }] };
+      if (/FROM tuyen t/.test(sql)) return { rows: [{ '?column?': 1 }] };
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/chuyen-di', {
+    method: 'POST',
+    body: JSON.stringify({ tuyenId: 2, ngay: '2027-01-05', chieu: 'DON_SANG' }),
+  });
+
+  assert.equal(kq.status, 409, JSON.stringify(kq.body));
+  assert.match(kq.body.loi, /nghỉ phép/);
+  assert.ok(!cacLenh.some(({ sql }) => /INSERT INTO chuyen_di/.test(sql)));
 });

@@ -13,7 +13,12 @@ require.cache[duongDanDb] = {
   filename: duongDanDb,
   loaded: true,
   exports: {
-    truyVan: (...args) => hienTai.truyVan(...args),
+    truyVan: (sql, params) => {
+      if (/SELECT vai_tro, dang_hoat_dong, auth_version\s+FROM nguoi_dung/.test(sql)) {
+        return Promise.resolve({ rows: [{ vai_tro: params[1], dang_hoat_dong: true }] });
+      }
+      return hienTai.truyVan(sql, params);
+    },
     trongGiaoDich: (callback) => callback({
       query: (...args) => hienTai.truyVan(...args),
     }),
@@ -48,6 +53,7 @@ beforeEach(() => {
   trangThai.dedupe = new Set();
   trangThai.attendance = new Map();
   trangThai.preferences = new Map();
+  trangThai.trips = new Map([[7, 'CHUA_CHAY']]);
   trangThai.recipients = [
     { phu_huynh_id: 3, hoc_sinh_id: 9, ho_ten: 'An Nguyễn', ten_tuyen: 'Tuyến 1' },
   ];
@@ -78,21 +84,60 @@ beforeEach(() => {
       });
       return { rows: [], rowCount: 1 };
     }
+    if (/SELECT \* FROM chuyen_di WHERE id = \$1 FOR UPDATE/.test(sql)) {
+      const id = Number(params[0]);
+      const trangThaiChuyen = trangThai.trips.get(id);
+      return {
+        rows: trangThaiChuyen
+          ? [{ id, tuyen_id: 2, chieu: 'DON_SANG', ngay: '2026-11-18', trang_thai: trangThaiChuyen }]
+          : [],
+      };
+    }
+    if (/SELECT tuyen_id, chieu, trang_thai FROM chuyen_di WHERE id = \$1 FOR UPDATE/.test(sql)) {
+      const trangThaiChuyen = trangThai.trips.get(Number(params[0]));
+      return {
+        rows: trangThaiChuyen
+          ? [{ tuyen_id: 2, chieu: 'DON_SANG', trang_thai: trangThaiChuyen }]
+          : [],
+      };
+    }
     if (/UPDATE chuyen_di SET trang_thai = 'DANG_CHAY'/.test(sql)) {
+      if (trangThai.trips.get(Number(params[0])) !== 'CHUA_CHAY') return { rows: [] };
+      trangThai.trips.set(Number(params[0]), 'DANG_CHAY');
       return { rows: [{ id: Number(params[0]), trang_thai: 'DANG_CHAY' }] };
     }
     if (/SELECT hs\.ho_ten/.test(sql)) return { rows: [] };
     if (/UPDATE chuyen_di SET trang_thai = 'HOAN_THANH'/.test(sql)) {
+      if (trangThai.trips.get(Number(params[0])) !== 'DANG_CHAY') return { rows: [] };
+      trangThai.trips.set(Number(params[0]), 'HOAN_THANH');
       return { rows: [{ id: Number(params[0]), trang_thai: 'HOAN_THANH' }] };
     }
+    if (/FROM tuyen t/.test(sql) && /nd_tx\.dang_hoat_dong = TRUE/.test(sql)) {
+      return { rows: [{ '?column?': 1 }] };
+    }
+    if (/FROM don_nghi/.test(sql)) return { rows: [] };
     if (/SELECT 1 FROM chuyen_di cd\s+JOIN tuyen/.test(sql)) {
       return { rows: [{ '?column?': 1 }] };
     }
     if (/FROM chuyen_di cd/.test(sql) && /JOIN dang_ky_tuyen dk/.test(sql)) {
       return { rows: [{ id: 1 }] };
     }
+    if (/FROM dang_ky_tuyen\s+WHERE tuyen_id = \$1 AND chieu = \$2 AND hoc_sinh_id = \$3\s+FOR UPDATE/.test(sql)) {
+      return { rows: [{ '?column?': 1 }] };
+    }
+    if (/SELECT 1 FROM diem_dung WHERE id = \$1 AND tuyen_id = \$2/.test(sql)) {
+      return { rows: [{ '?column?': 1 }] };
+    }
+    if (/SELECT \* FROM diem_danh/.test(sql) && /su_kien = \$3/.test(sql)) {
+      const row = trangThai.attendance.get(`${params[0]}:${params[1]}:${params[2]}`);
+      return { rows: row ? [row] : [] };
+    }
+    if (/SELECT 1 FROM diem_danh/.test(sql) && /su_kien = 'LEN_XE'/.test(sql)) {
+      const daLen = trangThai.attendance.has(`${params[0]}:${params[1]}:LEN_XE`);
+      return { rows: daLen ? [{ '?column?': 1 }] : [] };
+    }
     if (/INSERT INTO diem_danh/.test(sql)) {
-      const [trip, student, stop, event] = params;
+      const [trip, student, stop, event, actor] = params;
       const key = `${trip}:${student}:${event}`;
       if (trangThai.attendance.has(key)) return { rows: [] };
       const row = {
@@ -101,6 +146,7 @@ beforeEach(() => {
         hoc_sinh_id: student,
         diem_dung_id: stop,
         su_kien: event,
+        nguoi_dung_id: actor,
       };
       trangThai.attendance.set(key, row);
       return { rows: [row] };
@@ -179,13 +225,14 @@ test('bắt đầu chuyến tạo thông báo một lần cho phụ huynh của 
   const second = await call('/api/van-hanh/chuyen/7/bat-dau', { method: 'POST', role: 'QUAN_LY' });
 
   assert.equal(first.status, 200);
-  assert.equal(second.status, 200);
+  assert.equal(second.status, 409);
   assert.equal(trangThai.notifications.length, 1);
   assert.equal(trangThai.notifications[0].loai_su_kien, 'TRIP_STARTED');
   assert.match(trangThai.notifications[0].noi_dung, /Tuyến 1/);
 });
 
 test('điểm danh lên/xuống tạo sự kiện đúng loại và sự kiện hoàn tất chỉ tới học sinh đã xuống xe', async () => {
+  trangThai.trips.set(7, 'DANG_CHAY');
   for (const suKien of ['LEN_XE', 'XUONG_XE']) {
     const result = await call('/api/van-hanh/chuyen/7/diem-danh', {
       method: 'POST',
@@ -214,6 +261,7 @@ test('điểm danh lên/xuống tạo sự kiện đúng loại và sự kiện 
 });
 
 test('cài đặt phụ huynh bật tắt từng loại; loại đã tắt không phát sinh thông báo mới', async () => {
+  trangThai.trips.set(7, 'DANG_CHAY');
   const defaults = await call('/api/phu-huynh/thong-bao/cai-dat');
   assert.equal(defaults.status, 200);
   assert.equal(defaults.body.preferences.STUDENT_BOARDED, true);

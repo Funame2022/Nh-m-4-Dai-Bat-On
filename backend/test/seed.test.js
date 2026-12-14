@@ -1,6 +1,13 @@
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 
+const MAT_KHAU_DEMO = 'MatKhauDemoManh123!';
+
+function ganEnv(ten, giaTri) {
+  if (giaTri === undefined) delete process.env[ten];
+  else process.env[ten] = giaTri;
+}
+
 const trangThai = {
   cacLenh: [],
   soLanGiaoDich: 0,
@@ -43,7 +50,12 @@ beforeEach(() => {
   trangThai.cacLenh = [];
   trangThai.soLanGiaoDich = 0;
   trangThai.daDongPool = false;
-  trangThai.query = async () => ({ rows: [{ id: 1 }] });
+  trangThai.query = async (sql) => {
+    if (/SELECT id, vai_tro, dang_hoat_dong FROM nguoi_dung WHERE email = \$1/.test(sql)) {
+      return { rows: [] };
+    }
+    return { rows: [{ id: 1 }] };
+  };
 });
 
 function taoDbDiemDungGiaLap(dsBanDau) {
@@ -52,6 +64,10 @@ function taoDbDiemDungGiaLap(dsBanDau) {
 
   trangThai.query = async (sql, params = []) => {
     const lenh = sql.replace(/\s+/g, ' ').trim();
+
+    if (/SELECT id, vai_tro, dang_hoat_dong FROM nguoi_dung WHERE email = \$1/.test(lenh)) {
+      return { rows: [] };
+    }
 
     if (/FROM diem_dung dd/.test(lenh)) {
       return {
@@ -115,7 +131,7 @@ test('require seed khong tu dong nap du lieu', () => {
 });
 
 test('seed dung DON_SANG hop le cho dang ky va chuyen di', async () => {
-  await seed.napDuLieuMau();
+  await seed.napDuLieuMau(MAT_KHAU_DEMO);
 
   const cacLenhLienQuan = trangThai.cacLenh.filter(({ sql }) =>
     /INSERT INTO (dang_ky_tuyen|chuyen_di)/.test(sql)
@@ -147,7 +163,7 @@ test('seed dung DON_SANG hop le cho dang ky va chuyen di', async () => {
 });
 
 test('seed khong reset trang thai va thoi diem cua chuyen di khi chay lai', async () => {
-  await seed.napDuLieuMau();
+  await seed.napDuLieuMau(MAT_KHAU_DEMO);
 
   const lenhChuyenDi = trangThai.cacLenh.find(({ sql }) => /INSERT INTO chuyen_di/.test(sql));
   assert.ok(lenhChuyenDi);
@@ -156,16 +172,18 @@ test('seed khong reset trang thai va thoi diem cua chuyen di khi chay lai', asyn
   assert.ok(!trangThai.cacLenh.some(({ sql }) => /UPDATE chuyen_di/.test(sql)));
 });
 
-test('seed chay trong mot giao dich va dung upsert cho du lieu chay lai', async () => {
-  await seed.napDuLieuMau();
+test('seed chay trong mot giao dich va khong ghi de thong tin xac thuc', async () => {
+  await seed.napDuLieuMau(MAT_KHAU_DEMO);
 
   assert.equal(trangThai.soLanGiaoDich, 1);
 
   const timLenh = (regex) => trangThai.cacLenh.find(({ sql }) => regex.test(sql))?.sql || '';
 
-  assert.match(
-    timLenh(/INSERT INTO nguoi_dung/),
-    /ON CONFLICT \(email\) DO UPDATE[\s\S]*mat_khau_hash = EXCLUDED\.mat_khau_hash[\s\S]*vai_tro = EXCLUDED\.vai_tro/
+  assert.doesNotMatch(timLenh(/INSERT INTO nguoi_dung/), /ON CONFLICT \(email\)/);
+  assert.ok(
+    !trangThai.cacLenh.some(({ sql }) =>
+      /UPDATE nguoi_dung[\s\S]*(mat_khau_hash|vai_tro|dang_hoat_dong)/.test(sql)
+    )
   );
   assert.match(
     timLenh(/INSERT INTO tai_xe/),
@@ -173,10 +191,16 @@ test('seed chay trong mot giao dich va dung upsert cho du lieu chay lai', async 
   );
   assert.match(timLenh(/INSERT INTO xe/), /ON CONFLICT \(bien_so\) DO UPDATE/);
   assert.match(timLenh(/INSERT INTO hoc_sinh/), /ON CONFLICT \(ma_hs\) DO UPDATE/);
-  assert.match(
-    timLenh(/INSERT INTO phu_huynh_hoc_sinh/),
-    /ON CONFLICT \(phu_huynh_id, hoc_sinh_id\) DO UPDATE/
+  const taiKhoanChen = trangThai.cacLenh.filter(({ sql }) =>
+    /INSERT INTO nguoi_dung/.test(sql)
   );
+  assert.equal(taiKhoanChen.length, 3);
+  assert.deepEqual(
+    taiKhoanChen.map(({ params }) => params[4]).sort(),
+    ['BAO_MAU', 'QUAN_LY', 'TAI_XE'],
+  );
+  assert.ok(!trangThai.cacLenh.some(({ sql }) => /PHU_HUYNH/.test(sql)));
+  assert.ok(!trangThai.cacLenh.some(({ sql }) => /phu_huynh_hoc_sinh/.test(sql)));
 });
 
 test('seed khoi phuc diem dung bi doi thu tu/ten ma khong tao ban trung', async () => {
@@ -195,7 +219,7 @@ test('seed khoi phuc diem dung bi doi thu tu/ten ma khong tao ban trung', async 
     },
   ]);
 
-  await seed.napDuLieuMau();
+  await seed.napDuLieuMau(MAT_KHAU_DEMO);
 
   const thuTu = new Map();
   for (const diem of state.stops) {
@@ -238,7 +262,7 @@ test('seed xoa diem mo coi va giu diem du co tham chieu ngoai dai fixture', asyn
     },
   ]);
 
-  await seed.napDuLieuMau();
+  await seed.napDuLieuMau(MAT_KHAU_DEMO);
 
   assert.ok(!state.stops.some((diem) => diem.id === 4), 'xoa diem mo coi');
   const diemDu = state.stops.find((diem) => diem.id === 5);
@@ -257,14 +281,20 @@ test('napDuLieuMau khong nuot loi co so du lieu', async () => {
     throw new Error('loi co so du lieu');
   };
 
-  await assert.rejects(() => seed.napDuLieuMau(), /loi co so du lieu/);
+  await assert.rejects(() => seed.napDuLieuMau(MAT_KHAU_DEMO), /loi co so du lieu/);
 });
 
 test('main dat process.exitCode = 1 va dong pool khi seed loi', async () => {
   const exitCodeCu = process.exitCode;
   const consoleErrorCu = console.error;
+  const nodeEnvCu = process.env.NODE_ENV;
+  const optInCu = process.env.ENABLE_DEMO_SEED;
+  const matKhauCu = process.env.DEMO_SEED_PASSWORD;
   process.exitCode = undefined;
   console.error = () => {};
+  process.env.NODE_ENV = 'development';
+  process.env.ENABLE_DEMO_SEED = 'true';
+  process.env.DEMO_SEED_PASSWORD = MAT_KHAU_DEMO;
   trangThai.query = async () => {
     throw new Error('loi DB');
   };
@@ -276,14 +306,23 @@ test('main dat process.exitCode = 1 va dong pool khi seed loi', async () => {
   } finally {
     console.error = consoleErrorCu;
     process.exitCode = exitCodeCu;
+    ganEnv('NODE_ENV', nodeEnvCu);
+    ganEnv('ENABLE_DEMO_SEED', optInCu);
+    ganEnv('DEMO_SEED_PASSWORD', matKhauCu);
   }
 });
 
 test('main dong pool va khong dat exit code loi khi thanh cong', async () => {
   const exitCodeCu = process.exitCode;
   const consoleLogCu = console.log;
+  const nodeEnvCu = process.env.NODE_ENV;
+  const optInCu = process.env.ENABLE_DEMO_SEED;
+  const matKhauCu = process.env.DEMO_SEED_PASSWORD;
   process.exitCode = undefined;
   console.log = () => {};
+  process.env.NODE_ENV = 'development';
+  process.env.ENABLE_DEMO_SEED = 'true';
+  process.env.DEMO_SEED_PASSWORD = MAT_KHAU_DEMO;
 
   try {
     await seed.main();
@@ -292,5 +331,139 @@ test('main dong pool va khong dat exit code loi khi thanh cong', async () => {
   } finally {
     console.log = consoleLogCu;
     process.exitCode = exitCodeCu;
+    ganEnv('NODE_ENV', nodeEnvCu);
+    ganEnv('ENABLE_DEMO_SEED', optInCu);
+    ganEnv('DEMO_SEED_PASSWORD', matKhauCu);
   }
+});
+
+test('napDuLieuMau tu choi mat khau thieu, ngan hoac qua dai truoc giao dich', async () => {
+  for (const matKhau of [undefined, '', '1234567', 'x'.repeat(73), 12345678]) {
+    await assert.rejects(
+      () => seed.napDuLieuMau(matKhau),
+      /8 den 72 byte/,
+    );
+  }
+  assert.equal(trangThai.soLanGiaoDich, 0);
+  assert.equal(trangThai.cacLenh.length, 0);
+});
+
+test('main tu choi production du da bat opt-in va co mat khau', async () => {
+  const exitCodeCu = process.exitCode;
+  const consoleErrorCu = console.error;
+  const nodeEnvCu = process.env.NODE_ENV;
+  const optInCu = process.env.ENABLE_DEMO_SEED;
+  const matKhauCu = process.env.DEMO_SEED_PASSWORD;
+  process.exitCode = undefined;
+  console.error = () => {};
+  process.env.NODE_ENV = 'production';
+  process.env.ENABLE_DEMO_SEED = 'true';
+  process.env.DEMO_SEED_PASSWORD = MAT_KHAU_DEMO;
+
+  try {
+    await seed.main();
+    assert.equal(process.exitCode, 1);
+    assert.equal(trangThai.soLanGiaoDich, 0);
+    assert.equal(trangThai.cacLenh.length, 0);
+  } finally {
+    console.error = consoleErrorCu;
+    process.exitCode = exitCodeCu;
+    ganEnv('NODE_ENV', nodeEnvCu);
+    ganEnv('ENABLE_DEMO_SEED', optInCu);
+    ganEnv('DEMO_SEED_PASSWORD', matKhauCu);
+  }
+});
+
+test('main tu choi thieu opt-in hoac mat khau truoc giao dich', async () => {
+  const exitCodeCu = process.exitCode;
+  const consoleErrorCu = console.error;
+  const nodeEnvCu = process.env.NODE_ENV;
+  const optInCu = process.env.ENABLE_DEMO_SEED;
+  const matKhauCu = process.env.DEMO_SEED_PASSWORD;
+  console.error = () => {};
+
+  try {
+    process.env.NODE_ENV = 'development';
+    delete process.env.ENABLE_DEMO_SEED;
+    process.env.DEMO_SEED_PASSWORD = MAT_KHAU_DEMO;
+    process.exitCode = undefined;
+    await seed.main();
+    assert.equal(process.exitCode, 1);
+    assert.equal(trangThai.soLanGiaoDich, 0);
+
+    process.env.ENABLE_DEMO_SEED = 'true';
+    delete process.env.DEMO_SEED_PASSWORD;
+    process.exitCode = undefined;
+    await seed.main();
+    assert.equal(process.exitCode, 1);
+    assert.equal(trangThai.soLanGiaoDich, 0);
+  } finally {
+    console.error = consoleErrorCu;
+    process.exitCode = exitCodeCu;
+    ganEnv('NODE_ENV', nodeEnvCu);
+    ganEnv('ENABLE_DEMO_SEED', optInCu);
+    ganEnv('DEMO_SEED_PASSWORD', matKhauCu);
+  }
+});
+
+function cauHinhTaiKhoanHienCo(banGhiTheoEmail) {
+  trangThai.query = async (sql, params = []) => {
+    if (/SELECT id, vai_tro, dang_hoat_dong FROM nguoi_dung WHERE email = \$1/.test(sql)) {
+      const banGhi = banGhiTheoEmail[params[0]];
+      return { rows: banGhi ? [banGhi] : [] };
+    }
+    return { rows: [{ id: 1 }] };
+  };
+}
+
+test('seed tu choi tai khoan demo co vai tro khong khop', async () => {
+  cauHinhTaiKhoanHienCo({
+    'admin@xetruong.vn': { id: 7, vai_tro: 'PHU_HUYNH', dang_hoat_dong: true },
+  });
+
+  await assert.rejects(
+    () => seed.napDuLieuMau(MAT_KHAU_DEMO),
+    /khong khop QUAN_LY/,
+  );
+  assert.ok(!trangThai.cacLenh.some(({ sql }) => /UPDATE nguoi_dung/.test(sql)));
+  assert.ok(!trangThai.cacLenh.some(({ sql }) => /INSERT INTO nguoi_dung/.test(sql)));
+});
+
+test('seed tu choi tai khoan demo da bi vo hieu hoa', async () => {
+  cauHinhTaiKhoanHienCo({
+    'admin@xetruong.vn': { id: 7, vai_tro: 'QUAN_LY', dang_hoat_dong: false },
+  });
+
+  await assert.rejects(
+    () => seed.napDuLieuMau(MAT_KHAU_DEMO),
+    /vo hieu hoa/,
+  );
+  assert.ok(!trangThai.cacLenh.some(({ sql }) => /UPDATE nguoi_dung/.test(sql)));
+});
+
+test('seed chi cap nhat ho so tai khoan demo dang hoat dong, khong dong vao xac thuc', async () => {
+  cauHinhTaiKhoanHienCo({
+    'admin@xetruong.vn': { id: 101, vai_tro: 'QUAN_LY', dang_hoat_dong: true },
+    'taixe@xetruong.vn': { id: 102, vai_tro: 'TAI_XE', dang_hoat_dong: true },
+    'baomau@xetruong.vn': { id: 103, vai_tro: 'BAO_MAU', dang_hoat_dong: true },
+  });
+
+  await seed.napDuLieuMau(MAT_KHAU_DEMO);
+
+  const capNhatNguoiDung = trangThai.cacLenh.filter(({ sql }) =>
+    /UPDATE nguoi_dung/.test(sql)
+  );
+  assert.equal(capNhatNguoiDung.length, 3);
+  for (const { sql, params } of capNhatNguoiDung) {
+    assert.match(sql, /SET ho_ten = \$1, sdt = \$2/);
+    assert.doesNotMatch(sql, /mat_khau_hash|vai_tro|dang_hoat_dong/);
+    assert.equal(params.length, 3);
+  }
+  assert.ok(!trangThai.cacLenh.some(({ sql }) => /INSERT INTO nguoi_dung/.test(sql)));
+  assert.ok(
+    !trangThai.cacLenh.some(({ sql }) =>
+      /nguoi_dung[\s\S]*(mat_khau_hash =|vai_tro =|dang_hoat_dong =)/.test(sql)
+        && !/INSERT INTO nguoi_dung/.test(sql)
+    )
+  );
 });

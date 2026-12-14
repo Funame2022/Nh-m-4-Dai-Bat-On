@@ -1,6 +1,7 @@
 ﻿const express = require('express');
 const { truyVan } = require('../db');
 const { xacThuc, choPhep } = require('../middleware/auth');
+const { guiLoiTuException } = require('../apiErrors');
 
 const router = express.Router();
 router.use(xacThuc, choPhep('PHU_HUYNH'));
@@ -77,11 +78,16 @@ router.post('/bao-nghi', async (req, res) => {
     const kq = await truyVan(`
       INSERT INTO bao_nghi (hoc_sinh_id, ngay, ly_do, tao_boi)
       VALUES ($1, $2, $3, $4)
-      ON CONFLICT (hoc_sinh_id, ngay) DO UPDATE SET ly_do = $3
+      ON CONFLICT (hoc_sinh_id, ngay) DO UPDATE
+        SET ly_do = $3,
+            tao_boi = $4,
+            da_chap_nhan = FALSE,
+            duyet_boi = NULL,
+            duyet_luc = NULL
       RETURNING *
     `, [hocSinhId, ngay, lyDo, req.nguoiDung.id]);
     res.status(201).json(kq.rows[0]);
-  } catch (e) { res.status(400).json({ loi: e.message }); }
+  } catch (e) { guiLoiTuException(res, e); }
 });
 
 module.exports = router;

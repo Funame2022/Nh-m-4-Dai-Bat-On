@@ -102,7 +102,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       );
     } on SessionExpiredException {
       await widget.onSessionExpired();
-    } catch (_) {}
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    }
   }
 
   Future<void> _markOneRead(int index, int id) async {
@@ -121,7 +126,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       widget.onUnreadChanged?.call(unread);
     } on SessionExpiredException {
       await widget.onSessionExpired();
-    } catch (_) {}
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    }
   }
 
   Future<void> _openNotificationTarget(
@@ -167,7 +177,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       );
     } on SessionExpiredException {
       await widget.onSessionExpired();
-    } catch (_) {}
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    }
   }
 
   void _deleteNotification(int index, int id) {
@@ -202,11 +217,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               widget.onUnreadChanged?.call(restoredUnread);
             } on SessionExpiredException {
               await widget.onSessionExpired();
-            } catch (_) {
+            } catch (e) {
               if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Không thể hoàn tác xóa thông báo'),
+                SnackBar(
+                  content: Text(e.toString()),
                 ),
               );
             }
@@ -375,13 +390,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     } on SessionExpiredException {
                       await widget.onSessionExpired();
                       return false;
-                    } catch (_) {
+                    } catch (e) {
                       if (!mounted) return false;
                       messenger.showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Không thể xóa thông báo. Vui lòng thử lại.',
-                          ),
+                        SnackBar(
+                          content: Text(e.toString()),
                         ),
                       );
                       return false;

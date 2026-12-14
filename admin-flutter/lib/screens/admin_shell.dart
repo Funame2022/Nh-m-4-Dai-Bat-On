@@ -1,0 +1,510 @@
+import 'package:flutter/material.dart';
+
+import '../services/user_preferences.dart';
+import 'approvals_screen.dart';
+import 'dashboard_screen.dart';
+import 'fleet_screen.dart';
+import 'monitor_screen.dart';
+import 'people_screen.dart';
+import 'routes_screen.dart';
+
+class AdminDestination {
+  const AdminDestination({
+    required this.id,
+    required this.label,
+    required this.icon,
+    required this.selectedIcon,
+  });
+
+  final String id;
+  final String label;
+  final IconData icon;
+  final IconData selectedIcon;
+}
+
+const adminDestinations = [
+  AdminDestination(
+    id: 'dashboard',
+    label: 'Tổng quan',
+    icon: Icons.dashboard_outlined,
+    selectedIcon: Icons.dashboard,
+  ),
+  AdminDestination(
+    id: 'fleet',
+    label: 'Đội xe',
+    icon: Icons.directions_bus_outlined,
+    selectedIcon: Icons.directions_bus,
+  ),
+  AdminDestination(
+    id: 'people',
+    label: 'Con người',
+    icon: Icons.groups_outlined,
+    selectedIcon: Icons.groups,
+  ),
+  AdminDestination(
+    id: 'routes',
+    label: 'Tuyến',
+    icon: Icons.route_outlined,
+    selectedIcon: Icons.route,
+  ),
+  AdminDestination(
+    id: 'approvals',
+    label: 'Duyệt',
+    icon: Icons.fact_check_outlined,
+    selectedIcon: Icons.fact_check,
+  ),
+  AdminDestination(
+    id: 'monitor',
+    label: 'Giám sát',
+    icon: Icons.location_on_outlined,
+    selectedIcon: Icons.location_on,
+  ),
+];
+
+const defaultQuickDestinationIds = ['dashboard', 'fleet', 'people', 'routes'];
+
+class AdminShell extends StatefulWidget {
+  final bool isDark;
+  final VoidCallback onToggleTheme;
+  final Future<void> Function() onLogout;
+  final UserPreferences? preferences;
+
+  const AdminShell({
+    super.key,
+    required this.isDark,
+    required this.onToggleTheme,
+    required this.onLogout,
+    this.preferences,
+  });
+
+  @override
+  State<AdminShell> createState() => _AdminShellState();
+}
+
+class _AdminShellState extends State<AdminShell> {
+  static const _shortcutKey = 'quickDestinations';
+
+  int _index = 0;
+  List<String> _shortcuts = List.of(defaultQuickDestinationIds);
+
+  AdminDestination get _current => adminDestinations[_index];
+
+  List<AdminDestination> get _quickDestinations =>
+      _shortcuts.map(_destinationById).whereType<AdminDestination>().toList();
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreShortcuts();
+  }
+
+  Future<void> _restoreShortcuts() async {
+    final saved = await widget.preferences?.getStringList(_shortcutKey);
+    if (!mounted || saved == null) return;
+    final valid = _validateShortcuts(saved);
+    if (valid == null) return;
+    setState(() => _shortcuts = valid);
+  }
+
+  List<String>? _validateShortcuts(List<String> ids) {
+    if (ids.length != 4) return null;
+    final known = adminDestinations.map((item) => item.id).toSet();
+    if (!ids.every(known.contains) || ids.toSet().length != ids.length) {
+      return null;
+    }
+    return List.of(ids);
+  }
+
+  AdminDestination _destinationById(String id) =>
+      adminDestinations.firstWhere((item) => item.id == id);
+
+  Future<void> _saveShortcuts(List<String> values) async {
+    final valid = _validateShortcuts(values);
+    if (valid == null) return;
+    setState(() => _shortcuts = valid);
+    await widget.preferences?.setStringList(_shortcutKey, valid);
+  }
+
+  Future<void> _openFunctions() async {
+    final result = await showModalBottomSheet<Object>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) =>
+          _FunctionsSheet(currentId: _current.id, shortcuts: _shortcuts),
+    );
+    if (!mounted || result == null) return;
+    if (result is List<String>) {
+      await _saveShortcuts(result);
+      return;
+    }
+    if (result is! String) return;
+    final index = adminDestinations.indexWhere((item) => item.id == result);
+    if (index >= 0) setState(() => _index = index);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final screens = [
+      const DashboardScreen(),
+      const FleetScreen(),
+      const PeopleScreen(),
+      const RoutesScreen(),
+      const ApprovalsScreen(),
+      const MonitorScreen(),
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('BusCare Admin'),
+        actions: [
+          IconButton(
+            tooltip: 'Giao diện',
+            onPressed: widget.onToggleTheme,
+            icon: Icon(
+              widget.isDark
+                  ? Icons.light_mode_outlined
+                  : Icons.dark_mode_outlined,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Đăng xuất',
+            onPressed: widget.onLogout,
+            icon: const Icon(Icons.logout),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1200),
+            child: IndexedStack(index: _index, children: screens),
+          ),
+        ),
+      ),
+      bottomNavigationBar: _QuickNavigationBar(
+        destinations: _quickDestinations,
+        selectedId: _current.id,
+        onSelected: (id) {
+          final index = adminDestinations.indexWhere((item) => item.id == id);
+          if (index >= 0) setState(() => _index = index);
+        },
+        onFunctions: _openFunctions,
+      ),
+    );
+  }
+}
+
+class _QuickNavigationBar extends StatelessWidget {
+  const _QuickNavigationBar({
+    required this.destinations,
+    required this.selectedId,
+    required this.onSelected,
+    required this.onFunctions,
+  });
+
+  final List<AdminDestination> destinations;
+  final String selectedId;
+  final ValueChanged<String> onSelected;
+  final VoidCallback onFunctions;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final functionsSelected = !destinations.any(
+      (item) => item.id == selectedId,
+    );
+    return Material(
+      color: theme.colorScheme.surfaceContainerLow,
+      elevation: 3,
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 74,
+          child: Row(
+            children: [
+              for (final destination in destinations)
+                Expanded(
+                  child: _NavSlot(
+                    destination: destination,
+                    selected: destination.id == selectedId,
+                    onTap: () => onSelected(destination.id),
+                  ),
+                ),
+              Expanded(
+                child: _FunctionsSlot(
+                  selected: functionsSelected,
+                  onTap: onFunctions,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NavSlot extends StatelessWidget {
+  const _NavSlot({
+    required this.destination,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final AdminDestination destination;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: destination.label,
+      child: Tooltip(
+        message: destination.label,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: _NavItemContent(
+            icon: destination.icon,
+            selectedIcon: destination.selectedIcon,
+            label: destination.label,
+            selected: selected,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FunctionsSlot extends StatelessWidget {
+  const _FunctionsSlot({required this.selected, required this.onTap});
+
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Chức năng',
+      child: Tooltip(
+        message: 'Chức năng',
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: _NavItemContent(
+            icon: Icons.apps,
+            selectedIcon: Icons.apps,
+            label: 'Chức năng',
+            selected: selected,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NavItemContent extends StatelessWidget {
+  const _NavItemContent({
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    required this.selected,
+  });
+
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = selected
+        ? theme.colorScheme.primary
+        : theme.colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            width: 52,
+            height: 30,
+            decoration: BoxDecoration(
+              color: selected
+                  ? theme.colorScheme.primary.withValues(alpha: 0.14)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(15),
+            ),
+            child: Icon(selected ? selectedIcon : icon, color: color, size: 22),
+          ),
+          const SizedBox(height: 3),
+          SizedBox(
+            width: double.infinity,
+            height: 16,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                style: (theme.textTheme.labelSmall ?? const TextStyle())
+                    .copyWith(
+                      color: color,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                child: Text(label, maxLines: 1, softWrap: false),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FunctionsSheet extends StatefulWidget {
+  const _FunctionsSheet({required this.currentId, required this.shortcuts});
+
+  final String currentId;
+  final List<String> shortcuts;
+
+  @override
+  State<_FunctionsSheet> createState() => _FunctionsSheetState();
+}
+
+class _FunctionsSheetState extends State<_FunctionsSheet> {
+  late final List<String> _values = List.of(widget.shortcuts);
+  bool _editing = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          child: _editing ? _editor(context) : _functions(context),
+        ),
+      ),
+    );
+  }
+
+  Widget _functions(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Chức năng', style: theme.textTheme.titleLarge),
+        const SizedBox(height: 4),
+        Text(
+          'Tất cả chức năng quản trị. Bốn mục đang ghim vẫn có trên thanh nhanh.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 12),
+        for (final destination in adminDestinations)
+          ListTile(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            selected: destination.id == widget.currentId,
+            leading: Icon(
+              destination.id == widget.currentId
+                  ? destination.selectedIcon
+                  : destination.icon,
+            ),
+            title: Text(destination.label),
+            trailing: destination.id == widget.currentId
+                ? const Icon(Icons.check_circle_outline)
+                : widget.shortcuts.contains(destination.id)
+                ? const Icon(Icons.push_pin_outlined, size: 18)
+                : null,
+            onTap: () => Navigator.pop(context, destination.id),
+          ),
+        const Divider(height: 24),
+        OutlinedButton.icon(
+          onPressed: () => setState(() => _editing = true),
+          icon: const Icon(Icons.tune),
+          label: const Text('Tùy chỉnh thanh nhanh'),
+        ),
+      ],
+    );
+  }
+
+  Widget _editor(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Tùy chỉnh thanh nhanh', style: theme.textTheme.titleLarge),
+        const SizedBox(height: 4),
+        Text(
+          'Chọn bốn chức năng để hiển thị trực tiếp trên thanh dưới.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 16),
+        for (var slot = 0; slot < 4; slot++) ...[
+          Padding(
+            key: ValueKey('shortcut-slot-$slot'),
+            padding: EdgeInsets.zero,
+            child: DropdownButtonFormField<String>(
+              key: ValueKey('$slot-${_values[slot]}'),
+              initialValue: _values[slot],
+              isExpanded: true,
+              decoration: InputDecoration(labelText: 'Vị trí ${slot + 1}'),
+              items: [
+                for (final destination in adminDestinations)
+                  DropdownMenuItem(
+                    value: destination.id,
+                    enabled: !_values.asMap().entries.any(
+                      (entry) =>
+                          entry.key != slot && entry.value == destination.id,
+                    ),
+                    child: Text(destination.label),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value == null) return;
+                setState(() => _values[slot] = value);
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => setState(() => _editing = false),
+                child: const Text('Hủy'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: FilledButton(
+                onPressed: () =>
+                    Navigator.pop(context, List<String>.of(_values)),
+                child: const Text('Lưu'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}

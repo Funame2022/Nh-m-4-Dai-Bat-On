@@ -181,6 +181,26 @@ test('đăng nhập không tiết lộ tài khoản có tồn tại khi sai mậ
   assert.doesNotMatch(truyVanGoi.sql, /dang_hoat_dong/);
 });
 
+test('đăng nhập chuẩn hóa email trước khi truy vấn', async () => {
+  let thamSo;
+  hienTai.truyVan = async (_sql, params) => {
+    thamSo = params;
+    return { rows: [] };
+  };
+
+  const response = await fetch(baseUrl + '/api/auth/dang-nhap', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: '  Admin@Example.COM ',
+      matKhau: 'sai-mat-khau',
+    }),
+  });
+
+  assert.equal(response.status, 401);
+  assert.deepEqual(thamSo, ['admin@example.com']);
+});
+
 test('đăng nhập tài khoản bị khóa chỉ báo khóa sau khi mật khẩu đúng', async () => {
   hienTai.truyVan = async (_sql, [email]) => ({
     rows: email === 'missing@example.com'

@@ -59,7 +59,10 @@ function chuanHoaSdt(sdt) {
 // Mỗi ràng buộc duy nhất có thể là email hoặc số điện thoại; báo đúng trường
 // bị trùng thay vì luôn quy về email.
 function guiLoiTrungDuLieu(res, error) {
-  if (error?.constraint === 'nguoi_dung_email_key') {
+  if (
+    error?.constraint === 'nguoi_dung_email_key' ||
+    error?.constraint === 'nguoi_dung_email_ci_key'
+  ) {
     return res.status(409).json({ loi: 'Email đã được sử dụng' });
   }
   if (error?.constraint === 'nguoi_dung_sdt_key') {

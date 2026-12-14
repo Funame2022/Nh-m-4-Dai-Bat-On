@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS nguoi_dung (
   tao_luc TIMESTAMP DEFAULT NOW()
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS nguoi_dung_email_ci_key
+  ON nguoi_dung (lower(btrim(email)));
+
 CREATE TABLE IF NOT EXISTS tai_xe (
   id SERIAL PRIMARY KEY,
   nguoi_dung_id INT UNIQUE NOT NULL REFERENCES nguoi_dung(id) ON DELETE CASCADE,

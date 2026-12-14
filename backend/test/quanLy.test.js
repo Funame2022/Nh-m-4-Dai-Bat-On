@@ -1842,6 +1842,33 @@ test('POST /phu-huynh bao dung email khi rang buoc email bi vi pham', async () =
   assert.equal(kq.body.loi, 'Email đã được sử dụng');
 });
 
+test('POST /phu-huynh nhận diện email trùng từ unique index không phân biệt hoa thường', async () => {
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql) => {
+      if (/INSERT INTO nguoi_dung/.test(sql)) {
+        const loi = new Error('duplicate key');
+        loi.code = '23505';
+        loi.constraint = 'nguoi_dung_email_ci_key';
+        throw loi;
+      }
+      return { rows: [] };
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/phu-huynh', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: '  PHUHUYNH@Example.COM ',
+      matKhau: 'MatKhauMoi123!',
+      hoTen: 'Phụ Huynh',
+      hocSinhIds: [],
+    }),
+  });
+
+  assert.equal(kq.status, 409);
+  assert.equal(kq.body.loi, 'Email đã được sử dụng');
+});
+
 test('POST /phu-huynh chuan hoa email va bo trong so dien thoai', async () => {
   const daGoi = [];
   hienTai.trongGiaoDich = async (callback) => callback({

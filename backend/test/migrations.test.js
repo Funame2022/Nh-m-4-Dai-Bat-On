@@ -83,7 +83,7 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   assert.match(migrationPhanCong[0], /'ASSIGNMENT_CREATED', 'ASSIGNMENT_CHANGED'/);
   assert.match(migrationPhanCong[0], /khoa_chong_trung VARCHAR\(200\) NOT NULL UNIQUE/);
   assert.match(migrationPhanCong[0], /idx_thong_bao_nhan_vien_nguoi_nhan/);
-  assert.equal(daApDung.size, 9);
+  assert.equal(daApDung.size, 10);
   assert.equal(cacKhoa.length, 4);
   assert.equal(cacKhoa[0], 'lock:731082145');
   assert.equal(cacKhoa[3], 'unlock:731082145');
@@ -98,6 +98,10 @@ test('schema.sql dong bo rang buoc composite va trigger bao ve diem danh', () =>
     /FOREIGN KEY \(diem_dung_id, tuyen_id\) REFERENCES diem_dung\(id, tuyen_id\)/,
   );
   assert.match(schema, /dang_hoat_dong BOOLEAN NOT NULL DEFAULT TRUE/);
+  assert.match(
+    schema,
+    /CREATE UNIQUE INDEX IF NOT EXISTS nguoi_dung_email_ci_key\s+ON nguoi_dung \(lower\(btrim\(email\)\)\)/,
+  );
   assert.match(schema, /da_chap_nhan BOOLEAN NOT NULL DEFAULT FALSE/);
   assert.match(schema, /nguoi_dung_id INT REFERENCES nguoi_dung\(id\)/);
   assert.match(schema, /CREATE TRIGGER trg_kiem_tra_diem_danh_thuoc_chuyen/);
@@ -113,4 +117,18 @@ test('schema.sql dong bo rang buoc composite va trigger bao ve diem danh', () =>
   assert.match(schema, /phien_ban_phan_cong INT NOT NULL DEFAULT 1/);
   assert.match(schema, /CREATE TABLE IF NOT EXISTS thong_bao_nhan_vien/);
   assert.match(schema, /'ASSIGNMENT_CREATED', 'ASSIGNMENT_CHANGED'/);
+});
+
+test('migration chặn email trùng sau khi chuẩn hóa và tạo unique index không phân biệt hoa thường', () => {
+  const migration = fs.readFileSync(
+    path.resolve(__dirname, '../migrations/010_case_insensitive_user_email.sql'),
+    'utf8',
+  );
+
+  assert.match(migration, /GROUP BY lower\(btrim\(email\)\)[\s\S]*HAVING count\(\*\) > 1/);
+  assert.match(migration, /RAISE EXCEPTION[\s\S]*normalized duplicate emails/);
+  assert.match(
+    migration,
+    /CREATE UNIQUE INDEX IF NOT EXISTS nguoi_dung_email_ci_key\s+ON nguoi_dung \(lower\(btrim\(email\)\)\)/,
+  );
 });

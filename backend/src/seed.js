@@ -70,7 +70,7 @@ async function napDuLieuMau(matKhau) {
     const userIds = {};
     for (const [email, hoTen, sdt, vaiTro] of DS_NGUOI_DUNG) {
       const hienCo = await client.query(
-        'SELECT id, vai_tro, dang_hoat_dong FROM nguoi_dung WHERE email = $1',
+        'SELECT id, vai_tro, dang_hoat_dong FROM nguoi_dung WHERE lower(btrim(email)) = $1',
         [email],
       );
       if (hienCo.rows[0]) {

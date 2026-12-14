@@ -33,7 +33,7 @@ router.post('/dang-nhap', async (req, res) => {
       return guiLoi(res, 400, 'DU_LIEU_KHONG_HOP_LE', 'Ứng dụng đăng nhập không hợp lệ.');
     }
     const kq = await truyVan(
-      'SELECT * FROM nguoi_dung WHERE email = $1',
+      'SELECT * FROM nguoi_dung WHERE lower(btrim(email)) = $1',
       [email.trim().toLowerCase()],
     );
     const user = kq.rows[0];

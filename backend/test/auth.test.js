@@ -201,6 +201,39 @@ test('đăng nhập chuẩn hóa email trước khi truy vấn', async () => {
   assert.deepEqual(thamSo, ['admin@example.com']);
 });
 
+test('đăng nhập tìm được email legacy có chữ hoa và khoảng trắng', async () => {
+  let sqlTruyVan;
+  hienTai.truyVan = async (sql, [email]) => {
+    sqlTruyVan = sql;
+    if (!/lower\(btrim\(email\)\)\s*=\s*\$1/.test(sql) || email !== 'admin@example.com') {
+      return { rows: [] };
+    }
+    return {
+      rows: [{
+        id: 12,
+        email: '  Admin@Example.COM  ',
+        mat_khau_hash: hashCu,
+        ho_ten: 'Quản trị viên',
+        sdt: null,
+        vai_tro: 'QUAN_LY',
+        dang_hoat_dong: true,
+      }],
+    };
+  };
+
+  const response = await fetch(baseUrl + '/api/auth/dang-nhap', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: '  Admin@Example.COM ',
+      matKhau: matKhauCu,
+    }),
+  });
+
+  assert.equal(response.status, 200);
+  assert.match(sqlTruyVan, /lower\(btrim\(email\)\)\s*=\s*\$1/);
+});
+
 test('đăng nhập tài khoản bị khóa chỉ báo khóa sau khi mật khẩu đúng', async () => {
   hienTai.truyVan = async (_sql, [email]) => ({
     rows: email === 'missing@example.com'

@@ -51,7 +51,7 @@ beforeEach(() => {
   trangThai.soLanGiaoDich = 0;
   trangThai.daDongPool = false;
   trangThai.query = async (sql) => {
-    if (/SELECT id, vai_tro, dang_hoat_dong FROM nguoi_dung WHERE email = \$1/.test(sql)) {
+    if (/SELECT id, vai_tro, dang_hoat_dong FROM nguoi_dung WHERE lower\(btrim\(email\)\) = \$1/.test(sql)) {
       return { rows: [] };
     }
     return { rows: [{ id: 1 }] };
@@ -65,7 +65,7 @@ function taoDbDiemDungGiaLap(dsBanDau) {
   trangThai.query = async (sql, params = []) => {
     const lenh = sql.replace(/\s+/g, ' ').trim();
 
-    if (/SELECT id, vai_tro, dang_hoat_dong FROM nguoi_dung WHERE email = \$1/.test(lenh)) {
+    if (/SELECT id, vai_tro, dang_hoat_dong FROM nguoi_dung WHERE lower\(btrim\(email\)\) = \$1/.test(lenh)) {
       return { rows: [] };
     }
 
@@ -408,7 +408,7 @@ test('main tu choi thieu opt-in hoac mat khau truoc giao dich', async () => {
 
 function cauHinhTaiKhoanHienCo(banGhiTheoEmail) {
   trangThai.query = async (sql, params = []) => {
-    if (/SELECT id, vai_tro, dang_hoat_dong FROM nguoi_dung WHERE email = \$1/.test(sql)) {
+    if (/SELECT id, vai_tro, dang_hoat_dong FROM nguoi_dung WHERE lower\(btrim\(email\)\) = \$1/.test(sql)) {
       const banGhi = banGhiTheoEmail[params[0]];
       return { rows: banGhi ? [banGhi] : [] };
     }

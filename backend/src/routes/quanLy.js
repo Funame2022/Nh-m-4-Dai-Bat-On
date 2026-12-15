@@ -45,9 +45,13 @@ function laGioHopLe(giaTri) {
 
 function ganGioTheoChieu(diem, chieu = 'DON_SANG') {
   if (!diem) return diem;
-  const legacy = diem.gio_du_kien ?? null;
-  const don = diem.gio_du_kien_don_sang ?? legacy;
-  const tra = diem.gio_du_kien_tra_chieu ?? legacy;
+  const chuanHoa = (value) => {
+    if (typeof value !== 'string') return value ?? null;
+    return /^\d{2}:\d{2}/.test(value) ? value.slice(0, 5) : value;
+  };
+  const legacy = chuanHoa(diem.gio_du_kien);
+  const don = chuanHoa(diem.gio_du_kien_don_sang ?? legacy);
+  const tra = chuanHoa(diem.gio_du_kien_tra_chieu ?? legacy);
   const laTra = chieu === 'TRA_CHIEU' || chieu === 'TRA';
   return {
     ...diem,

@@ -6,6 +6,7 @@ const { truyVan, pool } = require('./db');
 const { ganKenhGiamSat } = require('./giamSatSocket');
 const { apDungMigrations } = require('./migrations');
 const { ganMaLoiChoPhanHoi, guiLoi } = require('./apiErrors');
+const { batDauOutboxNeuCauHinh } = require('./outboxWorker');
 
 const app = express();
 app.use(cors());
@@ -30,10 +31,12 @@ app.get('/health', async (req, res) => {
 });
 
 app.use('/api/auth', require('./routes/auth'));
+app.use('/api/quan-ly/dia-diem', require('./routes/goongMaps'));
 app.use('/api/quan-ly', require('./routes/quanLy'));
 app.use('/api/van-hanh', require('./routes/vanHanh'));
 app.use('/api/phu-huynh', require('./routes/phuHuynh'));
 app.use('/api/phu-huynh', require('./routes/thongBao'));
+app.use('/api/thong-bao', require('./routes/thongBaoChung'));
 app.get('/', (req, res) => {
   res.json({
     name: 'BusCare API - De 07 (Nhom Tu Dai Bat On)',
@@ -62,7 +65,10 @@ const PORT = process.env.PORT || 3000;
 const server = http.createServer(app);
 ganKenhGiamSat(server);
 apDungMigrations(pool)
-  .then(() => server.listen(PORT, () => console.log('Server dang chay tai cong ' + PORT)))
+  .then(() => {
+    batDauOutboxNeuCauHinh(pool);
+    server.listen(PORT, () => console.log('Server dang chay tai cong ' + PORT));
+  })
   .catch(async (error) => {
     console.error('Khong the cap nhat co so du lieu:', error.message);
     await pool.end();

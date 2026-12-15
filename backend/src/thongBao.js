@@ -1,3 +1,5 @@
+const { taoOutboxTuThongBaoCu } = require('./thongBaoHeThong');
+
 const CAC_LOAI = Object.freeze({
   TRIP_STARTED: {
     title: 'Chuyến xe đã bắt đầu',
@@ -17,7 +19,11 @@ const CAC_LOAI = Object.freeze({
   },
 });
 
-const CAC_LOAI_THONG_BAO = Object.freeze(Object.keys(CAC_LOAI));
+const CAC_LOAI_THONG_BAO = Object.freeze([
+  ...Object.keys(CAC_LOAI),
+  'ABSENCE_APPROVED',
+  'ABSENCE_REJECTED',
+]);
 
 async function taoThongBaoChoChuyen(db, { chuyenId, loai, hocSinhId = null }) {
   const mau = CAC_LOAI[loai];
@@ -42,6 +48,7 @@ async function taoThongBaoChoChuyen(db, { chuyenId, loai, hocSinhId = null }) {
         $3 <> 'TRIP_STARTED' OR NOT EXISTS (
           SELECT 1 FROM bao_nghi bn
           WHERE bn.hoc_sinh_id = hs.id AND bn.ngay = cd.ngay
+            AND bn.trang_thai <> 'REJECTED'
         )
       )
       AND (
@@ -55,12 +62,13 @@ async function taoThongBaoChoChuyen(db, { chuyenId, loai, hocSinhId = null }) {
   `, [chuyenId, hocSinhId, loai]);
 
   for (const nguoi of nguoiNhan.rows) {
-    await db.query(`
+    const kq = await db.query(`
       INSERT INTO thong_bao (
         nguoi_nhan_id, hoc_sinh_id, chuyen_di_id, loai_su_kien,
         tieu_de, noi_dung, khoa_chong_trung
       ) VALUES ($1, $2, $3, $4, $5, $6, $7)
       ON CONFLICT (khoa_chong_trung) DO NOTHING
+      RETURNING id
     `, [
       nguoi.phu_huynh_id,
       nguoi.hoc_sinh_id,
@@ -70,6 +78,23 @@ async function taoThongBaoChoChuyen(db, { chuyenId, loai, hocSinhId = null }) {
       mau.body(nguoi.ho_ten, nguoi.ten_tuyen),
       `${nguoi.phu_huynh_id}:${chuyenId}:${nguoi.hoc_sinh_id}:${loai}`,
     ]);
+    const daChen = kq.rows?.[0];
+    if (daChen?.id) {
+      await taoOutboxTuThongBaoCu(db, {
+        loaiNguon: 'PHU_HUYNH',
+        nguonId: daChen.id,
+        nguoiNhanId: nguoi.phu_huynh_id,
+        vaiTro: 'PHU_HUYNH',
+        loaiSuKien: loai,
+        tieuDe: mau.title,
+        noiDung: mau.body(nguoi.ho_ten, nguoi.ten_tuyen),
+        duLieu: {
+          manHinh: 'hocSinh',
+          hocSinhId: nguoi.hoc_sinh_id,
+          chuyenDiId: chuyenId,
+        },
+      });
+    }
   }
 }
 

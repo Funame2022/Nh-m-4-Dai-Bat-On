@@ -62,9 +62,26 @@ CREATE TABLE IF NOT EXISTS diem_dung (
   tuyen_id INT NOT NULL REFERENCES tuyen(id) ON DELETE CASCADE,
   thu_tu INT NOT NULL,
   ten VARCHAR(150) NOT NULL,
-  vi_do DOUBLE PRECISION NOT NULL,
-  kinh_do DOUBLE PRECISION NOT NULL,
+  vi_do DOUBLE PRECISION,
+  kinh_do DOUBLE PRECISION,
   gio_du_kien VARCHAR(10),
+  gio_du_kien_don_sang VARCHAR(5),
+  gio_du_kien_tra_chieu VARCHAR(5),
+  google_place_id VARCHAR(512),
+  goong_place_id VARCHAR(512),
+  dia_chi TEXT,
+  CONSTRAINT diem_dung_vi_tri_hop_le_check CHECK (
+    (vi_do IS NULL AND kinh_do IS NULL)
+    OR (vi_do IS NOT NULL AND kinh_do IS NOT NULL)
+  ),
+  CONSTRAINT diem_dung_google_place_id_khac_rong_check CHECK (
+    google_place_id IS NULL
+    OR (google_place_id <> '' AND google_place_id NOT LIKE '% %')
+  ),
+  CONSTRAINT diem_dung_goong_place_id_khac_rong_check CHECK (
+    goong_place_id IS NULL
+    OR (goong_place_id <> '' AND goong_place_id NOT LIKE '% %')
+  ),
   UNIQUE (id, tuyen_id)
 );
 
@@ -82,6 +99,9 @@ CREATE TABLE IF NOT EXISTS phu_huynh_hoc_sinh (
   quan_he VARCHAR(50) DEFAULT 'PHU_HUYNH',
   PRIMARY KEY (phu_huynh_id, hoc_sinh_id)
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS phu_huynh_hoc_sinh_hoc_sinh_id_key
+  ON phu_huynh_hoc_sinh (hoc_sinh_id);
 
 CREATE TABLE IF NOT EXISTS dang_ky_tuyen (
   hoc_sinh_id INT NOT NULL REFERENCES hoc_sinh(id) ON DELETE CASCADE,
@@ -119,8 +139,13 @@ CREATE TABLE IF NOT EXISTS vi_tri_xe (
   chuyen_di_id INT NOT NULL REFERENCES chuyen_di(id) ON DELETE CASCADE,
   vi_do DOUBLE PRECISION NOT NULL,
   kinh_do DOUBLE PRECISION NOT NULL,
+  do_chinh_xac DOUBLE PRECISION,
+  thoi_diem_do TIMESTAMP,
   thoi_diem TIMESTAMP DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS idx_vi_tri_xe_chuyen_thoi_diem
+  ON vi_tri_xe (chuyen_di_id, thoi_diem DESC);
 
 CREATE TABLE IF NOT EXISTS bao_nghi (
   id SERIAL PRIMARY KEY,
@@ -129,6 +154,8 @@ CREATE TABLE IF NOT EXISTS bao_nghi (
   ly_do TEXT,
   tao_boi INT REFERENCES nguoi_dung(id),
   da_chap_nhan BOOLEAN NOT NULL DEFAULT FALSE,
+  trang_thai VARCHAR(20) NOT NULL DEFAULT 'PENDING'
+    CHECK (trang_thai IN ('PENDING', 'APPROVED', 'REJECTED')),
   duyet_boi INT REFERENCES nguoi_dung(id),
   duyet_luc TIMESTAMP,
   UNIQUE (hoc_sinh_id, ngay)
@@ -157,7 +184,12 @@ CREATE INDEX IF NOT EXISTS idx_don_nghi_trang_thai
 CREATE TABLE IF NOT EXISTS thong_bao_cai_dat (
   nguoi_dung_id INT NOT NULL REFERENCES nguoi_dung(id) ON DELETE CASCADE,
   loai_su_kien VARCHAR(30) NOT NULL CHECK (
-    loai_su_kien IN ('TRIP_STARTED', 'STUDENT_BOARDED', 'STUDENT_DROPPED_OFF', 'TRIP_COMPLETED')
+    loai_su_kien IN (
+      'TRIP_STARTED', 'STUDENT_BOARDED', 'STUDENT_DROPPED_OFF', 'TRIP_COMPLETED',
+      'ASSIGNMENT_CREATED', 'ASSIGNMENT_CHANGED',
+      'LEAVE_REQUEST_CREATED', 'LEAVE_APPROVED', 'LEAVE_REJECTED',
+      'ABSENCE_REPORT_CREATED', 'ABSENCE_APPROVED', 'ABSENCE_REJECTED'
+    )
   ),
   bat BOOLEAN NOT NULL DEFAULT TRUE,
   cap_nhat_luc TIMESTAMP NOT NULL DEFAULT NOW(),
@@ -168,15 +200,19 @@ CREATE TABLE IF NOT EXISTS thong_bao (
   id BIGSERIAL PRIMARY KEY,
   nguoi_nhan_id INT NOT NULL REFERENCES nguoi_dung(id) ON DELETE CASCADE,
   hoc_sinh_id INT NOT NULL REFERENCES hoc_sinh(id) ON DELETE CASCADE,
-  chuyen_di_id INT NOT NULL REFERENCES chuyen_di(id) ON DELETE CASCADE,
+  chuyen_di_id INT REFERENCES chuyen_di(id) ON DELETE CASCADE,
   loai_su_kien VARCHAR(30) NOT NULL CHECK (
-    loai_su_kien IN ('TRIP_STARTED', 'STUDENT_BOARDED', 'STUDENT_DROPPED_OFF', 'TRIP_COMPLETED')
+    loai_su_kien IN (
+      'TRIP_STARTED', 'STUDENT_BOARDED', 'STUDENT_DROPPED_OFF', 'TRIP_COMPLETED',
+      'ABSENCE_APPROVED', 'ABSENCE_REJECTED'
+    )
   ),
   tieu_de VARCHAR(160) NOT NULL,
   noi_dung TEXT NOT NULL,
   khoa_chong_trung VARCHAR(180) NOT NULL UNIQUE,
   tao_luc TIMESTAMP NOT NULL DEFAULT NOW(),
-  da_doc_luc TIMESTAMP
+  da_doc_luc TIMESTAMP,
+  xoa_luc TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS idx_thong_bao_nguoi_nhan_id
@@ -197,6 +233,77 @@ CREATE TABLE IF NOT EXISTS thong_bao_nhan_vien (
 
 CREATE INDEX IF NOT EXISTS idx_thong_bao_nhan_vien_nguoi_nhan
   ON thong_bao_nhan_vien (nguoi_nhan_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS thiet_bi_thong_bao (
+  id BIGSERIAL PRIMARY KEY,
+  nguoi_dung_id INT NOT NULL REFERENCES nguoi_dung(id) ON DELETE CASCADE,
+  fid VARCHAR(512) NOT NULL,
+  ung_dung VARCHAR(10) NOT NULL CHECK (ung_dung IN ('ADMIN', 'CLIENT')),
+  nen_tang VARCHAR(12) NOT NULL DEFAULT 'ANDROID'
+    CHECK (nen_tang IN ('ANDROID', 'IOS')),
+  loai_dinh_danh VARCHAR(10) NOT NULL DEFAULT 'FID'
+    CHECK (loai_dinh_danh IN ('FID', 'TOKEN')),
+  dang_hoat_dong BOOLEAN NOT NULL DEFAULT TRUE,
+  tao_luc TIMESTAMP NOT NULL DEFAULT NOW(),
+  cap_nhat_luc TIMESTAMP NOT NULL DEFAULT NOW(),
+  UNIQUE (fid, ung_dung)
+);
+
+CREATE INDEX IF NOT EXISTS idx_thiet_bi_thong_bao_nguoi_nhan
+  ON thiet_bi_thong_bao (nguoi_dung_id, ung_dung, dang_hoat_dong);
+
+CREATE TABLE IF NOT EXISTS thong_bao_he_thong (
+  id BIGSERIAL PRIMARY KEY,
+  nguoi_nhan_id INT NOT NULL REFERENCES nguoi_dung(id) ON DELETE CASCADE,
+  loai_su_kien VARCHAR(40) NOT NULL,
+  tieu_de VARCHAR(160) NOT NULL,
+  noi_dung TEXT NOT NULL,
+  du_lieu JSONB NOT NULL DEFAULT '{}'::jsonb,
+  khoa_chong_trung VARCHAR(220) NOT NULL UNIQUE,
+  tao_luc TIMESTAMP NOT NULL DEFAULT NOW(),
+  da_doc_luc TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_thong_bao_he_thong_nguoi_nhan
+  ON thong_bao_he_thong (nguoi_nhan_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS thong_bao_outbox (
+  id BIGSERIAL PRIMARY KEY,
+  thong_bao_loai VARCHAR(20) NOT NULL
+    CHECK (thong_bao_loai IN ('HE_THONG', 'PHU_HUYNH', 'NHAN_VIEN')),
+  thong_bao_id BIGINT NOT NULL,
+  nguoi_nhan_id INT NOT NULL REFERENCES nguoi_dung(id) ON DELETE CASCADE,
+  ung_dung VARCHAR(10) NOT NULL CHECK (ung_dung IN ('ADMIN', 'CLIENT')),
+  khoa_chong_trung VARCHAR(260) NOT NULL UNIQUE,
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  trang_thai VARCHAR(12) NOT NULL DEFAULT 'PENDING'
+    CHECK (trang_thai IN ('PENDING', 'PROCESSING', 'DISPATCHED', 'SENT', 'FAILED')),
+  so_lan_thu INT NOT NULL DEFAULT 0,
+  lan_thu_tiep_luc TIMESTAMP NOT NULL DEFAULT NOW(),
+  cap_nhat_luc TIMESTAMP NOT NULL DEFAULT NOW(),
+  gui_luc TIMESTAMP,
+  loi_cuoi TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_thong_bao_outbox_cho_gui
+  ON thong_bao_outbox (trang_thai, lan_thu_tiep_luc, id);
+
+CREATE TABLE IF NOT EXISTS thong_bao_gui (
+  id BIGSERIAL PRIMARY KEY,
+  outbox_id BIGINT NOT NULL REFERENCES thong_bao_outbox(id) ON DELETE CASCADE,
+  thiet_bi_id BIGINT NOT NULL REFERENCES thiet_bi_thong_bao(id) ON DELETE CASCADE,
+  trang_thai VARCHAR(12) NOT NULL DEFAULT 'PENDING'
+    CHECK (trang_thai IN ('PENDING', 'PROCESSING', 'SENT', 'FAILED')),
+  so_lan_thu INT NOT NULL DEFAULT 0,
+  lan_thu_tiep_luc TIMESTAMP NOT NULL DEFAULT NOW(),
+  cap_nhat_luc TIMESTAMP NOT NULL DEFAULT NOW(),
+  gui_luc TIMESTAMP,
+  loi_cuoi TEXT,
+  UNIQUE (outbox_id, thiet_bi_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_thong_bao_gui_cho_gui
+  ON thong_bao_gui (trang_thai, lan_thu_tiep_luc, id);
 
 -- Chốt ở tầng dữ liệu: điểm danh chỉ nhận học sinh thuộc chuyến và điểm dừng
 -- thuộc tuyến của chuyến đó.

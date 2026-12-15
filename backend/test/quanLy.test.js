@@ -31,6 +31,7 @@ require.cache[duongDanDb] = {
 };
 
 const quanLyRouter = require('../src/routes/quanLy');
+const goongMaps = require('../src/goongMaps');
 const TOKEN = jwt.sign({ id: 1, vaiTro: 'QUAN_LY' }, process.env.JWT_SECRET, { expiresIn: '1h' });
 
 let server;
@@ -196,7 +197,7 @@ test('PUT diem dung cap nhat thanh cong va giu tuyen_id', async () => {
   assert.equal(kq.body.thu_tu, 4);
 
   const lenhCapNhat = cacLenh.find(({ sql }) => /UPDATE diem_dung/.test(sql));
-  assert.deepEqual(lenhCapNhat.params, [4, 'Cổng phụ', 10.75, 106.68, '07:15', 5, 2]);
+  assert.deepEqual(lenhCapNhat.params, [4, 'Cổng phụ', 10.75, 106.68, true, '07:15', true, '07:15', true, '07:15', null, null, 5, 2]);
 });
 
 test('PUT diem dung tu choi toa do khong hop le', async () => {
@@ -340,7 +341,7 @@ test('POST diem dung them thanh cong', async () => {
   assert.equal(kq.body.id, 8);
   assert.equal(kq.body.tuyen_id, 2);
   const lenhChen = cacLenh.find(({ sql }) => /INSERT INTO diem_dung/.test(sql));
-  assert.deepEqual(lenhChen.params, [2, 4, 'Cổng phụ', 10.75, 106.68, '07:15']);
+  assert.deepEqual(lenhChen.params, [2, 4, 'Cổng phụ', 10.75, 106.68, '07:15', '07:15', '07:15', null, null]);
 });
 
 test('POST diem dung tra 409 khi thu tu bi trung trong tuyen', async () => {
@@ -1150,26 +1151,106 @@ test('POST /dang-ky-tuyen upsert sau khi xac nhan diem dung thuoc tuyen', async 
 });
 
 test('PATCH /bao-nghi/:id/chap-nhan danh dau ro rang de mo khoa ket thuc chuyen', async () => {
-  let daGoi;
-  hienTai.truyVan = async (sql, params) => {
-    daGoi = { sql, params };
-    return {
-      rows: [{
-        id: 5,
-        hoc_sinh_id: 7,
-        ngay: '2026-12-13',
-        da_chap_nhan: true,
-        duyet_boi: 1,
-      }],
-    };
-  };
+  const rows = taoBangBaoNghiGiaLap([
+    {
+      id: 5,
+      hoc_sinh_id: 7,
+      ngay: '2026-12-13',
+      da_chap_nhan: false,
+      trang_thai: 'PENDING',
+    },
+  ]);
 
   const kq = await goi('/api/quan-ly/bao-nghi/5/chap-nhan', { method: 'PATCH' });
 
   assert.equal(kq.status, 200);
   assert.equal(kq.body.da_chap_nhan, true);
-  assert.deepEqual(daGoi.params, [1, '5']);
-  assert.match(daGoi.sql, /SET da_chap_nhan = TRUE/);
+  assert.equal(kq.body.trang_thai, 'APPROVED');
+  assert.equal(rows[0].da_chap_nhan, true);
+  assert.equal(rows[0].trang_thai, 'APPROVED');
+});
+
+function taoBangBaoNghiGiaLap(banDau) {
+  const rows = banDau.map((r) => ({ ...r }));
+  const xuLy = async (sql, params = []) => {
+    if (/FROM bao_nghi bn/.test(sql) && /FOR UPDATE/.test(sql)) {
+      const row = rows.find((r) => String(r.id) === String(params[0]));
+      return { rows: row ? [{ ...row }] : [] };
+    }
+    if (/FROM phu_huynh_hoc_sinh/.test(sql)) return { rows: [] };
+    if (/SELECT ho_ten FROM hoc_sinh/.test(sql)) return { rows: [] };
+    if (/UPDATE bao_nghi\s+SET da_chap_nhan = \$1/.test(sql)) {
+      const row = rows.find((r) => String(r.id) === String(params[params.length - 1]));
+      if (!row) return { rows: [] };
+      row.da_chap_nhan = params[0];
+      row.duyet_boi = params[params.length - 2];
+      if (/trang_thai\s*=\s*\$2/.test(sql)) {
+        row.trang_thai = params[1];
+      }
+      return { rows: [{ ...row }] };
+    }
+    if (/UPDATE bao_nghi\s+SET da_chap_nhan = TRUE/.test(sql)) {
+      const row = rows.find((r) => String(r.id) === String(params[params.length - 1]));
+      if (!row) return { rows: [] };
+      row.da_chap_nhan = true;
+      row.duyet_boi = params[0];
+      if (/trang_thai = 'APPROVED'/.test(sql)) row.trang_thai = 'APPROVED';
+      return { rows: [{ ...row }] };
+    }
+    throw new Error(`SQL khong mong doi: ${sql}`);
+  };
+  hienTai.truyVan = xuLy;
+  hienTai.trongGiaoDich = async (callback) => callback({ query: xuLy });
+  return rows;
+}
+
+test('PATCH /bao-nghi/:id/duyet từ chối lưu REJECTED và không cho chấp nhận lại', async () => {
+  const rows = taoBangBaoNghiGiaLap([
+    {
+      id: 8,
+      hoc_sinh_id: 7,
+      ngay: '2026-12-20',
+      ly_do: 'Ốm',
+      da_chap_nhan: false,
+      trang_thai: 'PENDING',
+    },
+  ]);
+
+  const tuChoi = await goi('/api/quan-ly/bao-nghi/8/duyet', {
+    method: 'PATCH',
+    body: JSON.stringify({ daChapNhan: false }),
+  });
+  assert.equal(tuChoi.status, 200);
+  assert.equal(tuChoi.body.da_chap_nhan, false);
+  assert.equal(tuChoi.body.trang_thai, 'REJECTED');
+  assert.equal(rows[0].trang_thai, 'REJECTED');
+
+  const chapNhanLai = await goi('/api/quan-ly/bao-nghi/8/duyet', {
+    method: 'PATCH',
+    body: JSON.stringify({ daChapNhan: true }),
+  });
+  assert.equal(chapNhanLai.status, 409);
+  assert.equal(rows[0].da_chap_nhan, false);
+  assert.equal(rows[0].trang_thai, 'REJECTED');
+});
+
+test('PATCH /bao-nghi/:id/chap-nhan không thể chấp nhận đơn đã bị từ chối', async () => {
+  const rows = taoBangBaoNghiGiaLap([
+    {
+      id: 8,
+      hoc_sinh_id: 7,
+      ngay: '2026-12-20',
+      ly_do: 'Ốm',
+      da_chap_nhan: false,
+      trang_thai: 'REJECTED',
+    },
+  ]);
+
+  const kq = await goi('/api/quan-ly/bao-nghi/8/chap-nhan', { method: 'PATCH' });
+
+  assert.equal(kq.status, 409);
+  assert.equal(rows[0].da_chap_nhan, false);
+  assert.equal(rows[0].trang_thai, 'REJECTED');
 });
 
 // ================= PHÂN CÔNG NHÂN SỰ ĐANG HOẠT ĐỘNG =================
@@ -1764,6 +1845,9 @@ test('POST /phu-huynh tao tai khoan va lien ket hoc sinh, khong tra hash', async
 test('POST /phu-huynh tra 409 khi email da ton tai', async () => {
   hienTai.trongGiaoDich = async (callback) => callback({
     query: async (sql) => {
+      if (/SELECT id FROM hoc_sinh WHERE id = ANY/.test(sql)) {
+        return { rows: [{ id: 8 }] };
+      }
       if (/INSERT INTO nguoi_dung/.test(sql)) {
         const loi = new Error('duplicate key');
         loi.code = '23505';
@@ -1840,6 +1924,47 @@ test('POST /phu-huynh bao dung email khi rang buoc email bi vi pham', async () =
 
   assert.equal(kq.status, 409);
   assert.equal(kq.body.loi, 'Email đã được sử dụng');
+});
+
+test('POST /phu-huynh tra 409 khi hoc sinh da thuoc phu huynh khac', async () => {
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql) => {
+      if (/SELECT id FROM hoc_sinh WHERE id = ANY/.test(sql)) {
+        return { rows: [{ id: 8 }] };
+      }
+      if (/INSERT INTO nguoi_dung/.test(sql)) {
+        return {
+          rows: [{
+            id: 41,
+            email: 'ph2@example.com',
+            ho_ten: 'Phụ Huynh 2',
+            sdt: null,
+            dang_hoat_dong: true,
+          }],
+        };
+      }
+      if (/INSERT INTO phu_huynh_hoc_sinh/.test(sql)) {
+        const loi = new Error('duplicate key');
+        loi.code = '23505';
+        loi.constraint = 'phu_huynh_hoc_sinh_hoc_sinh_id_key';
+        throw loi;
+      }
+      return { rows: [] };
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/phu-huynh', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'ph2@example.com',
+      matKhau: 'MatKhauMoi123!',
+      hoTen: 'Phụ Huynh 2',
+      hocSinhIds: [8],
+    }),
+  });
+
+  assert.equal(kq.status, 409);
+  assert.equal(kq.body.loi, 'Học sinh đã được liên kết với tài khoản phụ huynh khác');
 });
 
 test('POST /phu-huynh nhận diện email trùng từ unique index không phân biệt hoa thường', async () => {
@@ -1962,6 +2087,44 @@ test('PUT /phu-huynh cap nhat ho so va thay lien ket trong mot giao dich', async
   assert.ok(cacLenh.some(({ sql }) => /DELETE FROM phu_huynh_hoc_sinh/.test(sql)));
 });
 
+test('PUT /phu-huynh tra 409 khi hoc sinh da thuoc phu huynh khac', async () => {
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql) => {
+      if (/SELECT id FROM nguoi_dung/.test(sql)) return { rows: [{ id: 40 }] };
+      if (/SELECT id FROM hoc_sinh WHERE id = ANY/.test(sql)) {
+        return { rows: [{ id: 8 }] };
+      }
+      if (/UPDATE nguoi_dung/.test(sql)) {
+        return {
+          rows: [{
+            id: 40,
+            email: 'ph@example.com',
+            ho_ten: 'Tên mới',
+            sdt: '0909',
+            dang_hoat_dong: true,
+          }],
+        };
+      }
+      if (/DELETE FROM phu_huynh_hoc_sinh/.test(sql)) return { rows: [] };
+      if (/INSERT INTO phu_huynh_hoc_sinh/.test(sql)) {
+        const loi = new Error('duplicate key');
+        loi.code = '23505';
+        loi.constraint = 'phu_huynh_hoc_sinh_hoc_sinh_id_key';
+        throw loi;
+      }
+      return { rows: [] };
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/phu-huynh/40', {
+    method: 'PUT',
+    body: JSON.stringify({ hoTen: 'Tên mới', sdt: '0909', hocSinhIds: [8] }),
+  });
+
+  assert.equal(kq.status, 409);
+  assert.equal(kq.body.loi, 'Học sinh đã được liên kết với tài khoản phụ huynh khác');
+});
+
 test('DELETE /phu-huynh vo hieu hoa va giu lien ket hoc sinh', async () => {
   const cacLenh = [];
   hienTai.trongGiaoDich = async (callback) => callback({
@@ -2023,6 +2186,7 @@ test('PATCH /nghi-phep/:id/duyet duyet don PENDING khi khong co chuyen xung dot'
           }],
         };
       }
+      if (/FROM nguoi_dung\s+WHERE id = ANY/.test(sql)) return { rows: [] };
       throw new Error(`SQL khong mong doi: ${sql}`);
     },
   });
@@ -2108,4 +2272,173 @@ test('POST /chuyen-di tu choi tao chuyen khi nhan su co nghi phep da duyet', asy
   assert.equal(kq.status, 409, JSON.stringify(kq.body));
   assert.match(kq.body.loi, /nghỉ phép/);
   assert.ok(!cacLenh.some(({ sql }) => /INSERT INTO chuyen_di/.test(sql)));
+});
+
+test('POST diem dung chi gui placeId tra cuu Goong va luu toa do/dia chi', async () => {
+  const layChiTietGoc = goongMaps.layChiTietDiaDiem;
+  const cacLenh = [];
+  let placeIdDaTraCuu = null;
+  try {
+    goongMaps.layChiTietDiaDiem = async (placeId) => {
+      placeIdDaTraCuu = placeId;
+      return {
+        placeId,
+        diaChi: '1 Đường Ví Dụ, Quận 1, TP.HCM',
+        viDo: 10.7769,
+        kinhDo: 106.7009,
+      };
+    };
+    hienTai.trongGiaoDich = async (callback) => callback({
+      query: async (sql, params) => {
+        cacLenh.push({ sql, params });
+        if (/FROM tuyen WHERE id = \$1 FOR UPDATE/.test(sql)) return { rows: [{ id: 2 }] };
+        if (/SELECT id FROM diem_dung WHERE tuyen_id/.test(sql)) return { rows: [] };
+        if (/INSERT INTO diem_dung/.test(sql)) {
+          return {
+            rows: [{
+              id: 12,
+              tuyen_id: 2,
+              thu_tu: 4,
+              ten: 'Điểm Goong',
+              vi_do: 10.7769,
+              kinh_do: 106.7009,
+              gio_du_kien: null,
+              google_place_id: null,
+              goong_place_id: 'goong-place-1',
+              dia_chi: '1 Đường Ví Dụ, Quận 1, TP.HCM',
+            }],
+          };
+        }
+        throw new Error(`SQL khong mong doi: ${sql}`);
+      },
+    });
+
+    const kq = await goi('/api/quan-ly/tuyen/2/diem-dung', {
+      method: 'POST',
+      body: JSON.stringify({
+        thuTu: 4,
+        ten: 'Điểm Goong',
+        placeId: 'goong-place-1',
+      }),
+    });
+
+    assert.equal(kq.status, 201);
+    assert.equal(placeIdDaTraCuu, 'goong-place-1');
+    assert.equal(kq.body.goong_place_id, 'goong-place-1');
+    assert.equal(kq.body.vi_do, 10.7769);
+    assert.equal(kq.body.kinh_do, 106.7009);
+    assert.equal(kq.body.dia_chi, '1 Đường Ví Dụ, Quận 1, TP.HCM');
+    const lenhChen = cacLenh.find(({ sql }) => /INSERT INTO diem_dung/.test(sql));
+    assert.deepEqual(
+      lenhChen.params,
+      [2, 4, 'Điểm Goong', 10.7769, 106.7009, null, null, null, 'goong-place-1', '1 Đường Ví Dụ, Quận 1, TP.HCM'],
+    );
+  } finally {
+    goongMaps.layChiTietDiaDiem = layChiTietGoc;
+  }
+});
+
+test('GET diem dung chi tra cuu Goong cho dong co goong_place_id va khong co toa do', async () => {
+  const layChiTietGoc = goongMaps.layChiTietDiaDiem;
+  const daTraCuu = [];
+  try {
+    goongMaps.layChiTietDiaDiem = async (placeId) => {
+      daTraCuu.push(placeId);
+      return {
+        placeId,
+        diaChi: 'Cổng trường, Quận 10',
+        viDo: 10.7725,
+        kinhDo: 106.698,
+      };
+    };
+    hienTai.truyVan = async () => ({
+      rows: [
+        { id: 1, tuyen_id: 2, ten: 'Điểm cũ', vi_do: 10.5, kinh_do: 106.7, google_place_id: null, goong_place_id: null, dia_chi: null },
+        { id: 2, tuyen_id: 2, ten: 'Điểm Goong', vi_do: null, kinh_do: null, google_place_id: null, goong_place_id: 'goong-place-2', dia_chi: null },
+        { id: 3, tuyen_id: 2, ten: 'Điểm Google cũ', vi_do: null, kinh_do: null, google_place_id: 'legacy-google', goong_place_id: null, dia_chi: null },
+      ],
+    });
+
+    const kq = await goi('/api/quan-ly/tuyen/2/diem-dung');
+
+    assert.equal(kq.status, 200);
+    assert.deepEqual(daTraCuu, ['goong-place-2']);
+    assert.equal(kq.body[0].vi_do, 10.5);
+    assert.equal(kq.body[1].vi_do, 10.7725);
+    assert.equal(kq.body[1].kinh_do, 106.698);
+    assert.equal(kq.body[1].dia_chi, 'Cổng trường, Quận 10');
+    assert.equal(kq.body[2].vi_do, null);
+  } finally {
+    goongMaps.layChiTietDiaDiem = layChiTietGoc;
+  }
+});
+
+test('POST diem dung nhan placeId cung toa do/dia chi va khong goi lai Goong', async () => {
+  const layChiTietGoc = goongMaps.layChiTietDiaDiem;
+  let daGoiGoong = false;
+  try {
+    goongMaps.layChiTietDiaDiem = async () => {
+      daGoiGoong = true;
+      throw new Error('khong duoc goi Goong');
+    };
+    hienTai.trongGiaoDich = async (callback) => callback({
+      query: async (sql) => {
+        if (/FROM tuyen WHERE id = \$1 FOR UPDATE/.test(sql)) return { rows: [{ id: 2 }] };
+        if (/SELECT id FROM diem_dung WHERE tuyen_id/.test(sql)) return { rows: [] };
+        if (/INSERT INTO diem_dung/.test(sql)) {
+          return {
+            rows: [{
+              id: 13,
+              tuyen_id: 2,
+              thu_tu: 4,
+              ten: 'Điểm Goong',
+              vi_do: 10.7769,
+              kinh_do: 106.7009,
+              gio_du_kien: null,
+              goong_place_id: 'goong-place-3',
+              dia_chi: '1 Đường Ví Dụ, Quận 1',
+            }],
+          };
+        }
+        throw new Error(`SQL khong mong doi: ${sql}`);
+      },
+    });
+    const kq = await goi('/api/quan-ly/tuyen/2/diem-dung', {
+      method: 'POST',
+      body: JSON.stringify({
+        thuTu: 4,
+        ten: 'Điểm Goong',
+        viDo: 10.7769,
+        kinhDo: 106.7009,
+        placeId: 'goong-place-3',
+        diaChi: '1 Đường Ví Dụ, Quận 1',
+      }),
+    });
+    assert.equal(kq.status, 201);
+    assert.equal(daGoiGoong, false);
+    assert.equal(kq.body.goong_place_id, 'goong-place-3');
+    assert.equal(kq.body.dia_chi, '1 Đường Ví Dụ, Quận 1');
+  } finally {
+    goongMaps.layChiTietDiaDiem = layChiTietGoc;
+  }
+});
+
+test('POST diem dung tu choi placeId khong hop le truoc khi ghi DB', async () => {
+  let daGiaoDich = false;
+  hienTai.trongGiaoDich = async () => {
+    daGiaoDich = true;
+    throw new Error('khong duoc mo giao dich');
+  };
+  const kq = await goi('/api/quan-ly/tuyen/2/diem-dung', {
+    method: 'POST',
+    body: JSON.stringify({
+      thuTu: 4,
+      ten: 'Điểm Không Hợp Lệ',
+      viDo: 10.7769,
+      kinhDo: 106.7009,
+      placeId: 'co khoang trang',
+    }),
+  });
+  assert.equal(kq.status, 400);
+  assert.equal(daGiaoDich, false);
 });

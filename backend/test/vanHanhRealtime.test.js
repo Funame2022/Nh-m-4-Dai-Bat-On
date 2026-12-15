@@ -251,6 +251,71 @@ test('API GPS từ chối tọa độ ngoài phạm vi trước khi truy vấn h
   assert.equal(cacLenh.length, 0);
 });
 
+test('API GPS lưu độ chính xác và thời điểm đo khi được cung cấp', async () => {
+  const cacLenh = [];
+  hienTai.truyVan = async (sql, params) => {
+    cacLenh.push({ sql, params });
+    return {
+      rows: [{
+        id: 42,
+        chuyen_di_id: 7,
+        vi_do: 10.7725,
+        kinh_do: 106.698,
+        do_chinh_xac: 8.5,
+        thoi_diem_do: '2026-11-17T10:19:55.000Z',
+        thoi_diem: '2026-11-17T10:20:00.000Z',
+      }],
+    };
+  };
+
+  const response = await fetch(`${baseUrl}/api/van-hanh/chuyen/7/vi-tri`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${taoToken()}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      viDo: 10.7725,
+      kinhDo: 106.698,
+      doChinhXac: 8.5,
+      thoiDiemDo: '2026-11-17T10:19:55.000Z',
+    }),
+  });
+
+  assert.equal(response.status, 201);
+  const insert = cacLenh.find(({ sql }) => /INSERT INTO vi_tri_xe/.test(sql));
+  assert.ok(insert);
+  assert.match(insert.sql, /do_chinh_xac/);
+  assert.match(insert.sql, /thoi_diem_do/);
+  assert.deepEqual(insert.params.slice(3), [8.5, '2026-11-17T10:19:55.000Z']);
+});
+
+test('API GPS từ chối độ chính xác hoặc thời điểm đo không hợp lệ', async () => {
+  let soLanTruyVan = 0;
+  hienTai.truyVan = async () => {
+    soLanTruyVan += 1;
+    return { rows: [] };
+  };
+
+  for (const body of [
+    { viDo: 10.7725, kinhDo: 106.698, doChinhXac: -1 },
+    { viDo: 10.7725, kinhDo: 106.698, doChinhXac: 100001 },
+    { viDo: 10.7725, kinhDo: 106.698, thoiDiemDo: 'khong-phai-ngay' },
+    { viDo: 10.7725, kinhDo: 106.698, thoiDiemDo: '2999-01-01T00:00:00.000Z' },
+  ]) {
+    const response = await fetch(`${baseUrl}/api/van-hanh/chuyen/7/vi-tri`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${taoToken()}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+    assert.equal(response.status, 400);
+  }
+  assert.equal(soLanTruyVan, 0);
+});
+
 test('API GPS không nhận tọa độ cho chuyến chưa chạy và không ghi vị trí', async () => {
   const cacLenh = [];
   hienTai.truyVan = async (sql) => {

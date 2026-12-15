@@ -51,6 +51,37 @@ beforeEach(() => {
   };
 });
 
+test('GET chuyen-hom-nay chi doc cac chuyen da tao, khong tu tao du lieu', async () => {
+  const ngay = new Date().toISOString().slice(0, 10);
+  const chuyen = {
+    id: 31,
+    tuyen_id: 4,
+    ngay,
+    chieu: 'DON_SANG',
+    trang_thai: 'CHUA_CHAY',
+  };
+  hienTai.truyVan = async (sql, params) => {
+    cacTruyVan.push({ sql, params });
+    return { rows: [chuyen] };
+  };
+
+  const response = await goi(
+    `/api/van-hanh/chuyen-hom-nay?ngay=${ngay}`,
+    10,
+    'TAI_XE',
+  );
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body, [chuyen]);
+  assert.equal(cacTruyVan.length, 1);
+  assert.match(cacTruyVan[0].sql, /SELECT cd\.\*/);
+  assert.doesNotMatch(
+    cacTruyVan[0].sql,
+    /INSERT|UPDATE|DELETE|FOR UPDATE|pg_advisory_xact_lock/i,
+  );
+  assert.deepEqual(cacTruyVan[0].params, [10, 'TAI_XE', ngay]);
+});
+
 async function goi(duongDan, id, vaiTro) {
   const response = await fetch(`${baseUrl}${duongDan}`, {
     headers: { Authorization: `Bearer ${token(id, vaiTro)}` },
@@ -58,8 +89,19 @@ async function goi(duongDan, id, vaiTro) {
   return { status: response.status, body: await response.json() };
 }
 
-test('tạo các ca còn thiếu cho tuyến được giao khi tài xế hoặc bảo mẫu tải ca hôm nay', async () => {
+test('GET chuyen-hom-nay chi liet ke chuyen da tao cho nhan vien duoc giao', async () => {
   const ngay = new Date().toISOString().slice(0, 10);
+  const chuyen = {
+    id: 31,
+    tuyen_id: 4,
+    ngay,
+    chieu: 'DON_SANG',
+    trang_thai: 'CHUA_CHAY',
+  };
+  hienTai.truyVan = async (sql, params) => {
+    cacTruyVan.push({ sql, params });
+    return { rows: [chuyen] };
+  };
 
   for (const [id, vaiTro] of [[10, 'TAI_XE'], [20, 'BAO_MAU']]) {
     cacTruyVan.length = 0;
@@ -70,33 +112,19 @@ test('tạo các ca còn thiếu cho tuyến được giao khi tài xế hoặc 
     );
 
     assert.equal(response.status, 200);
-    assert.deepEqual(response.body, []);
-    assert.equal(cacTruyVan.length, 4);
-    assert.match(cacTruyVan[0].sql, /pg_advisory_xact_lock/);
-    assert.match(cacTruyVan[1].sql, /SELECT t\.id/);
-    assert.match(cacTruyVan[1].sql, /FOR UPDATE OF t/);
-    assert.match(cacTruyVan[2].sql, /INSERT INTO chuyen_di/);
-    assert.match(cacTruyVan[2].sql, /CROSS JOIN \(VALUES \('DON_SANG'\), \('TRA_CHIEU'\)\)/);
-    assert.match(cacTruyVan[2].sql, /AND NOT EXISTS/);
-    assert.doesNotMatch(cacTruyVan[2].sql, /ON CONFLICT \(tuyen_id, ngay, chieu\)/);
-    assert.match(cacTruyVan[2].sql, /tx\.nguoi_dung_id = \$1 OR bm\.nguoi_dung_id = \$1/);
-    assert.match(cacTruyVan[2].sql, /nd_tx\.dang_hoat_dong = TRUE/);
-    assert.match(
-      cacTruyVan[2].sql,
-      /t\.bao_mau_id IS NULL OR nd_bm\.dang_hoat_dong = TRUE/,
+    assert.deepEqual(response.body, [chuyen]);
+    assert.equal(cacTruyVan.length, 1);
+    assert.match(cacTruyVan[0].sql, /SELECT cd\.\*/);
+    assert.match(cacTruyVan[0].sql, /tx\.nguoi_dung_id = \$1 OR bm\.nguoi_dung_id = \$1/);
+    assert.doesNotMatch(
+      cacTruyVan[0].sql,
+      /INSERT|UPDATE|DELETE|FOR UPDATE|pg_advisory_xact_lock/i,
     );
-    assert.match(cacTruyVan[2].sql, /FROM don_nghi dn/);
-    assert.match(cacTruyVan[2].sql, /dn\.trang_thai = 'APPROVED'/);
-    assert.match(cacTruyVan[2].sql, /t\.bao_mau_id IS NOT NULL/);
-    assert.deepEqual(cacTruyVan[0].params, [731082146]);
-    assert.deepEqual(cacTruyVan[1].params, [id, vaiTro]);
-    assert.deepEqual(cacTruyVan[2].params, [id, vaiTro, ngay]);
-    assert.deepEqual(cacTruyVan[3].params, [id, vaiTro, ngay]);
-    assert.match(cacTruyVan[3].sql, /SELECT cd\.\*/);
+    assert.deepEqual(cacTruyVan[0].params, [id, vaiTro, ngay]);
   }
 });
 
-test('không tạo chuyến cho ngày quá khứ và từ chối ngày sai định dạng', async () => {
+test('GET cho phép đọc ngày quá khứ va tu choi ngay sai dinh dang', async () => {
   const quaKhu = await goi(
     '/api/van-hanh/chuyen-hom-nay?ngay=2000-01-01',
     10,
@@ -104,9 +132,11 @@ test('không tạo chuyến cho ngày quá khứ và từ chối ngày sai đị
   );
 
   assert.equal(quaKhu.status, 200);
-  assert.equal(cacTruyVan.length, 4);
-  assert.match(cacTruyVan[2].sql, /COALESCE\(\$3::date, CURRENT_DATE\) >= CURRENT_DATE/);
-  assert.match(cacTruyVan[3].sql, /SELECT cd\.\*/);
+  assert.deepEqual(quaKhu.body, []);
+  assert.equal(cacTruyVan.length, 1);
+  assert.match(cacTruyVan[0].sql, /COALESCE\(\$3::date, CURRENT_DATE\)/);
+  assert.doesNotMatch(cacTruyVan[0].sql, /INSERT|UPDATE|DELETE/i);
+  assert.deepEqual(cacTruyVan[0].params, [10, 'TAI_XE', '2000-01-01']);
 
   cacTruyVan.length = 0;
   const sai = await goi(
@@ -119,45 +149,16 @@ test('không tạo chuyến cho ngày quá khứ và từ chối ngày sai đị
   assert.equal(cacTruyVan.length, 0);
 });
 
-test('tạo ca được cả khi cơ sở dữ liệu không có unique index cho khóa chuyến', async () => {
+test('GET tra 503 neu truy van danh sach chuyen gap loi DB', async () => {
   hienTai.truyVan = async (sql, params) => {
     cacTruyVan.push({ sql, params });
-    if (/ON CONFLICT \(tuyen_id, ngay, chieu\)/.test(sql)) {
-      const error = new Error('no unique constraint matching ON CONFLICT');
-      error.code = '42P10';
-      throw error;
-    }
-    return { rows: [] };
-  };
-
-  const ngay = new Date().toISOString().slice(0, 10);
-  const response = await goi(
-    `/api/van-hanh/chuyen-hom-nay?ngay=${ngay}`,
-    10,
-    'TAI_XE',
-  );
-
-  assert.equal(response.status, 200);
-  assert.equal(cacTruyVan.length, 4);
-  assert.match(cacTruyVan[0].sql, /pg_advisory_xact_lock/);
-  assert.match(cacTruyVan[1].sql, /FOR UPDATE OF t/);
-  assert.match(cacTruyVan[2].sql, /AND NOT EXISTS/);
-  assert.doesNotMatch(cacTruyVan[2].sql, /ON CONFLICT \(tuyen_id, ngay, chieu\)/);
-});
-
-test('trả lỗi dịch vụ thay vì làm rơi request khi DB từ chối tạo ca', async () => {
-  hienTai.truyVan = async (sql, params) => {
-    cacTruyVan.push({ sql, params });
-    if (/INSERT INTO chuyen_di/.test(sql)) {
-      const error = new Error('no unique constraint matching ON CONFLICT');
-      error.code = '42P10';
-      throw error;
-    }
-    return { rows: [] };
+    throw new Error('mat ket noi');
   };
 
   const response = await goi('/api/van-hanh/chuyen-hom-nay', 10, 'TAI_XE');
 
   assert.equal(response.status, 503);
   assert.equal(response.body.loi, 'Không thể tải danh sách chuyến đi. Vui lòng thử lại.');
+  assert.equal(cacTruyVan.length, 1);
+  assert.doesNotMatch(cacTruyVan[0].sql, /INSERT|UPDATE|DELETE/i);
 });

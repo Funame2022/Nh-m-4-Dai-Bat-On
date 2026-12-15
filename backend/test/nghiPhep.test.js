@@ -87,9 +87,11 @@ test('tài xế gửi đơn nghỉ phép hợp lệ ở trạng thái chờ duy�
 
   assert.equal(kq.status, 201);
   assert.equal(kq.body.trang_thai, 'PENDING');
-  assert.equal(cacLenh.length, 1);
+  assert.equal(cacLenh.length, 3);
   assert.deepEqual(cacLenh[0].params, [10, '2027-01-05', '2027-01-06', 'Việc gia đình']);
   assert.doesNotMatch(cacLenh[0].sql, /trang_thai\s*=/);
+  assert.match(cacLenh[1].sql, /SELECT ho_ten FROM nguoi_dung/);
+  assert.match(cacLenh[2].sql, /SELECT id FROM nguoi_dung\s+WHERE vai_tro = \$1/);
 });
 
 test('từ chối ngày nghỉ sai định dạng hoặc từ ngày sau ngày kết thúc', async () => {

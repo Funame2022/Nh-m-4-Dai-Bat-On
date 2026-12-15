@@ -15,6 +15,8 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   const migrationRoster = [];
   const migrationNghiPhep = [];
   const migrationPhanCong = [];
+  const migrationPlaceId = [];
+  const migrationGoong = [];
   const client = {
     async query(sql, params = []) {
       if (sql.includes('pg_advisory_lock')) cacKhoa.push(`lock:${params[0]}`);
@@ -32,6 +34,8 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
       if (sql.includes('chan_thay_doi_dang_ky_khi_chuyen_chua_ket_thuc')) migrationRoster.push(sql);
       if (sql.includes('CREATE TABLE IF NOT EXISTS don_nghi')) migrationNghiPhep.push(sql);
       if (sql.includes('CREATE TABLE IF NOT EXISTS thong_bao_nhan_vien')) migrationPhanCong.push(sql);
+      if (sql.includes('ADD COLUMN IF NOT EXISTS google_place_id VARCHAR(512)')) migrationPlaceId.push(sql);
+      if (sql.includes('ADD COLUMN IF NOT EXISTS goong_place_id VARCHAR(512)')) migrationGoong.push(sql);
       if (sql.includes('INSERT INTO schema_migrations')) daApDung.add(params[0]);
       return { rows: [] };
     },
@@ -83,7 +87,17 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   assert.match(migrationPhanCong[0], /'ASSIGNMENT_CREATED', 'ASSIGNMENT_CHANGED'/);
   assert.match(migrationPhanCong[0], /khoa_chong_trung VARCHAR\(200\) NOT NULL UNIQUE/);
   assert.match(migrationPhanCong[0], /idx_thong_bao_nhan_vien_nguoi_nhan/);
-  assert.equal(daApDung.size, 10);
+  assert.equal(migrationPlaceId.length, 1);
+  assert.match(migrationPlaceId[0], /ALTER COLUMN vi_do DROP NOT NULL/);
+  assert.match(migrationPlaceId[0], /ALTER COLUMN kinh_do DROP NOT NULL/);
+  assert.match(migrationPlaceId[0], /ADD COLUMN IF NOT EXISTS google_place_id VARCHAR\(512\)/);
+  assert.match(migrationPlaceId[0], /diem_dung_vi_tri_hop_le_check CHECK/);
+  assert.equal(migrationGoong.length, 1);
+  assert.match(migrationGoong[0], /ADD COLUMN IF NOT EXISTS goong_place_id VARCHAR\(512\)/);
+  assert.match(migrationGoong[0], /ADD COLUMN IF NOT EXISTS dia_chi TEXT/);
+  assert.match(migrationGoong[0], /diem_dung_vi_tri_hop_le_check CHECK/);
+  assert.match(migrationGoong[0], /diem_dung_goong_place_id_khac_rong_check/);
+  assert.equal(daApDung.size, 18);
   assert.equal(cacKhoa.length, 4);
   assert.equal(cacKhoa[0], 'lock:731082145');
   assert.equal(cacKhoa[3], 'unlock:731082145');
@@ -102,6 +116,17 @@ test('schema.sql dong bo rang buoc composite va trigger bao ve diem danh', () =>
     schema,
     /CREATE UNIQUE INDEX IF NOT EXISTS nguoi_dung_email_ci_key\s+ON nguoi_dung \(lower\(btrim\(email\)\)\)/,
   );
+  assert.match(
+    schema,
+    /CREATE UNIQUE INDEX IF NOT EXISTS phu_huynh_hoc_sinh_hoc_sinh_id_key\s+ON phu_huynh_hoc_sinh \(hoc_sinh_id\)/,
+  );
+  assert.match(schema, /do_chinh_xac DOUBLE PRECISION/);
+  assert.match(schema, /thoi_diem_do TIMESTAMP/);
+  assert.match(schema, /google_place_id VARCHAR\(512\)/);
+  assert.match(schema, /goong_place_id VARCHAR\(512\)/);
+  assert.match(schema, /dia_chi TEXT/);
+  assert.match(schema, /diem_dung_goong_place_id_khac_rong_check/);
+  assert.match(schema, /vi_do DOUBLE PRECISION,/);
   assert.match(schema, /da_chap_nhan BOOLEAN NOT NULL DEFAULT FALSE/);
   assert.match(schema, /nguoi_dung_id INT REFERENCES nguoi_dung\(id\)/);
   assert.match(schema, /CREATE TRIGGER trg_kiem_tra_diem_danh_thuoc_chuyen/);
@@ -131,4 +156,20 @@ test('migration chặn email trùng sau khi chuẩn hóa và tạo unique index 
     migration,
     /CREATE UNIQUE INDEX IF NOT EXISTS nguoi_dung_email_ci_key\s+ON nguoi_dung \(lower\(btrim\(email\)\)\)/,
   );
+});
+
+test('migration chặn học sinh có nhiều phụ huynh và thêm metadata GPS', () => {
+  const migration = fs.readFileSync(
+    path.resolve(__dirname, '../migrations/011_parent_student_unique_and_gps_precision.sql'),
+    'utf8',
+  );
+
+  assert.match(migration, /GROUP BY hoc_sinh_id[\s\S]*HAVING count\(\*\) > 1/);
+  assert.match(migration, /RAISE EXCEPTION[\s\S]*duplicate student IDs/);
+  assert.match(
+    migration,
+    /CREATE UNIQUE INDEX IF NOT EXISTS phu_huynh_hoc_sinh_hoc_sinh_id_key\s+ON phu_huynh_hoc_sinh \(hoc_sinh_id\)/,
+  );
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS do_chinh_xac DOUBLE PRECISION/);
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS thoi_diem_do TIMESTAMP/);
 });

@@ -1,0 +1,64 @@
+const SU_KIEN = Object.freeze({
+  TRIP_STARTED: 'TRIP_STARTED',
+  STUDENT_BOARDED: 'STUDENT_BOARDED',
+  STUDENT_DROPPED_OFF: 'STUDENT_DROPPED_OFF',
+  TRIP_COMPLETED: 'TRIP_COMPLETED',
+  ASSIGNMENT_CREATED: 'ASSIGNMENT_CREATED',
+  ASSIGNMENT_CHANGED: 'ASSIGNMENT_CHANGED',
+  LEAVE_REQUEST_CREATED: 'LEAVE_REQUEST_CREATED',
+  LEAVE_APPROVED: 'LEAVE_APPROVED',
+  LEAVE_REJECTED: 'LEAVE_REJECTED',
+  ABSENCE_REPORT_CREATED: 'ABSENCE_REPORT_CREATED',
+  ABSENCE_APPROVED: 'ABSENCE_APPROVED',
+  ABSENCE_REJECTED: 'ABSENCE_REJECTED',
+});
+
+const TAT_CA_LOAI = Object.freeze(Object.values(SU_KIEN));
+
+const LOAI_THEO_VAI_TRO = Object.freeze({
+  PHU_HUYNH: Object.freeze([
+    SU_KIEN.TRIP_STARTED,
+    SU_KIEN.STUDENT_BOARDED,
+    SU_KIEN.STUDENT_DROPPED_OFF,
+    SU_KIEN.TRIP_COMPLETED,
+    SU_KIEN.ABSENCE_APPROVED,
+    SU_KIEN.ABSENCE_REJECTED,
+  ]),
+  TAI_XE: Object.freeze([
+    SU_KIEN.ASSIGNMENT_CREATED,
+    SU_KIEN.ASSIGNMENT_CHANGED,
+    SU_KIEN.LEAVE_APPROVED,
+    SU_KIEN.LEAVE_REJECTED,
+  ]),
+  BAO_MAU: Object.freeze([
+    SU_KIEN.ASSIGNMENT_CREATED,
+    SU_KIEN.ASSIGNMENT_CHANGED,
+    SU_KIEN.LEAVE_APPROVED,
+    SU_KIEN.LEAVE_REJECTED,
+  ]),
+  QUAN_LY: Object.freeze([
+    SU_KIEN.LEAVE_REQUEST_CREATED,
+    SU_KIEN.ABSENCE_REPORT_CREATED,
+  ]),
+});
+
+function loaiTheoVaiTro(vaiTro) {
+  return LOAI_THEO_VAI_TRO[vaiTro] ?? [];
+}
+
+function taoTuyChonTheoVaiTro(vaiTro, rows) {
+  return Object.fromEntries(
+    loaiTheoVaiTro(vaiTro).map((loai) => [
+      loai,
+      rows.find((row) => row.loai_su_kien === loai)?.bat ?? true,
+    ]),
+  );
+}
+
+module.exports = {
+  SU_KIEN,
+  TAT_CA_LOAI,
+  LOAI_THEO_VAI_TRO,
+  loaiTheoVaiTro,
+  taoTuyChonTheoVaiTro,
+};

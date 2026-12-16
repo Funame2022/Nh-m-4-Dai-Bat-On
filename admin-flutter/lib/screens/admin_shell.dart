@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../services/api_service.dart';
 import '../services/user_preferences.dart';
+import 'admin_notifications_screen.dart';
 import 'approvals_screen.dart';
 import 'dashboard_screen.dart';
 import 'fleet_screen.dart';
@@ -85,6 +87,7 @@ class _AdminShellState extends State<AdminShell> {
   static const _shortcutKey = 'quickDestinations';
 
   int _index = 0;
+  int _unreadCount = 0;
   List<String> _shortcuts = List.of(defaultQuickDestinationIds);
 
   AdminDestination get _current => adminDestinations[_index];
@@ -96,6 +99,26 @@ class _AdminShellState extends State<AdminShell> {
   void initState() {
     super.initState();
     _restoreShortcuts();
+    _refreshUnread();
+  }
+
+  Future<void> _refreshUnread() async {
+    try {
+      final data = await ApiService.notifications();
+      if (!mounted) return;
+      setState(() {
+        _unreadCount =
+            int.tryParse(data['unreadCount']?.toString() ?? '') ?? 0;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _openNotifications() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AdminNotificationsScreen()),
+    );
+    if (mounted) await _refreshUnread();
   }
 
   Future<void> _restoreShortcuts() async {
@@ -157,6 +180,17 @@ class _AdminShellState extends State<AdminShell> {
       appBar: AppBar(
         title: const Text('BusCare Admin'),
         actions: [
+          IconButton(
+            tooltip: 'Thông báo',
+            onPressed: _openNotifications,
+            icon: Badge(
+              isLabelVisible: _unreadCount > 0,
+              label: Text(
+                _unreadCount > 99 ? '99+' : '$_unreadCount',
+              ),
+              child: const Icon(Icons.notifications_outlined),
+            ),
+          ),
           IconButton(
             tooltip: 'Giao diện',
             onPressed: widget.onToggleTheme,
@@ -452,7 +486,7 @@ class _FunctionsSheetState extends State<_FunctionsSheet> {
         Text('Tùy chỉnh thanh nhanh', style: theme.textTheme.titleLarge),
         const SizedBox(height: 4),
         Text(
-          'Chọn bốn chức năng để hiển thị trực tiếp trên thanh dưới.',
+          'Chọn bốn chức năng cho thanh dưới. Chọn chức năng đã có ở vị trí khác sẽ hoán đổi hai vị trí.',
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
@@ -471,21 +505,39 @@ class _FunctionsSheetState extends State<_FunctionsSheet> {
                 for (final destination in adminDestinations)
                   DropdownMenuItem(
                     value: destination.id,
-                    enabled: !_values.asMap().entries.any(
-                      (entry) =>
-                          entry.key != slot && entry.value == destination.id,
-                    ),
                     child: Text(destination.label),
                   ),
               ],
               onChanged: (value) {
                 if (value == null) return;
-                setState(() => _values[slot] = value);
+                setState(() {
+                  final otherSlot = _values.indexOf(value);
+                  if (otherSlot >= 0 && otherSlot != slot) {
+                    final current = _values[slot];
+                    _values[slot] = value;
+                    _values[otherSlot] = current;
+                  } else {
+                    _values[slot] = value;
+                  }
+                });
               },
             ),
           ),
           const SizedBox(height: 12),
         ],
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const ValueKey('shortcut-defaults'),
+            onPressed: () =>
+                setState(() => _values
+                  ..clear()
+                  ..addAll(defaultQuickDestinationIds)),
+            icon: const Icon(Icons.restore_rounded, size: 18),
+            label: const Text('Mặc định'),
+          ),
+        ),
+        const SizedBox(height: 4),
         Row(
           children: [
             Expanded(

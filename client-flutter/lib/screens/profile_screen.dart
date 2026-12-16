@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/city_bus_banner.dart';
@@ -98,58 +100,66 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
       builder: (ctx) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Ảnh đại diện phụ huynh',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: Color(0xFFE6F6ED),
-                child: Icon(Icons.photo_library_rounded,
-                    color: AppTheme.emerald),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Ảnh đại diện phụ huynh',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
               ),
-              title: const Text('Chọn ảnh từ thư viện'),
-              onTap: () {
-                Navigator.pop(ctx);
-                _pickAvatar(ImageSource.gallery);
-              },
-            ),
-            ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: Color(0xFFFFF0E6),
-                child: Icon(Icons.camera_alt_rounded,
-                    color: AppTheme.warmOrange),
-              ),
-              title: const Text('Chụp ảnh mới'),
-              onTap: () {
-                Navigator.pop(ctx);
-                _pickAvatar(ImageSource.camera);
-              },
-            ),
-            if (_avatarBytes != null)
+              const SizedBox(height: 12),
               ListTile(
                 leading: const CircleAvatar(
-                  backgroundColor: Color(0xFFFDECEC),
-                  child: Icon(Icons.delete_outline_rounded,
-                      color: Colors.redAccent),
+                  backgroundColor: Color(0xFFE6F6ED),
+                  child: Icon(
+                    Icons.photo_library_rounded,
+                    color: AppTheme.emerald,
+                  ),
                 ),
-                title: const Text(
-                  'Xóa ảnh đại diện',
-                  style: TextStyle(color: Colors.redAccent),
-                ),
-                onTap: () async {
+                title: const Text('Chọn ảnh từ thư viện'),
+                onTap: () {
                   Navigator.pop(ctx);
-                  await ApiService.clearParentAvatar();
-                  if (!mounted) return;
-                  setState(() => _avatarBytes = null);
-                  widget.onProfileChanged?.call();
+                  _pickAvatar(ImageSource.gallery);
                 },
               ),
-          ],
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFFFFF0E6),
+                  child: Icon(
+                    Icons.camera_alt_rounded,
+                    color: AppTheme.warmOrange,
+                  ),
+                ),
+                title: const Text('Chụp ảnh mới'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickAvatar(ImageSource.camera);
+                },
+              ),
+              if (_avatarBytes != null)
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0xFFFDECEC),
+                    child: Icon(
+                      Icons.delete_outline_rounded,
+                      color: Colors.redAccent,
+                    ),
+                  ),
+                  title: const Text(
+                    'Xóa ảnh đại diện',
+                    style: TextStyle(color: Colors.redAccent),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await ApiService.clearParentAvatar();
+                    if (!mounted) return;
+                    setState(() => _avatarBytes = null);
+                    widget.onProfileChanged?.call();
+                  },
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -167,10 +177,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     if (newName != null && mounted) {
       setState(() {
-        _nguoiDung = {
-          ...(_nguoiDung ?? {}),
-          'hoTen': newName,
-        };
+        _nguoiDung = {...(_nguoiDung ?? {}), 'hoTen': newName};
       });
       widget.onProfileChanged?.call();
       ScaffoldMessenger.of(context).showSnackBar(
@@ -187,9 +194,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final changed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _ChangePasswordDialog(
-        onSessionExpired: widget.onSessionExpired,
-      ),
+      builder: (_) =>
+          _ChangePasswordDialog(onSessionExpired: widget.onSessionExpired),
     );
 
     if (changed == true && mounted) {
@@ -245,106 +251,128 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   borderRadius: BorderRadius.circular(24),
                   child: Stack(
                     children: [
-                      const CityBusBackdrop(height: 150, animateBus: false),
-                      Container(
-                        height: 150,
-                        decoration: BoxDecoration(
+                      const Positioned.fill(
+                        child: CityBusBackdrop(height: 150, animateBus: false),
+                      ),
+                      Positioned.fill(
+                        child: Container(
                           color: Colors.black.withValues(alpha: 0.22),
                         ),
                       ),
-                      Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Row(
-                          children: [
-                            GestureDetector(
-                              onTap: _showAvatarOptions,
-                              child: Stack(
-                                children: [
-                                  Container(
-                                    width: 74,
-                                    height: 74,
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(22),
-                                      border: Border.all(
-                                          color: Colors.white, width: 2.5),
-                                      color: Colors.white
-                                          .withValues(alpha: 0.25),
-                                    ),
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(19),
-                                      child: _avatarBytes != null
-                                          ? Image.memory(
-                                              _avatarBytes!,
-                                              fit: BoxFit.cover,
-                                              gaplessPlayback: true,
-                                            )
-                                          : const Icon(Icons.person_rounded,
-                                              size: 42, color: Colors.white),
-                                    ),
-                                  ),
-                                  Positioned(
-                                    right: -2,
-                                    bottom: -2,
-                                    child: Container(
-                                      padding: const EdgeInsets.all(5),
-                                      decoration: const BoxDecoration(
-                                        color: AppTheme.warmOrange,
-                                        shape: BoxShape.circle,
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 150),
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Row(
+                            children: [
+                              GestureDetector(
+                                onTap: _showAvatarOptions,
+                                child: Stack(
+                                  children: [
+                                    Container(
+                                      width: 74,
+                                      height: 74,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(22),
+                                        border: Border.all(
+                                          color: Colors.white,
+                                          width: 2.5,
+                                        ),
+                                        color: Colors.white.withValues(
+                                          alpha: 0.25,
+                                        ),
                                       ),
-                                      child: const Icon(
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(19),
+                                        child: _avatarBytes != null
+                                            ? Image.memory(
+                                                _avatarBytes!,
+                                                fit: BoxFit.cover,
+                                                gaplessPlayback: true,
+                                              )
+                                            : const Icon(
+                                                Icons.person_rounded,
+                                                size: 42,
+                                                color: Colors.white,
+                                              ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      right: -2,
+                                      bottom: -2,
+                                      child: Container(
+                                        padding: const EdgeInsets.all(5),
+                                        decoration: const BoxDecoration(
+                                          color: AppTheme.warmOrange,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(
                                           Icons.camera_alt_rounded,
                                           color: Colors.white,
-                                          size: 14),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _nguoiDung?['hoTen']?.toString() ??
-                                        'Phụ huynh',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 19,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    _nguoiDung?['email']?.toString() ?? '',
-                                    style: const TextStyle(
-                                        color: Colors.white70, fontSize: 13),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  InkWell(
-                                    onTap: _showAvatarOptions,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 10, vertical: 4),
-                                      decoration: BoxDecoration(
-                                        color:
-                                            Colors.white.withValues(alpha: 0.22),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: const Text(
-                                        'Chạm để đổi ảnh đại diện',
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
+                                          size: 14,
                                         ),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _nguoiDung?['hoTen']?.toString() ??
+                                          'Phụ huynh',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 19,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      _nguoiDung?['email']?.toString() ?? '',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    InkWell(
+                                      onTap: _showAvatarOptions,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.22,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          'Chạm để đổi ảnh đại diện',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -355,32 +383,41 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: Column(
                     children: [
                       ListTile(
-                        leading: const Icon(Icons.badge_outlined,
-                            color: AppTheme.emerald),
+                        leading: const Icon(
+                          Icons.badge_outlined,
+                          color: AppTheme.emerald,
+                        ),
                         title: const Text('Số điện thoại'),
                         subtitle: Text(
-                            _nguoiDung?['sdt']?.toString() ?? 'Chưa cập nhật'),
+                          _nguoiDung?['sdt']?.toString() ?? 'Chưa cập nhật',
+                        ),
                       ),
                       const Divider(height: 1),
                       ListTile(
-                        leading: const Icon(Icons.edit_outlined,
-                            color: AppTheme.emerald),
+                        leading: const Icon(
+                          Icons.edit_outlined,
+                          color: AppTheme.emerald,
+                        ),
                         title: const Text('Đổi họ tên hiển thị'),
                         trailing: const Icon(Icons.chevron_right_rounded),
                         onTap: _showEditNameDialog,
                       ),
                       const Divider(height: 1),
                       ListTile(
-                        leading: const Icon(Icons.lock_reset_rounded,
-                            color: AppTheme.emerald),
+                        leading: const Icon(
+                          Icons.lock_reset_rounded,
+                          color: AppTheme.emerald,
+                        ),
                         title: const Text('Đổi mật khẩu'),
                         trailing: const Icon(Icons.chevron_right_rounded),
                         onTap: _showChangePasswordDialog,
                       ),
                       const Divider(height: 1),
                       SwitchListTile(
-                        secondary: Icon(Icons.dark_mode_outlined,
-                            color: scheme.primary),
+                        secondary: Icon(
+                          Icons.dark_mode_outlined,
+                          color: scheme.primary,
+                        ),
                         title: const Text('Giao diện tối (Dark Mode)'),
                         value: widget.isDark,
                         onChanged: (_) => widget.onToggleTheme(),
@@ -393,15 +430,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: Column(
                     children: [
                       const ListTile(
-                        leading: Icon(Icons.directions_bus_outlined,
-                            color: AppTheme.emerald),
+                        leading: Icon(
+                          Icons.directions_bus_outlined,
+                          color: AppTheme.emerald,
+                        ),
                         title: Text('BusCare Phụ Huynh'),
                         subtitle: Text('Nhóm 09 · INT4211 · Đề tài 07'),
                       ),
                       const Divider(height: 1),
                       ListTile(
-                        leading: const Icon(Icons.logout_rounded,
-                            color: Colors.redAccent),
+                        leading: const Icon(
+                          Icons.logout_rounded,
+                          color: Colors.redAccent,
+                        ),
                         title: const Text(
                           'Đăng xuất',
                           style: TextStyle(
@@ -481,30 +522,32 @@ class _EditNameDialogState extends State<_EditNameDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('Đổi họ tên'),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextFormField(
-              controller: _controller,
-              enabled: !_saving,
-              autofocus: true,
-              keyboardType: TextInputType.name,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(labelText: 'Họ và tên'),
-              validator: (v) => (v == null || v.trim().isEmpty)
-                  ? 'Vui lòng nhập họ tên'
-                  : null,
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                _error!,
-                style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _controller,
+                enabled: !_saving,
+                autofocus: true,
+                keyboardType: TextInputType.name,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Họ và tên'),
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Vui lòng nhập họ tên'
+                    : null,
               ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
       actions: [
@@ -519,7 +562,9 @@ class _EditNameDialogState extends State<_EditNameDialog> {
                   width: 18,
                   height: 18,
                   child: CircularProgressIndicator(
-                      strokeWidth: 2, color: Colors.white),
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
                 )
               : const Text('Lưu'),
         ),
@@ -560,8 +605,7 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
     });
 
     try {
-      final err =
-          await ApiService.changePassword(_oldCtrl.text, _newCtrl.text);
+      final err = await ApiService.changePassword(_oldCtrl.text, _newCtrl.text);
       if (!mounted) return;
       if (err == null) {
         Navigator.pop(context, true);
@@ -581,39 +625,43 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('Đổi mật khẩu'),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextFormField(
-              controller: _oldCtrl,
-              enabled: !_saving,
-              obscureText: true,
-              decoration:
-                  const InputDecoration(labelText: 'Mật khẩu hiện tại'),
-              validator: (v) =>
-                  (v == null || v.isEmpty) ? 'Nhập mật khẩu hiện tại' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _newCtrl,
-              enabled: !_saving,
-              obscureText: true,
-              decoration: const InputDecoration(
-                  labelText: 'Mật khẩu mới (tối thiểu 8 ký tự)'),
-              validator: (v) => (v == null || v.length < 8)
-                  ? 'Mật khẩu mới phải từ 8 ký tự'
-                  : null,
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                _error!,
-                style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _oldCtrl,
+                enabled: !_saving,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Mật khẩu hiện tại',
+                ),
+                validator: (v) =>
+                    (v == null || v.isEmpty) ? 'Nhập mật khẩu hiện tại' : null,
               ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _newCtrl,
+                enabled: !_saving,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Mật khẩu mới (tối thiểu 8 ký tự)',
+                ),
+                validator: (v) => (v == null || v.length < 8)
+                    ? 'Mật khẩu mới phải từ 8 ký tự'
+                    : null,
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
       actions: [
@@ -628,7 +676,9 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
                   width: 18,
                   height: 18,
                   child: CircularProgressIndicator(
-                      strokeWidth: 2, color: Colors.white),
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
                 )
               : const Text('Xác nhận'),
         ),

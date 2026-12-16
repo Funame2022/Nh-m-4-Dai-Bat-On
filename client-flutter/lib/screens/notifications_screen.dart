@@ -38,17 +38,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   void didUpdateWidget(covariant NotificationsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.isActive && !oldWidget.isActive) {
-      _refreshAndClearBadge();
+      _futureThongBao = _fetchAndStore();
     }
   }
 
-  Future<void> _refreshAndClearBadge() async {
-    await _fetchAndStore(autoMarkRead: true);
-  }
-
-  Future<Map<String, dynamic>> _fetchAndStore({
-    bool autoMarkRead = false,
-  }) async {
+  Future<Map<String, dynamic>> _fetchAndStore() async {
     try {
       final data = await ApiService.getThongBao(limit: 50);
       if (!mounted) return data;
@@ -61,13 +55,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         _loaded = true;
       });
 
-      if ((autoMarkRead || widget.isActive) && serverUnread > 0) {
-        await ApiService.docTatCaThongBao();
-        if (!mounted) return data;
-        widget.onUnreadChanged?.call(0);
-      } else {
-        widget.onUnreadChanged?.call(serverUnread);
-      }
+      widget.onUnreadChanged?.call(serverUnread);
       return data;
     } on SessionExpiredException {
       await widget.onSessionExpired();
@@ -79,35 +67,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     setState(() {
       _futureThongBao = _fetchAndStore();
     });
-  }
-
-  Future<void> _markAllRead() async {
-    try {
-      await ApiService.docTatCaThongBao();
-      if (!mounted) return;
-      setState(() {
-        _notifications = _notifications.map((tb) {
-          return <String, dynamic>{
-            ...Map<String, dynamic>.from(tb as Map),
-            'da_doc_luc': DateTime.now().toIso8601String(),
-          };
-        }).toList();
-      });
-      widget.onUnreadChanged?.call(0);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Đã đánh dấu tất cả là đã đọc'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } on SessionExpiredException {
-      await widget.onSessionExpired();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
-      );
-    }
   }
 
   Future<void> _markOneRead(int index, int id) async {
@@ -128,9 +87,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       await widget.onSessionExpired();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
     }
   }
 
@@ -179,9 +137,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       await widget.onSessionExpired();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
     }
   }
 
@@ -219,11 +176,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               await widget.onSessionExpired();
             } catch (e) {
               if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(e.toString()),
-                ),
-              );
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(SnackBar(content: Text(e.toString())));
             }
           },
         ),
@@ -262,12 +216,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       appBar: AppBar(
         title: Text('Thông báo${unreadCount > 0 ? ' ($unreadCount)' : ''}'),
         actions: [
-          if (unreadCount > 0)
-            TextButton(
-              onPressed: _markAllRead,
-              style: TextButton.styleFrom(foregroundColor: Colors.white),
-              child: const Text('Đọc tất cả'),
-            ),
           IconButton(
             icon: const Icon(Icons.tune_rounded),
             tooltip: 'Cài đặt thông báo',
@@ -393,9 +341,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     } catch (e) {
                       if (!mounted) return false;
                       messenger.showSnackBar(
-                        SnackBar(
-                          content: Text(e.toString()),
-                        ),
+                        SnackBar(content: Text(e.toString())),
                       );
                       return false;
                     }
@@ -450,7 +396,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (!daDoc)
-                            Icon(Icons.circle, color: scheme.primary, size: 10),
+                            const Icon(
+                              Icons.circle,
+                              color: Colors.red,
+                              size: 10,
+                            ),
                           const SizedBox(width: 4),
                           Icon(
                             Icons.chevron_right_rounded,

@@ -13,6 +13,13 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
   });
 
+  test('API mặc định trỏ tới backend HTTPS, không trỏ vào emulator', () {
+    final apiUrl = Uri.parse(ApiService.baseUrl);
+
+    expect(apiUrl.scheme, 'https');
+    expect(apiUrl.host, 'buscare-goong-replica.onrender.com');
+  });
+
   test('login giữ nguyên mã và thông điệp tài khoản bị khóa từ API', () async {
     late http.Request loginRequest;
     final client = MockClient((request) async {

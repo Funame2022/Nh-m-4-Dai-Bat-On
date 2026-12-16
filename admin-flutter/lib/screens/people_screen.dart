@@ -286,9 +286,26 @@ class _ParentFormDialogState extends State<_ParentFormDialog> {
     });
   }
 
+  int? _ownerId(Map<String, dynamic> student) {
+    final value = student['phu_huynh_id'];
+    if (value == null) return null;
+    return int.tryParse(value.toString());
+  }
+
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
+    final currentParentId = item == null ? null : intOf(item, 'id');
+    final sortedStudents = List<dynamic>.from(widget.students)..sort((a, b) {
+        final studentA = a as Map<String, dynamic>;
+        final studentB = b as Map<String, dynamic>;
+        final aOwner = _ownerId(studentA);
+        final bOwner = _ownerId(studentB);
+        final aDisabled = aOwner != null && aOwner != currentParentId;
+        final bDisabled = bOwner != null && bOwner != currentParentId;
+        if (aDisabled != bDisabled) return aDisabled ? 1 : -1;
+        return 0;
+      });
     return AlertDialog(
       title: Text(item == null ? 'Thêm phụ huynh' : 'Sửa phụ huynh'),
       content: SizedBox(
@@ -327,25 +344,41 @@ class _ParentFormDialogState extends State<_ParentFormDialog> {
                 height: (MediaQuery.sizeOf(context).height * 0.28)
                     .clamp(120, 190)
                     .toDouble(),
-                child: widget.students.isEmpty
+                child: sortedStudents.isEmpty
                     ? const Center(child: Text('Chưa có học sinh'))
                     : ListView(
-                        children: widget.students.map((e) {
+                        children: sortedStudents.map((e) {
                           final student = e as Map<String, dynamic>;
                           final id = student['id'] as int;
+                          final ownerId = _ownerId(student);
+                          final locked = ownerId != null &&
+                              ownerId != currentParentId;
+                          final ownerName = textOf(
+                            student,
+                            'phu_huynh_ho_ten',
+                            'tài khoản khác',
+                          );
                           return CheckboxListTile(
+                            enabled: !locked,
                             value: _selected.contains(id),
+                            secondary: locked
+                                ? const Icon(Icons.lock_outline)
+                                : null,
                             title: Text(textOf(student, 'ho_ten')),
                             subtitle: Text(
-                              '${textOf(student, 'ma_hs')} • ${textOf(student, 'ten_lop')}',
+                              locked
+                                  ? '${textOf(student, 'ma_hs')} • Đã liên kết với $ownerName'
+                                  : '${textOf(student, 'ma_hs')} • ${textOf(student, 'ten_lop')}',
                             ),
-                            onChanged: (checked) => setState(() {
-                              if (checked == true) {
-                                _selected.add(id);
-                              } else {
-                                _selected.remove(id);
-                              }
-                            }),
+                            onChanged: locked
+                                ? null
+                                : (checked) => setState(() {
+                                      if (checked == true) {
+                                        _selected.add(id);
+                                      } else {
+                                        _selected.remove(id);
+                                      }
+                                    }),
                           );
                         }).toList(),
                       ),

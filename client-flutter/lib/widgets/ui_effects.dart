@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../theme/app_theme.dart';
 
 /// Hiệu ứng Shimmer Skeleton lấp lánh khi đang tải dữ liệu
@@ -39,75 +40,80 @@ class _ShimmerListPlaceholderState extends State<ShimmerListPlaceholder>
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final base = isDark ? const Color(0xFF1F3127) : const Color(0xFFE6EFEA);
-    final highlight =
-        isDark ? const Color(0xFF2B4436) : const Color(0xFFF6FBF8);
+    final highlight = isDark
+        ? const Color(0xFF2B4436)
+        : const Color(0xFFF6FBF8);
 
     return RepaintBoundary(
       child: AnimatedBuilder(
         animation: _ctrl,
         builder: (context, _) {
-        return ListView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          itemCount: widget.itemCount,
-          itemBuilder: (ctx, idx) {
-            return Container(
-              height: widget.itemHeight,
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
-                gradient: LinearGradient(
-                  begin: Alignment(-1.5 + _ctrl.value * 3, -0.3),
-                  end: Alignment(-0.5 + _ctrl.value * 3, 0.3),
-                  colors: [base, highlight, base],
+          return ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            itemCount: widget.itemCount,
+            itemBuilder: (ctx, idx) {
+              return Container(
+                height: widget.itemHeight,
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  gradient: LinearGradient(
+                    begin: Alignment(-1.5 + _ctrl.value * 3, -0.3),
+                    end: Alignment(-0.5 + _ctrl.value * 3, 0.3),
+                    colors: [base, highlight, base],
+                  ),
                 ),
-              ),
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                children: [
-                  Container(
-                    width: 54,
-                    height: 54,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: isDark ? 0.06 : 0.55),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          height: 14,
-                          width: 150,
-                          decoration: BoxDecoration(
-                            color: Colors.white
-                                .withValues(alpha: isDark ? 0.06 : 0.55),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 54,
+                      height: 54,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(
+                          alpha: isDark ? 0.06 : 0.55,
                         ),
-                        const SizedBox(height: 8),
-                        Container(
-                          height: 11,
-                          width: 210,
-                          decoration: BoxDecoration(
-                            color: Colors.white
-                                .withValues(alpha: isDark ? 0.05 : 0.45),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                        ),
-                      ],
+                        borderRadius: BorderRadius.circular(14),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            height: 14,
+                            width: 150,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(
+                                alpha: isDark ? 0.06 : 0.55,
+                              ),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            height: 11,
+                            width: 210,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(
+                                alpha: isDark ? 0.05 : 0.45,
+                              ),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
       ),
     );
   }
@@ -166,7 +172,9 @@ class _LivePulseBadgeState extends State<LivePulseBadge>
               height: 8,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: widget.color.withValues(alpha: 0.45 + 0.55 * _ctrl.value),
+                color: widget.color.withValues(
+                  alpha: 0.45 + 0.55 * _ctrl.value,
+                ),
                 boxShadow: [
                   BoxShadow(
                     color: widget.color.withValues(alpha: 0.45 * _ctrl.value),
@@ -309,23 +317,32 @@ class TripTimeline extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.only(top: 1),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      s.title,
-                      style: TextStyle(
-                        fontWeight: s.done ? FontWeight.bold : FontWeight.w500,
-                        fontSize: 13,
-                        color: s.done ? null : Colors.grey,
+                    Expanded(
+                      child: Text(
+                        s.title,
+                        style: TextStyle(
+                          fontWeight: s.done
+                              ? FontWeight.bold
+                              : FontWeight.w500,
+                          fontSize: 13,
+                          color: s.done ? null : Colors.grey,
+                        ),
                       ),
                     ),
-                    Text(
-                      s.subtitle,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: s.done ? AppTheme.emerald : Colors.grey,
-                        fontWeight:
-                            s.done ? FontWeight.w600 : FontWeight.normal,
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        s.subtitle,
+                        textAlign: TextAlign.end,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: s.done ? AppTheme.emerald : Colors.grey,
+                          fontWeight: s.done
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
                       ),
                     ),
                   ],

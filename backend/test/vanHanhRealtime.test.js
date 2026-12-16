@@ -15,6 +15,7 @@ const phienGia = {
   vaiTro: null,
   loi: null,
 };
+let phuHuynhDaXuongXe = false;
 const duongDanDb = require.resolve('../src/db');
 require.cache[duongDanDb] = {
   id: duongDanDb,
@@ -65,6 +66,7 @@ after(async () => {
 });
 
 beforeEach(() => {
+  phuHuynhDaXuongXe = false;
   phienGia.coTaiKhoan = true;
   phienGia.dangHoatDong = true;
   phienGia.authVersion = 0;
@@ -405,6 +407,45 @@ test('Phụ huynh không nhận vị trí chuyến ngoài phạm vi đăng ký',
   assert.deepEqual(await docTin(socket), { type: 'connected' });
   const noGps = doiDenKhongCoTin(socket);
   const response = await postGps(8);
+
+  assert.equal(response.status, 201);
+  assert.equal(await noGps, true);
+  socket.close();
+});
+
+test('Phụ huynh không nhận GPS tiếp sau khi học sinh đã xuống xe', async () => {
+  hienTai.truyVan = async (sql) => {
+    if (/SELECT id FROM chuyen_di/.test(sql)) {
+      return { rows: [{ id: 7 }] };
+    }
+    if (/INSERT INTO vi_tri_xe/.test(sql)) {
+      return {
+        rows: [{
+          chuyen_di_id: 7,
+          vi_do: 10.7725,
+          kinh_do: 106.698,
+          thoi_diem: '2026-11-17T10:20:00.000Z',
+        }],
+      };
+    }
+    if (/FROM phu_huynh_hoc_sinh/.test(sql)) {
+      return { rows: [{ chuyen_di_id: 7 }] };
+    }
+    if (/SELECT DISTINCT phhs\.phu_huynh_id/.test(sql)) {
+      return {
+        rows: phuHuynhDaXuongXe && /su_kien = 'XUONG_XE'/.test(sql)
+          ? []
+          : [{ phu_huynh_id: 3, hoc_sinh_id: 9 }],
+      };
+    }
+    return { rows: [] };
+  };
+  phuHuynhDaXuongXe = true;
+
+  const socket = moSocketPhuHuynh(9);
+  assert.deepEqual(await docTin(socket), { type: 'connected' });
+  const noGps = doiDenKhongCoTin(socket);
+  const response = await postGps(7);
 
   assert.equal(response.status, 201);
   assert.equal(await noGps, true);

@@ -1,16 +1,34 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
+import 'screens/notifications_screen.dart';
 import 'screens/staff/staff_screens.dart';
 import 'services/api_service.dart';
+import 'services/goong_map_config.dart';
+import 'services/notification_service.dart';
 import 'services/session_policy.dart';
 import 'services/session_store.dart';
 import 'theme/app_theme.dart';
 
-void main() {
+final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+void Function(Map<String, dynamic> data)? _notificationTapHandler;
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await SystemChrome.setPreferredOrientations([
+    DeviceOrientation.portraitUp,
+  ]);
+  await GoongMapConfig.load();
+  await NotificationService.instance.init(
+    ungDung: 'CLIENT',
+    register: ApiService.registerNotificationDevice,
+    unregister: ApiService.removeNotificationDevice,
+    onOpen: (data) => _notificationTapHandler?.call(data),
+  );
   runApp(const BusCareParentApp());
 }
 
@@ -35,6 +53,7 @@ class _BusCareParentAppState extends State<BusCareParentApp>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     ApiService.onSessionExpired = _handleSessionExpired;
+    _notificationTapHandler = _handleNotificationTap;
     _heartbeat = Timer.periodic(const Duration(seconds: 30), (_) {
       if (_loggedIn && _isForeground) {
         SessionStore().markActive();
@@ -48,6 +67,9 @@ class _BusCareParentAppState extends State<BusCareParentApp>
     _heartbeat?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     ApiService.onSessionExpired = null;
+    if (_notificationTapHandler == _handleNotificationTap) {
+      _notificationTapHandler = null;
+    }
     super.dispose();
   }
 
@@ -65,6 +87,7 @@ class _BusCareParentAppState extends State<BusCareParentApp>
   }
 
   Future<void> _handleSessionExpired() async {
+    await NotificationService.instance.unregisterDevice();
     await ApiService.logout(keepRemembered: true);
     if (!mounted) return;
     setState(() => _loggedIn = false);
@@ -117,7 +140,11 @@ class _BusCareParentAppState extends State<BusCareParentApp>
           await ApiService.logout(keepRemembered: true);
           sessionValid = false;
         } catch (_) {
-          sessionValid = ['PHU_HUYNH', 'TAI_XE', 'BAO_MAU'].contains(cachedRole);
+          sessionValid = [
+            'PHU_HUYNH',
+            'TAI_XE',
+            'BAO_MAU',
+          ].contains(cachedRole);
         }
       }
     }
@@ -127,18 +154,58 @@ class _BusCareParentAppState extends State<BusCareParentApp>
       _loggedIn = sessionValid;
       _checkingSession = false;
     });
+    if (sessionValid) {
+      await _setupPush();
+    }
   }
 
   Future<void> _toggleTheme() async {
-    final next =
-        _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    final next = _themeMode == ThemeMode.dark
+        ? ThemeMode.light
+        : ThemeMode.dark;
     setState(() => _themeMode = next);
     await ApiService.saveThemeMode(next == ThemeMode.dark ? 'dark' : 'light');
+  }
+
+  Future<void> _setupPush() async {
+    if (!_loggedIn || !NotificationService.instance.isConfigured) return;
+    if (!await NotificationService.instance.areNotificationsEnabled()) {
+      await NotificationService.instance.requestPermission();
+    }
+    await NotificationService.instance.syncDevice();
+  }
+
+  void _handleNotificationTap(Map<String, dynamic> data) {
+    if (!_loggedIn) return;
+    final navigator = _navigatorKey.currentState;
+    if (navigator == null) return;
+    if (_vaiTro == 'TAI_XE' || _vaiTro == 'BAO_MAU') {
+      navigator.push(
+        MaterialPageRoute(builder: (_) => const StaffInboxScreen()),
+      );
+    } else if (_vaiTro == 'PHU_HUYNH') {
+      navigator.push(
+        MaterialPageRoute(
+          builder: (_) => NotificationsScreen(
+            isActive: true,
+            onSessionExpired: _handleSessionExpired,
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _logout() async {
+    await NotificationService.instance.unregisterDevice();
+    await ApiService.logout();
+    if (!mounted) return;
+    setState(() => _loggedIn = false);
   }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'BusCare Phụ Huynh — Nhóm 09',
       theme: AppTheme.build(Brightness.light),
       darkTheme: AppTheme.build(Brightness.dark),
@@ -157,8 +224,11 @@ class _BusCareParentAppState extends State<BusCareParentApp>
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.directions_bus_rounded,
-                            size: 64, color: Colors.white),
+                        Icon(
+                          Icons.directions_bus_rounded,
+                          size: 64,
+                          color: Colors.white,
+                        ),
                         SizedBox(height: 16),
                         CircularProgressIndicator(color: Colors.white),
                         SizedBox(height: 14),
@@ -172,18 +242,19 @@ class _BusCareParentAppState extends State<BusCareParentApp>
                 ),
               )
             : _loggedIn
-                ? _buildHome()
-                : LoginScreen(
-                    key: const ValueKey('login'),
-                    onLoginSuccess: () async {
-                      final vaiTro = await ApiService.getVaiTro();
-                      if (!mounted) return;
-                      setState(() {
-                        _vaiTro = vaiTro;
-                        _loggedIn = true;
-                      });
-                    },
-                  ),
+            ? _buildHome()
+            : LoginScreen(
+                key: const ValueKey('login'),
+                onLoginSuccess: () async {
+                  final vaiTro = await ApiService.getVaiTro();
+                  if (!mounted) return;
+                  setState(() {
+                    _vaiTro = vaiTro;
+                    _loggedIn = true;
+                  });
+                  await _setupPush();
+                },
+              ),
       ),
     );
   }
@@ -193,8 +264,7 @@ class _BusCareParentAppState extends State<BusCareParentApp>
       return DriverHomeScreen(
         key: const ValueKey('driver'),
         onLogout: () async {
-          await ApiService.logout();
-          if (mounted) setState(() => _loggedIn = false);
+          await _logout();
         },
       );
     }
@@ -202,8 +272,7 @@ class _BusCareParentAppState extends State<BusCareParentApp>
       return CaregiverHomeScreen(
         key: const ValueKey('caregiver'),
         onLogout: () async {
-          await ApiService.logout();
-          if (mounted) setState(() => _loggedIn = false);
+          await _logout();
         },
       );
     }

@@ -66,7 +66,7 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
     /FOREIGN KEY \(diem_dung_id, tuyen_id\)\s*REFERENCES diem_dung \(id, tuyen_id\)/,
   );
   assert.match(migrationAnToan[0], /ADD COLUMN IF NOT EXISTS dang_hoat_dong BOOLEAN NOT NULL DEFAULT TRUE/);
-  assert.equal(migrationRoster.length, 1);
+  assert.equal(migrationRoster.length, 2);
   assert.match(migrationRoster[0], /BEFORE INSERT OR UPDATE OR DELETE ON dang_ky_tuyen/);
   assert.match(migrationRoster[0], /ORDER BY id\s+FOR UPDATE/);
   assert.match(migrationRoster[0], /ARRAY\[tuyen_cu, tuyen_moi\]/);
@@ -75,6 +75,7 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
     /trang_thai IN \('CHUA_CHAY', 'DANG_CHAY'\)/,
   );
   assert.match(migrationRoster[0], /RAISE EXCEPTION[\s\S]*Hay ket thuc chuyen truoc/);
+  assert.match(migrationRoster[1], /AND trang_thai = 'DANG_CHAY'/);
   assert.equal(migrationNghiPhep.length, 1);
   assert.match(migrationNghiPhep[0], /trang_thai VARCHAR\(20\) NOT NULL DEFAULT 'PENDING'/);
   assert.match(migrationNghiPhep[0], /CHECK \(den_ngay >= tu_ngay\)/);
@@ -97,7 +98,7 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   assert.match(migrationGoong[0], /ADD COLUMN IF NOT EXISTS dia_chi TEXT/);
   assert.match(migrationGoong[0], /diem_dung_vi_tri_hop_le_check CHECK/);
   assert.match(migrationGoong[0], /diem_dung_goong_place_id_khac_rong_check/);
-  assert.equal(daApDung.size, 18);
+  assert.equal(daApDung.size, 19);
   assert.equal(cacKhoa.length, 4);
   assert.equal(cacKhoa[0], 'lock:731082145');
   assert.equal(cacKhoa[3], 'unlock:731082145');
@@ -135,7 +136,7 @@ test('schema.sql dong bo rang buoc composite va trigger bao ve diem danh', () =>
     /CREATE TRIGGER trg_chan_thay_doi_dang_ky_khi_chuyen_chua_ket_thuc/,
   );
   assert.match(schema, /ORDER BY id\s+FOR UPDATE/);
-  assert.match(schema, /trang_thai IN \('CHUA_CHAY', 'DANG_CHAY'\)/);
+  assert.match(schema, /AND trang_thai = 'DANG_CHAY'/);
   assert.match(schema, /CREATE TABLE IF NOT EXISTS don_nghi/);
   assert.match(schema, /trang_thai VARCHAR\(20\) NOT NULL DEFAULT 'PENDING'/);
   assert.match(schema, /CHECK \(den_ngay >= tu_ngay\)/);

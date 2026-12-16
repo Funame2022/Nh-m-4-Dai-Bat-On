@@ -5,9 +5,11 @@ import 'package:buscare_admin/screens/approvals_screen.dart';
 import 'package:buscare_admin/screens/fleet_screen.dart';
 import 'package:buscare_admin/screens/people_screen.dart';
 import 'package:buscare_admin/screens/routes_screen.dart';
+import 'package:buscare_admin/widgets/stop_map_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -127,6 +129,16 @@ const Map<String, dynamic> _absence2 = {
   'ngay': '2026-12-21',
   'ly_do': 'Khám bệnh',
   'da_chap_nhan': false,
+};
+
+const Map<String, dynamic> _absenceRejected = {
+  'id': 10,
+  'ho_ten': 'Học Sinh C',
+  'ten_lop': '10A1',
+  'ngay': '2026-12-22',
+  'ly_do': 'Việc nhà',
+  'da_chap_nhan': false,
+  'trang_thai': 'REJECTED',
 };
 
 bool _hit(http.Request r, String method, String path) =>
@@ -576,26 +588,49 @@ void main() {
         return _json({});
       }
       if (path == '/api/quan-ly/dang-ky-tuyen') return _json([]);
+      if (path == '/api/van-hanh/chuyen-hom-nay') return _json([]);
       return _json({});
     });
     addTearDown(client.close);
 
     await http.runWithClient(() async {
-      await _pump(tester, const Scaffold(body: RoutesScreen()));
-      await tester.tap(find.text('Tuyến Cũ'));
+      await _pump(
+        tester,
+        Scaffold(
+          body: RouteDetailScreen(
+            route: _route,
+            stopMapPicker:
+                (context, {double? initialLat, double? initialLng}) async {
+                  return const StopMapSelection(
+                    position: LatLng(10.7769, 106.7009),
+                    placeId: 'ChIJstopmoi',
+                    address: '123 Đường Ví Dụ, Quận 1',
+                  );
+                },
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Điểm dừng'), findsOneWidget);
       expect(find.text('Điểm A'), findsOneWidget);
 
       await tester.tap(find.byIcon(Icons.add_location_alt));
       await tester.pumpAndSettle();
-      expect(find.text('Thêm điểm dừng'), findsOneWidget);
+      expect(find.text('Thêm điểm dừng mới'), findsOneWidget);
       final fields = _dialogFields();
-      expect(fields, findsNWidgets(5));
-      await tester.enterText(fields.at(0), '2');
-      await tester.enterText(fields.at(1), 'Điểm Mới');
-      await tester.enterText(fields.at(2), '10.5');
-      await tester.enterText(fields.at(3), '106.7');
+      expect(fields, findsNWidgets(3));
+      expect(find.text('Vĩ độ'), findsNothing);
+      expect(find.text('Kinh độ'), findsNothing);
+      expect(find.text('Chưa chọn vị trí trên bản đồ'), findsOneWidget);
+      await tester.enterText(fields.at(0), 'Điểm Mới');
+      await tester.enterText(fields.at(1), '0715');
+      await tester.tap(find.text('Lưu'));
+      await tester.pumpAndSettle();
+      expect(find.text('Vui lòng chọn vị trí trên bản đồ.'), findsOneWidget);
+
+      await tester.tap(find.text('Chọn trên bản đồ'));
+      await tester.pumpAndSettle();
+      expect(find.text('123 Đường Ví Dụ, Quận 1'), findsOneWidget);
       await tester.tap(find.text('Lưu'));
       await tester.pumpAndSettle();
 
@@ -604,11 +639,14 @@ void main() {
           .toList();
       expect(posts, hasLength(1));
       expect(_bodyOf(posts.single), {
-        'thuTu': 2,
         'ten': 'Điểm Mới',
-        'viDo': 10.5,
-        'kinhDo': 106.7,
-        'gioDuKien': null,
+        'viDo': 10.7769,
+        'kinhDo': 106.7009,
+        'placeId': 'ChIJstopmoi',
+        'diaChi': '123 Đường Ví Dụ, Quận 1',
+        'gioDuKienDonSang': '07:15',
+        'gioDuKienTraChieu': null,
+        'chieu': 'DON_SANG',
       });
 
       // Hủy trước: chưa được xóa.
@@ -635,6 +673,128 @@ void main() {
     }, () => client);
   });
 
+  testWidgets(
+    'Chi tiết tuyến: vị trí chạm bản đồ không có Place ID vẫn lưu tọa độ',
+    (tester) async {
+      final calls = <http.Request>[];
+      final client = MockClient((request) async {
+        calls.add(request);
+        final path = request.url.path;
+        if (path == '/api/quan-ly/tuyen/10/diem-dung') {
+          if (request.method == 'POST') return _json({}, 201);
+          return _json([]);
+        }
+        if (path == '/api/quan-ly/dang-ky-tuyen') return _json([]);
+        if (path == '/api/van-hanh/chuyen-hom-nay') return _json([]);
+        return _json({});
+      });
+      addTearDown(client.close);
+
+      await http.runWithClient(() async {
+        await _pump(
+          tester,
+          Scaffold(
+            body: RouteDetailScreen(
+              route: _route,
+              stopMapPicker:
+                  (context, {double? initialLat, double? initialLng}) async {
+                    return const StopMapSelection(
+                      position: LatLng(10.771, 106.691),
+                    );
+                  },
+            ),
+          ),
+        );
+        await tester.tap(find.byIcon(Icons.add_location_alt));
+        await tester.pumpAndSettle();
+        final fields = _dialogFields();
+        await tester.enterText(fields.at(0), 'Điểm Tọa Độ');
+        await tester.enterText(fields.at(1), '0730');
+        await tester.tap(find.text('Chọn trên bản đồ'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Vị trí đã chọn trên bản đồ (10.771000, 106.691000)'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Lưu'));
+        await tester.pumpAndSettle();
+
+        final posts = calls
+            .where((r) => _hit(r, 'POST', '/api/quan-ly/tuyen/10/diem-dung'))
+            .toList();
+        expect(posts, hasLength(1));
+        expect(_bodyOf(posts.single), {
+          'ten': 'Điểm Tọa Độ',
+          'viDo': 10.771,
+          'kinhDo': 106.691,
+          'gioDuKienDonSang': '07:30',
+          'gioDuKienTraChieu': null,
+          'chieu': 'DON_SANG',
+        });
+        expect(_bodyOf(posts.single).containsKey('placeId'), isFalse);
+        expect(tester.takeException(), isNull);
+      }, () => client);
+    },
+  );
+
+  testWidgets(
+    'Chi tiết tuyến: hiển thị địa chỉ tạm dù reverse geocoding thiếu Place ID',
+    (tester) async {
+      final calls = <http.Request>[];
+      final client = MockClient((request) async {
+        calls.add(request);
+        final path = request.url.path;
+        if (path == '/api/quan-ly/tuyen/10/diem-dung') {
+          if (request.method == 'POST') return _json({}, 201);
+          return _json([]);
+        }
+        if (path == '/api/quan-ly/dang-ky-tuyen') return _json([]);
+        if (path == '/api/van-hanh/chuyen-hom-nay') return _json([]);
+        return _json({});
+      });
+      addTearDown(client.close);
+
+      await http.runWithClient(() async {
+        await _pump(
+          tester,
+          Scaffold(
+            body: RouteDetailScreen(
+              route: _route,
+              stopMapPicker:
+                  (context, {double? initialLat, double? initialLng}) async {
+                    return const StopMapSelection(
+                      position: LatLng(10.772, 106.692),
+                      address: '88 Đường Tạm, Quận 3',
+                    );
+                  },
+            ),
+          ),
+        );
+        await tester.tap(find.byIcon(Icons.add_location_alt));
+        await tester.pumpAndSettle();
+        final fields = _dialogFields();
+        await tester.enterText(fields.at(0), '3');
+        await tester.enterText(fields.at(1), 'Điểm Có Địa Chỉ Tạm');
+        await tester.tap(find.text('Chọn trên bản đồ'));
+        await tester.pumpAndSettle();
+        expect(find.text('88 Đường Tạm, Quận 3'), findsOneWidget);
+        await tester.tap(find.text('Lưu'));
+        await tester.pumpAndSettle();
+
+        final posts = calls
+            .where((r) => _hit(r, 'POST', '/api/quan-ly/tuyen/10/diem-dung'))
+            .toList();
+        expect(posts, hasLength(1));
+        final body = _bodyOf(posts.single);
+        expect(body['viDo'], 10.772);
+        expect(body['kinhDo'], 106.692);
+        expect(body['diaChi'], '88 Đường Tạm, Quận 3');
+        expect(body.containsKey('placeId'), isFalse);
+        expect(tester.takeException(), isNull);
+      }, () => client);
+    },
+  );
+
   testWidgets('Chi tiết tuyến: phân công và bỏ phân công học sinh', (
     tester,
   ) async {
@@ -660,6 +820,7 @@ void main() {
       if (_hit(request, 'GET', '/api/quan-ly/hoc-sinh')) {
         return _json([_studentA]);
       }
+      if (path == '/api/van-hanh/chuyen-hom-nay') return _json([]);
       return _json({});
     });
     addTearDown(client.close);
@@ -780,6 +941,9 @@ void main() {
       if (request.url.path == '/api/quan-ly/dang-ky-tuyen') return _json([]);
       if (_hit(request, 'POST', '/api/quan-ly/chuyen-di'))
         return _json({}, 201);
+      if (request.url.path == '/api/van-hanh/chuyen-hom-nay') {
+        return _json([]);
+      }
       return _json({});
     });
     addTearDown(client.close);
@@ -849,14 +1013,30 @@ void main() {
     tester,
   ) async {
     final calls = <http.Request>[];
+    final trangThai = <int, String>{8: 'PENDING', 9: 'PENDING'};
+    List<Map<String, dynamic>> danhSach() => [
+      for (final item in [_absence1, _absence2])
+        {
+          ...item,
+          'trang_thai': trangThai[item['id']],
+          'da_chap_nhan': trangThai[item['id']] == 'APPROVED',
+        },
+    ];
     final client = MockClient((request) async {
       calls.add(request);
       if (_hit(request, 'GET', '/api/quan-ly/bao-nghi')) {
-        return _json([_absence1, _absence2]);
+        return _json(danhSach());
       }
       if (request.method == 'PATCH' &&
           request.url.path.startsWith('/api/quan-ly/bao-nghi/')) {
-        return _json({});
+        final id = int.parse(request.url.pathSegments[3]);
+        final approved = _bodyOf(request)['daChapNhan'] as bool;
+        trangThai[id] = approved ? 'APPROVED' : 'REJECTED';
+        return _json({
+          ...(id == 8 ? _absence1 : _absence2),
+          'trang_thai': trangThai[id],
+          'da_chap_nhan': approved,
+        });
       }
       return _json([]);
     });
@@ -876,18 +1056,53 @@ void main() {
           .toList();
       expect(approve, hasLength(1));
       expect(_bodyOf(approve.single), {'daChapNhan': true});
+      expect(find.text('Đã chấp nhận'), findsOneWidget);
 
-      await tester.tap(find.byIcon(Icons.close).at(1));
+      await tester.tap(find.byIcon(Icons.close));
       await tester.pumpAndSettle();
       final reject = calls
           .where((r) => _hit(r, 'PATCH', '/api/quan-ly/bao-nghi/9/duyet'))
           .toList();
       expect(reject, hasLength(1));
       expect(_bodyOf(reject.single), {'daChapNhan': false});
+      expect(find.text('Đã từ chối'), findsOneWidget);
+      expect(find.byIcon(Icons.check), findsNothing);
+      expect(find.byIcon(Icons.close), findsNothing);
       expect(
         calls.where((r) => _hit(r, 'GET', '/api/quan-ly/bao-nghi')).length,
         3,
         reason: 'Mỗi lần duyệt/từ chối đều phải tải lại danh sách',
+      );
+      expect(tester.takeException(), isNull);
+    }, () => client);
+  });
+
+  testWidgets('Duyệt: đơn báo nghỉ đã bị từ chối không còn nút chấp nhận', (
+    tester,
+  ) async {
+    final calls = <http.Request>[];
+    final client = MockClient((request) async {
+      calls.add(request);
+      if (_hit(request, 'GET', '/api/quan-ly/bao-nghi')) {
+        return _json([_absenceRejected]);
+      }
+      return _json({});
+    });
+    addTearDown(client.close);
+
+    await http.runWithClient(() async {
+      await _pump(tester, const Scaffold(body: ApprovalsScreen()));
+      await tester.tap(find.text('Học sinh nghỉ'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Học Sinh C'), findsOneWidget);
+      expect(find.text('Đã từ chối'), findsOneWidget);
+      expect(find.byIcon(Icons.check), findsNothing);
+      expect(find.byIcon(Icons.close), findsNothing);
+      expect(
+        calls.where((r) => r.method == 'PATCH'),
+        isEmpty,
+        reason: 'Không được gửi yêu cầu chấp nhận đơn đã từ chối',
       );
       expect(tester.takeException(), isNull);
     }, () => client);

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../services/api_service.dart';
 import '../services/session_store.dart';
 import '../theme/app_theme.dart';
@@ -19,6 +20,7 @@ class _LoginScreenState extends State<LoginScreen>
   final _passwordController = TextEditingController();
   bool _isLoading = false;
   bool _obscurePassword = true;
+  String? _loginError;
 
   late final AnimationController _busCtrl;
   late final AnimationController _entryCtrl;
@@ -59,29 +61,41 @@ class _LoginScreenState extends State<LoginScreen>
   }
 
   Future<void> _handleLogin() async {
+    if (_isLoading) return;
     if (!_formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
 
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _loginError = null;
+    });
 
-    final result = await ApiService.login(
-      _emailController.text.trim(),
-      _passwordController.text,
-    );
-
-    if (!mounted) return;
-    setState(() => _isLoading = false);
-
-    if (result['ok'] == true) {
-      widget.onLoginSuccess();
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(result['loi']?.toString() ?? 'Đăng nhập thất bại'),
-          backgroundColor: Colors.redAccent,
-          behavior: SnackBarBehavior.floating,
-        ),
+    try {
+      final result = await ApiService.login(
+        _emailController.text.trim(),
+        _passwordController.text,
       );
+      if (!mounted) return;
+      if (result['ok'] == true) {
+        widget.onLoginSuccess();
+      } else {
+        setState(() {
+          _loginError = result['loi']?.toString() ?? 'Đăng nhập thất bại';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _loginError = 'Không thể đăng nhập lúc này. Vui lòng thử lại.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  void _clearLoginError() {
+    if (_loginError != null) setState(() => _loginError = null);
   }
 
   void _showInfoDialog(String title, String body) {
@@ -110,32 +124,44 @@ class _LoginScreenState extends State<LoginScreen>
             children: [
               // ── Top bar ──────────────────────────────────────────────────
               Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 10,
+                ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.verified_user_rounded,
-                              color: Colors.white, size: 16),
-                          SizedBox(width: 6),
-                          Text(
-                            'VN · INT4211',
-                            style: TextStyle(
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.verified_user_rounded,
                               color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
+                              size: 16,
                             ),
-                          ),
-                        ],
+                            SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                'VN · INT4211',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                     IconButton(
@@ -143,8 +169,10 @@ class _LoginScreenState extends State<LoginScreen>
                         'BusCare Phụ Huynh',
                         'Hệ thống theo dõi xe đưa đón học sinh — Đề tài 07 (Nhóm 09).',
                       ),
-                      icon: const Icon(Icons.notifications_none_rounded,
-                          color: Colors.white),
+                      icon: const Icon(
+                        Icons.notifications_none_rounded,
+                        color: Colors.white,
+                      ),
                     ),
                   ],
                 ),
@@ -161,13 +189,16 @@ class _LoginScreenState extends State<LoginScreen>
                         curve: Curves.easeOut,
                       ),
                       child: SlideTransition(
-                        position: Tween<Offset>(
-                          begin: const Offset(0, 0.08),
-                          end: Offset.zero,
-                        ).animate(CurvedAnimation(
-                          parent: _entryCtrl,
-                          curve: Curves.easeOutCubic,
-                        )),
+                        position:
+                            Tween<Offset>(
+                              begin: const Offset(0, 0.08),
+                              end: Offset.zero,
+                            ).animate(
+                              CurvedAnimation(
+                                parent: _entryCtrl,
+                                curve: Curves.easeOutCubic,
+                              ),
+                            ),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -182,8 +213,9 @@ class _LoginScreenState extends State<LoginScreen>
                                     borderRadius: BorderRadius.circular(14),
                                     boxShadow: [
                                       BoxShadow(
-                                        color: Colors.black
-                                            .withValues(alpha: 0.15),
+                                        color: Colors.black.withValues(
+                                          alpha: 0.15,
+                                        ),
                                         blurRadius: 12,
                                       ),
                                     ],
@@ -195,26 +227,29 @@ class _LoginScreenState extends State<LoginScreen>
                                   ),
                                 ),
                                 const SizedBox(width: 12),
-                                const Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'XE TRƯỜNG ĐIỆN TỬ',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.bold,
-                                        letterSpacing: 0.8,
+                                const Flexible(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'XE TRƯỜNG ĐIỆN TỬ',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold,
+                                          letterSpacing: 0.8,
+                                        ),
                                       ),
-                                    ),
-                                    Text(
-                                      'Theo dõi hành trình an toàn cho bé',
-                                      style: TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 12,
+                                      Text(
+                                        'Theo dõi hành trình an toàn cho bé',
+                                        style: TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 12,
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ],
                             ),
@@ -247,10 +282,12 @@ class _LoginScreenState extends State<LoginScreen>
                                     const SizedBox(height: 10),
                                     TextFormField(
                                       controller: _emailController,
+                                      onChanged: (_) => _clearLoginError(),
                                       keyboardType: TextInputType.emailAddress,
                                       textInputAction: TextInputAction.next,
                                       style: const TextStyle(
-                                          color: Colors.black87),
+                                        color: Colors.black87,
+                                      ),
                                       decoration: InputDecoration(
                                         hintText: 'Nhập email phụ huynh',
                                         prefixIcon: const Icon(
@@ -260,8 +297,9 @@ class _LoginScreenState extends State<LoginScreen>
                                         fillColor: Colors.white,
                                         filled: true,
                                         border: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(14),
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
                                           borderSide: BorderSide.none,
                                         ),
                                       ),
@@ -278,11 +316,13 @@ class _LoginScreenState extends State<LoginScreen>
                                     const SizedBox(height: 12),
                                     TextFormField(
                                       controller: _passwordController,
+                                      onChanged: (_) => _clearLoginError(),
                                       obscureText: _obscurePassword,
                                       textInputAction: TextInputAction.done,
                                       onFieldSubmitted: (_) => _handleLogin(),
                                       style: const TextStyle(
-                                          color: Colors.black87),
+                                        color: Colors.black87,
+                                      ),
                                       decoration: InputDecoration(
                                         hintText: 'Nhập mật khẩu',
                                         prefixIcon: const Icon(
@@ -296,15 +336,17 @@ class _LoginScreenState extends State<LoginScreen>
                                                 : Icons.visibility_outlined,
                                             color: Colors.grey,
                                           ),
-                                          onPressed: () => setState(() =>
-                                              _obscurePassword =
-                                                  !_obscurePassword),
+                                          onPressed: () => setState(
+                                            () => _obscurePassword =
+                                                !_obscurePassword,
+                                          ),
                                         ),
                                         fillColor: Colors.white,
                                         filled: true,
                                         border: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(14),
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
                                           borderSide: BorderSide.none,
                                         ),
                                       ),
@@ -318,24 +360,68 @@ class _LoginScreenState extends State<LoginScreen>
                                         return null;
                                       },
                                     ),
+                                    if (_loginError != null) ...[
+                                      const SizedBox(height: 12),
+                                      Semantics(
+                                        liveRegion: true,
+                                        child: Container(
+                                          padding: const EdgeInsets.all(12),
+                                          decoration: BoxDecoration(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .errorContainer,
+                                            borderRadius: BorderRadius.circular(
+                                              12,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Icon(
+                                                Icons.error_outline_rounded,
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .onErrorContainer,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  _loginError!,
+                                                  style: TextStyle(
+                                                    color: Theme.of(context)
+                                                        .colorScheme
+                                                        .onErrorContainer,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                     const SizedBox(height: 16),
                                     ElevatedButton(
-                                      onPressed:
-                                          _isLoading ? null : _handleLogin,
+                                      onPressed: _isLoading
+                                          ? null
+                                          : _handleLogin,
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor: Colors.white,
                                         foregroundColor: AppTheme.emeraldDark,
-                                        disabledBackgroundColor:
-                                            Colors.white.withValues(alpha: 0.6),
-                                        disabledForegroundColor:
-                                            AppTheme.emeraldDark.withValues(
-                                                alpha: 0.7),
-                                        minimumSize:
-                                            const Size(double.infinity, 50),
+                                        disabledBackgroundColor: Colors.white
+                                            .withValues(alpha: 0.6),
+                                        disabledForegroundColor: AppTheme
+                                            .emeraldDark
+                                            .withValues(alpha: 0.7),
+                                        minimumSize: const Size(
+                                          double.infinity,
+                                          50,
+                                        ),
                                         elevation: 0,
                                         shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(14),
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
                                         ),
                                       ),
                                       child: _isLoading
@@ -347,9 +433,9 @@ class _LoginScreenState extends State<LoginScreen>
                                                   height: 20,
                                                   child:
                                                       CircularProgressIndicator(
-                                                    strokeWidth: 2.5,
-                                                    color: AppTheme.emerald,
-                                                  ),
+                                                        strokeWidth: 2.5,
+                                                        color: AppTheme.emerald,
+                                                      ),
                                                 ),
                                                 SizedBox(width: 10),
                                                 Flexible(
@@ -378,9 +464,10 @@ class _LoginScreenState extends State<LoginScreen>
                                             ),
                                     ),
                                     const SizedBox(height: 14),
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceEvenly,
+                                    Wrap(
+                                      alignment: WrapAlignment.center,
+                                      spacing: 8,
+                                      runSpacing: 8,
                                       children: [
                                         _FrostedLink(
                                           icon: Icons.support_agent_rounded,
@@ -462,12 +549,14 @@ class _FrostedLink extends StatelessWidget {
               child: Icon(icon, color: Colors.white, size: 16),
             ),
             const SizedBox(width: 8),
-            Text(
-              label,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
+            Flexible(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
           ],
@@ -485,8 +574,7 @@ class _CityBusPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final buildingPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.13);
+    final buildingPaint = Paint()..color = Colors.white.withValues(alpha: 0.13);
 
     // Skyline buildings
     final buildings = [

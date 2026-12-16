@@ -19,9 +19,10 @@ class ApiException implements Exception {
 class ApiService {
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:3000',
+    defaultValue: 'https://buscare-goong-replica.onrender.com',
   );
   static const Duration _timeout = Duration(seconds: 30);
+  static const Duration _loginTimeout = Duration(seconds: 90);
   static void Function()? onSessionExpired;
 
   static Future<Map<String, String>> _headers() async {
@@ -59,7 +60,7 @@ class ApiService {
               'ungDung': 'ADMIN',
             }),
           )
-          .timeout(_timeout);
+          .timeout(_loginTimeout);
     } on TimeoutException {
       throw const ApiException(
         'Máy chủ phản hồi quá lâu. Vui lòng thử lại.',
@@ -195,7 +196,13 @@ class ApiService {
               .timeout(_timeout);
           break;
         case 'DELETE':
-          response = await http.delete(uri, headers: headers).timeout(_timeout);
+          response = await http
+              .delete(
+                uri,
+                headers: headers,
+                body: body == null ? null : jsonEncode(body),
+              )
+              .timeout(_timeout);
           break;
         default:
           response = await http.get(uri, headers: headers).timeout(_timeout);
@@ -263,6 +270,63 @@ class ApiService {
     );
   }
 
+  static Future<List<Map<String, dynamic>>> goiYDiaDiem(
+    String query, {
+    required String sessionToken,
+    double? viDo,
+    double? kinhDo,
+  }) async {
+    final params = Uri(
+      queryParameters: {
+        'q': query,
+        'sessionToken': sessionToken,
+        if (viDo != null) 'viDo': viDo.toString(),
+        if (kinhDo != null) 'kinhDo': kinhDo.toString(),
+      },
+    ).query;
+    final data = await request('GET', '/api/quan-ly/dia-diem/goi-y?$params');
+    if (data is Map<String, dynamic> && data['goiY'] is List) {
+      return (data['goiY'] as List<dynamic>)
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+    }
+    throw const ApiException(
+      'Máy chủ trả về gợi ý địa điểm không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> layChiTietDiaDiem(String placeId) async {
+    final data = await request(
+      'GET',
+      '/api/quan-ly/dia-diem/${Uri.encodeComponent(placeId)}',
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về địa điểm không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> daoNguocToaDo(
+    double viDo,
+    double kinhDo,
+  ) async {
+    final params = Uri(
+      queryParameters: {'viDo': viDo.toString(), 'kinhDo': kinhDo.toString()},
+    ).query;
+    final data = await request(
+      'GET',
+      '/api/quan-ly/dia-diem/dao-nguoc?$params',
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về địa chỉ không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
   static Future<Map<String, dynamic>> dashboard([String? ngay]) async {
     final query = ngay == null ? '' : '?ngay=$ngay';
     final data = await request('GET', '/api/quan-ly/thong-ke$query');
@@ -273,8 +337,12 @@ class ApiService {
     );
   }
 
-  static Future<List<dynamic>> tripsToday() =>
-      list('/api/van-hanh/chuyen-hom-nay');
+  static Future<List<dynamic>> tripsToday([String? ngay]) {
+    final query = ngay == null
+        ? ''
+        : '?ngay=${Uri.encodeQueryComponent(ngay)}';
+    return list('/api/van-hanh/chuyen-hom-nay$query');
+  }
 
   static Future<List<dynamic>> monitor() => list('/api/quan-ly/giam-sat');
 
@@ -299,4 +367,65 @@ class ApiService {
     '/api/quan-ly/bao-nghi/$id/duyet',
     body: {'daChapNhan': approved},
   );
+
+  static Future<Map<String, dynamic>> notifications() async {
+    final data = await request('GET', '/api/thong-bao');
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về hộp thư thông báo không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<void> markNotificationRead(int id) =>
+      request('PATCH', '/api/thong-bao/$id/doc');
+
+  static Future<Map<String, bool>> notificationSettings() async {
+    final data = await request('GET', '/api/thong-bao/cai-dat');
+    if (data is Map<String, dynamic>) {
+      final prefs = data['preferences'] as Map<String, dynamic>? ?? {};
+      return prefs.map((k, v) => MapEntry(k, v == true));
+    }
+    throw const ApiException(
+      'Máy chủ trả về cài đặt thông báo không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, bool>> updateNotificationSettings(
+    Map<String, bool> preferences,
+  ) async {
+    final data = await request(
+      'PUT',
+      '/api/thong-bao/cai-dat',
+      body: {'preferences': preferences},
+    );
+    if (data is Map<String, dynamic>) {
+      final prefs = data['preferences'] as Map<String, dynamic>? ?? {};
+      return prefs.map((k, v) => MapEntry(k, v == true));
+    }
+    throw const ApiException(
+      'Máy chủ trả về cài đặt thông báo không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<void> registerNotificationDevice(String fid) =>
+      request(
+        'POST',
+        '/api/thong-bao/thiet-bi',
+        body: {
+          'fid': fid,
+          'ungDung': 'ADMIN',
+          'nenTang': 'ANDROID',
+          'loaiDinhDanh': 'FID',
+        },
+      );
+
+  static Future<void> removeNotificationDevice(String fid) =>
+      request(
+        'DELETE',
+        '/api/thong-bao/thiet-bi',
+        body: {'fid': fid, 'ungDung': 'ADMIN'},
+      );
 }

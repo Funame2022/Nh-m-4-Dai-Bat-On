@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../services/api_service.dart';
 
 /// Màn hình Đăng ký báo nghỉ học — điều hướng riêng & trả kết quả về màn hình trước (tiêu chí C.2.2 & C.2.4)
@@ -96,11 +97,14 @@ class _BaoNghiScreenState extends State<BaoNghiScreen> {
     final scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Đăng ký báo nghỉ'),
-      ),
+      appBar: AppBar(title: const Text('Đăng ký báo nghỉ')),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          16 + MediaQuery.paddingOf(context).bottom,
+        ),
         child: Form(
           key: _formKey,
           child: Column(
@@ -110,8 +114,10 @@ class _BaoNghiScreenState extends State<BaoNghiScreen> {
                 child: ListTile(
                   leading: CircleAvatar(
                     backgroundColor: scheme.primaryContainer,
-                    child: Icon(Icons.child_care,
-                        color: scheme.onPrimaryContainer),
+                    child: Icon(
+                      Icons.child_care,
+                      color: scheme.onPrimaryContainer,
+                    ),
                   ),
                   title: Text(
                     widget.hoTen,
@@ -162,18 +168,19 @@ class _BaoNghiScreenState extends State<BaoNghiScreen> {
                       const SizedBox(height: 12),
                       Wrap(
                         spacing: 8,
-                        children: [
-                          'Bị ốm / sốt',
-                          'Gia đình tự đón',
-                          'Việc gia đình',
-                        ].map((preset) {
-                          return ActionChip(
-                            label: Text(preset),
-                            onPressed: () {
-                              _lyDoController.text = preset;
-                            },
-                          );
-                        }).toList(),
+                        children:
+                            [
+                              'Bị ốm / sốt',
+                              'Gia đình tự đón',
+                              'Việc gia đình',
+                            ].map((preset) {
+                              return ActionChip(
+                                label: Text(preset),
+                                onPressed: () {
+                                  _lyDoController.text = preset;
+                                },
+                              );
+                            }).toList(),
                       ),
                     ],
                   ),
@@ -193,11 +200,15 @@ class _BaoNghiScreenState extends State<BaoNghiScreen> {
                         width: 20,
                         height: 20,
                         child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white),
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
                       )
                     : const Icon(Icons.send_rounded),
-                label: const Text('Gửi đơn báo nghỉ',
-                    style: TextStyle(fontSize: 16)),
+                label: const Text(
+                  'Gửi đơn báo nghỉ',
+                  style: TextStyle(fontSize: 16),
+                ),
               ),
             ],
           ),

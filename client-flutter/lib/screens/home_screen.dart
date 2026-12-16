@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import 'bao_nghi_screen.dart';
@@ -54,8 +55,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final data = await ApiService.getThongBao(limit: 1);
       if (!mounted) return;
       setState(() {
-        _unreadCount =
-            int.tryParse(data['unreadCount']?.toString() ?? '') ?? 0;
+        _unreadCount = int.tryParse(data['unreadCount']?.toString() ?? '') ?? 0;
       });
     } on SessionExpiredException {
       await _handleSessionExpired();
@@ -72,6 +72,7 @@ class _HomeScreenState extends State<HomeScreen> {
     showModalBottomSheet(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -79,103 +80,120 @@ class _HomeScreenState extends State<HomeScreen> {
         final first = children.isNotEmpty
             ? children.first as Map<String, dynamic>
             : null;
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Thao tác nhanh',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 14),
-              ListTile(
-                leading: CircleAvatar(
-                  backgroundColor:
-                      AppTheme.warmOrange.withValues(alpha: 0.16),
-                  child: const Icon(Icons.event_busy_rounded,
-                      color: AppTheme.warmOrange),
-                ),
-                title: const Text('Đăng ký báo nghỉ học'),
-                subtitle: Text(first != null
-                    ? 'Cho bé ${first['ho_ten']}'
-                    : 'Báo nghỉ cho con'),
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  if (first == null) return;
-                  final ok = await Navigator.push<bool>(
-                    context,
-                    SmoothPageRoute(
-                      page: BaoNghiScreen(
-                        hocSinhId:
-                            int.tryParse(first['id']?.toString() ?? '') ?? 0,
-                        hoTen: first['ho_ten']?.toString() ?? '',
+        return SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Thao tác nhanh',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 14),
+                  ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: AppTheme.warmOrange.withValues(
+                        alpha: 0.16,
+                      ),
+                      child: const Icon(
+                        Icons.event_busy_rounded,
+                        color: AppTheme.warmOrange,
                       ),
                     ),
-                  );
-                  if (ok == true && mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Đã gửi đơn báo nghỉ thành công!'),
-                        backgroundColor: AppTheme.emerald,
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                  }
-                },
-              ),
-              ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: AppTheme.emerald.withValues(alpha: 0.16),
-                  child: const Icon(Icons.chat_outlined,
-                      color: AppTheme.emerald),
-                ),
-                title: const Text('Nhắn ghi chú tới bảo mẫu'),
-                subtitle: const Text('Dặn dò cho chuyến xe hôm nay'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  if (first == null) return;
-                  Navigator.push(
-                    context,
-                    SmoothPageRoute(
-                      page: NoteBaoMauScreen(
-                        hocSinhId:
-                            int.tryParse(first['id']?.toString() ?? '') ?? 0,
-                        hoTen: first['ho_ten']?.toString() ?? '',
+                    title: const Text('Đăng ký báo nghỉ học'),
+                    subtitle: Text(
+                      first != null
+                          ? 'Cho bé ${first['ho_ten']}'
+                          : 'Báo nghỉ cho con',
+                    ),
+                    onTap: () async {
+                      Navigator.pop(ctx);
+                      if (first == null) return;
+                      final ok = await Navigator.push<bool>(
+                        context,
+                        SmoothPageRoute(
+                          page: BaoNghiScreen(
+                            hocSinhId:
+                                int.tryParse(first['id']?.toString() ?? '') ??
+                                0,
+                            hoTen: first['ho_ten']?.toString() ?? '',
+                          ),
+                        ),
+                      );
+                      if (ok == true && mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Đã gửi đơn báo nghỉ thành công!'),
+                            backgroundColor: AppTheme.emerald,
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                  ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: AppTheme.emerald.withValues(alpha: 0.16),
+                      child: const Icon(
+                        Icons.chat_outlined,
+                        color: AppTheme.emerald,
                       ),
                     ),
-                  );
-                },
-              ),
-              ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: Colors.blue.withValues(alpha: 0.16),
-                  child: const Icon(Icons.tune_rounded, color: Colors.blue),
-                ),
-                title: const Text('Cài đặt nhận thông báo'),
-                subtitle: const Text('Bật/tắt cảnh báo lên xuống xe'),
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  final saved = await Navigator.push<bool>(
-                    context,
-                    SmoothPageRoute(
-                      page: NotificationSettingsScreen(
-                        onSessionExpired: _handleSessionExpired,
-                      ),
+                    title: const Text('Nhắn ghi chú tới bảo mẫu'),
+                    subtitle: const Text('Dặn dò cho chuyến xe hôm nay'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      if (first == null) return;
+                      Navigator.push(
+                        context,
+                        SmoothPageRoute(
+                          page: NoteBaoMauScreen(
+                            hocSinhId:
+                                int.tryParse(first['id']?.toString() ?? '') ??
+                                0,
+                            hoTen: first['ho_ten']?.toString() ?? '',
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: Colors.blue.withValues(alpha: 0.16),
+                      child: const Icon(Icons.tune_rounded, color: Colors.blue),
                     ),
-                  );
-                  if (saved == true && mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Đã lưu cài đặt thông báo'),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                  }
-                },
+                    title: const Text('Cài đặt nhận thông báo'),
+                    subtitle: const Text('Bật/tắt cảnh báo lên xuống xe'),
+                    onTap: () async {
+                      Navigator.pop(ctx);
+                      final saved = await Navigator.push<bool>(
+                        context,
+                        SmoothPageRoute(
+                          page: NotificationSettingsScreen(
+                            onSessionExpired: _handleSessionExpired,
+                          ),
+                        ),
+                      );
+                      if (saved == true && mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Đã lưu cài đặt thông báo'),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         );
       },
@@ -210,16 +228,12 @@ class _HomeScreenState extends State<HomeScreen> {
         onToggleTheme: widget.onToggleTheme,
         onLogout: widget.onLogout,
         onSessionExpired: _handleSessionExpired,
-        onProfileChanged: () =>
-            setState(() => _profileRefreshKey++),
+        onProfileChanged: () => setState(() => _profileRefreshKey++),
       ),
     ];
 
     return Scaffold(
-      body: IndexedStack(
-        index: _currentIndex,
-        children: screens,
-      ),
+      body: IndexedStack(index: _currentIndex, children: screens),
       floatingActionButton: FloatingActionButton(
         onPressed: _openQuickActions,
         backgroundColor: AppTheme.emerald,
@@ -235,39 +249,46 @@ class _HomeScreenState extends State<HomeScreen> {
         height: 66,
         padding: EdgeInsets.zero,
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: [
-            _NavItem(
-              icon: Icons.home_outlined,
-              activeIcon: Icons.home_rounded,
-              label: 'Trang chủ',
-              selected: _currentIndex == 0,
-              onTap: () => setState(() => _currentIndex = 0),
+            Expanded(
+              child: _NavItem(
+                icon: Icons.home_outlined,
+                activeIcon: Icons.home_rounded,
+                label: 'Trang chủ',
+                selected: _currentIndex == 0,
+                onTap: () => setState(() => _currentIndex = 0),
+              ),
             ),
-            _NavItem(
-              icon: Icons.qr_code_2_rounded,
-              activeIcon: Icons.qr_code_rounded,
-              label: 'Thẻ QR',
-              selected: _currentIndex == 1,
-              onTap: () => setState(() => _currentIndex = 1),
+            Expanded(
+              child: _NavItem(
+                icon: Icons.qr_code_2_rounded,
+                activeIcon: Icons.qr_code_rounded,
+                label: 'Thẻ QR',
+                selected: _currentIndex == 1,
+                onTap: () => setState(() => _currentIndex = 1),
+              ),
             ),
             const SizedBox(width: 44), // Space for center FAB
-            _NavItem(
-              icon: Icons.notifications_outlined,
-              activeIcon: Icons.notifications_rounded,
-              label: 'Thông báo',
-              badgeCount: _unreadCount,
-              selected: _currentIndex == 2,
-              onTap: () {
-                setState(() => _currentIndex = 2);
-              },
+            Expanded(
+              child: _NavItem(
+                icon: Icons.notifications_outlined,
+                activeIcon: Icons.notifications_rounded,
+                label: 'Thông báo',
+                badgeCount: _unreadCount,
+                selected: _currentIndex == 2,
+                onTap: () {
+                  setState(() => _currentIndex = 2);
+                },
+              ),
             ),
-            _NavItem(
-              icon: Icons.person_outline_rounded,
-              activeIcon: Icons.person_rounded,
-              label: 'Cá nhân',
-              selected: _currentIndex == 3,
-              onTap: () => setState(() => _currentIndex = 3),
+            Expanded(
+              child: _NavItem(
+                icon: Icons.person_outline_rounded,
+                activeIcon: Icons.person_rounded,
+                label: 'Cá nhân',
+                selected: _currentIndex == 3,
+                onTap: () => setState(() => _currentIndex = 3),
+              ),
             ),
           ],
         ),
@@ -300,25 +321,33 @@ class _NavItem extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(14),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Badge(
-              isLabelVisible: badgeCount > 0,
-              label: Text('$badgeCount'),
-              child: Icon(selected ? activeIcon : icon, color: color, size: 24),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(
-                color: color,
-                fontSize: 11,
-                fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Badge(
+                isLabelVisible: badgeCount > 0,
+                label: Text('$badgeCount'),
+                child: Icon(
+                  selected ? activeIcon : icon,
+                  color: color,
+                  size: 24,
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 2),
+              Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 11,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -17,6 +17,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _password = TextEditingController();
   bool _loading = false;
   bool _obscure = true;
+  String? _loginError;
 
   @override
   void dispose() {
@@ -26,20 +27,33 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _login() async {
+    if (_loading) return;
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _loading = true);
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _loading = true;
+      _loginError = null;
+    });
     try {
       await ApiService.login(_email.text.trim(), _password.text);
       if (mounted) widget.onLoginSuccess();
     } on ApiException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message), backgroundColor: Colors.redAccent),
-        );
+        setState(() => _loginError = e.message);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _loginError = 'Không thể đăng nhập lúc này. Vui lòng thử lại.';
+        });
       }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  void _clearLoginError() {
+    if (_loginError != null) setState(() => _loginError = null);
   }
 
   @override
@@ -80,6 +94,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             const SizedBox(height: 24),
                             TextFormField(
                               controller: _email,
+                              onChanged: (_) => _clearLoginError(),
                               keyboardType: TextInputType.emailAddress,
                               decoration: const InputDecoration(
                                 labelText: 'Email',
@@ -92,6 +107,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             const SizedBox(height: 14),
                             TextFormField(
                               controller: _password,
+                              onChanged: (_) => _clearLoginError(),
                               obscureText: _obscure,
                               decoration: InputDecoration(
                                 labelText: 'Mật khẩu',
@@ -111,6 +127,45 @@ class _LoginScreenState extends State<LoginScreen> {
                                   : null,
                               onFieldSubmitted: (_) => _login(),
                             ),
+                            if (_loginError != null) ...[
+                              const SizedBox(height: 12),
+                              Semantics(
+                                liveRegion: true,
+                                child: Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .errorContainer,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Icon(
+                                        Icons.error_outline_rounded,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onErrorContainer,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          _loginError!,
+                                          style: TextStyle(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onErrorContainer,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 22),
                             SizedBox(
                               width: double.infinity,

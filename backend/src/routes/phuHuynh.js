@@ -14,7 +14,9 @@ router.use(xacThuc, choPhep('PHU_HUYNH'));
 const cacheThoiGianBieu = new Map();
 const THOI_GIAN_CACHE_MS = 15000;
 const cacheChangThoiGianBieu = new Map();
+const cacheDuongTuyen = new Map();
 const THOI_GIAN_CACHE_CHANG_MS = 15000;
+const THOI_GIAN_CACHE_DUONG_MS = 10 * 60 * 1000;
 const GIO_VIET_NAM_SQL = "(NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date";
 
 async function laConCuaPhuHuynh(phuHuynhId, hocSinhId) {
@@ -55,14 +57,16 @@ router.get('/con/:hocSinhId/theo-doi', async (req, res) => {
       dd_diem.ten AS ten_diem_dung,
       COALESCE(
         CASE WHEN COALESCE(cd.chieu, dk.chieu) IN ('TRA', 'TRA_CHIEU')
-          THEN dd_diem.gio_du_kien_tra_chieu ELSE dd_diem.gio_du_kien_don_sang END,
-        dd_diem.gio_du_kien
+          THEN dd_diem.gio_du_kien_tra_chieu::text
+          ELSE dd_diem.gio_du_kien_don_sang::text END,
+        NULLIF(LEFT(dd_diem.gio_du_kien::text, 5), '')
       ) AS gio_du_kien,
-      (SELECT vi_do FROM vi_tri_xe WHERE chuyen_di_id = cd.id ORDER BY thoi_diem DESC LIMIT 1) AS vi_do,
-      (SELECT kinh_do FROM vi_tri_xe WHERE chuyen_di_id = cd.id ORDER BY thoi_diem DESC LIMIT 1) AS kinh_do,
-      (SELECT do_chinh_xac FROM vi_tri_xe WHERE chuyen_di_id = cd.id ORDER BY thoi_diem DESC LIMIT 1) AS do_chinh_xac,
-      (SELECT thoi_diem_do FROM vi_tri_xe WHERE chuyen_di_id = cd.id ORDER BY thoi_diem DESC LIMIT 1) AS thoi_diem_do,
-      (SELECT thoi_diem FROM vi_tri_xe WHERE chuyen_di_id = cd.id ORDER BY thoi_diem DESC LIMIT 1) AS cap_nhat_luc,
+      CASE WHEN gps.da_xuong_xe THEN NULL ELSE gps.vi_do END AS vi_do,
+      CASE WHEN gps.da_xuong_xe THEN NULL ELSE gps.kinh_do END AS kinh_do,
+      CASE WHEN gps.da_xuong_xe THEN NULL ELSE gps.do_chinh_xac END AS do_chinh_xac,
+      CASE WHEN gps.da_xuong_xe THEN NULL ELSE gps.thoi_diem_do END AS thoi_diem_do,
+      CASE WHEN gps.da_xuong_xe THEN NULL ELSE gps.cap_nhat_luc END AS cap_nhat_luc,
+      gps.da_xuong_xe,
       (SELECT json_agg(json_build_object('su_kien', su_kien, 'thoi_diem', thoi_diem))
         FROM diem_danh WHERE chuyen_di_id = cd.id AND hoc_sinh_id = $1) AS lich_su_diem_danh
     FROM dang_ky_tuyen dk
@@ -81,7 +85,20 @@ router.get('/con/:hocSinhId/theo-doi', async (req, res) => {
         WHEN 'TRA' THEN 'TRA_CHIEU'
         ELSE dk.chieu
       END
-      AND cd.ngay = CURRENT_DATE
+      AND cd.ngay = ${GIO_VIET_NAM_SQL}
+    LEFT JOIN LATERAL (
+      SELECT
+        EXISTS (
+          SELECT 1 FROM diem_danh
+          WHERE chuyen_di_id = cd.id AND hoc_sinh_id = $1
+            AND su_kien = 'XUONG_XE'
+        ) AS da_xuong_xe,
+        (SELECT vi_do FROM vi_tri_xe WHERE chuyen_di_id = cd.id ORDER BY thoi_diem DESC LIMIT 1) AS vi_do,
+        (SELECT kinh_do FROM vi_tri_xe WHERE chuyen_di_id = cd.id ORDER BY thoi_diem DESC LIMIT 1) AS kinh_do,
+        (SELECT do_chinh_xac FROM vi_tri_xe WHERE chuyen_di_id = cd.id ORDER BY thoi_diem DESC LIMIT 1) AS do_chinh_xac,
+        (SELECT thoi_diem_do FROM vi_tri_xe WHERE chuyen_di_id = cd.id ORDER BY thoi_diem DESC LIMIT 1) AS thoi_diem_do,
+        (SELECT thoi_diem FROM vi_tri_xe WHERE chuyen_di_id = cd.id ORDER BY thoi_diem DESC LIMIT 1) AS cap_nhat_luc
+    ) gps ON TRUE
     WHERE dk.hoc_sinh_id = $1
   `, [req.params.hocSinhId]);
   res.json(kq.rows);
@@ -134,6 +151,41 @@ async function layChangThoiGianBieu(chuyenDiId, viTri, diemDung) {
   return entry.promise;
 }
 
+async function layDuongTuyen(tuyenId, diemDung) {
+  if (
+    diemDung.length < 2 ||
+    diemDung.some((diem) => !laToaDoHopLe(diem.vi_do, diem.kinh_do))
+  ) {
+    return [];
+  }
+  const khoa = JSON.stringify([
+    tuyenId,
+    diemDung.map((diem) => [diem.id, diem.vi_do, diem.kinh_do]),
+  ]);
+  const hienTai = Date.now();
+  const daLuu = cacheDuongTuyen.get(khoa);
+  if (daLuu && daLuu.hetHan > hienTai) return daLuu.promise;
+  for (const [cacheKey, entry] of cacheDuongTuyen) {
+    if (entry.hetHan <= hienTai) cacheDuongTuyen.delete(cacheKey);
+  }
+  if (cacheDuongTuyen.size >= 500) {
+    cacheDuongTuyen.delete(cacheDuongTuyen.keys().next().value);
+  }
+  const entry = {
+    hetHan: hienTai + THOI_GIAN_CACHE_DUONG_MS,
+    promise: null,
+  };
+  entry.promise = goongMaps.layChiDuong(
+    { viDo: Number(diemDung[0].vi_do), kinhDo: Number(diemDung[0].kinh_do) },
+    diemDung.slice(1).map((diem) => ({
+      viDo: Number(diem.vi_do),
+      kinhDo: Number(diem.kinh_do),
+    })),
+  ).then((duongDi) => duongDi.segments).catch(() => []);
+  cacheDuongTuyen.set(khoa, entry);
+  return entry.promise;
+}
+
 router.get('/con/:hocSinhId/thoi-gian-bieu', async (req, res) => {
   const hocSinhId = Number(req.params.hocSinhId);
   if (!Number.isInteger(hocSinhId) || hocSinhId <= 0) {
@@ -160,12 +212,19 @@ router.get('/con/:hocSinhId/thoi-gian-bieu', async (req, res) => {
         END AS chieu,
         COALESCE(cd.trang_thai, 'CHUA_TAO') AS trang_thai,
         cd.id IS NOT NULL AS co_chuyen_hom_nay,
+        EXISTS (
+          SELECT 1 FROM diem_danh dd
+          WHERE dd.chuyen_di_id = cd.id
+            AND dd.hoc_sinh_id = $1
+            AND dd.su_kien = 'XUONG_XE'
+        ) AS da_xuong_xe,
         t.ten_tuyen,
         dd_diem.id AS diem_dung_cua_con_id,
         COALESCE(
           CASE WHEN COALESCE(cd.chieu, dk.chieu) IN ('TRA', 'TRA_CHIEU')
-            THEN dd_diem.gio_du_kien_tra_chieu ELSE dd_diem.gio_du_kien_don_sang END,
-          dd_diem.gio_du_kien
+            THEN dd_diem.gio_du_kien_tra_chieu::text
+            ELSE dd_diem.gio_du_kien_don_sang::text END,
+          NULLIF(LEFT(dd_diem.gio_du_kien::text, 5), '')
         ) AS gio_du_kien_cua_con
       FROM dang_ky_tuyen dk
       JOIN tuyen t ON t.id = dk.tuyen_id
@@ -204,10 +263,15 @@ router.get('/con/:hocSinhId/thoi-gian-bieu', async (req, res) => {
       }));
       const diemDung = await boSungToaDoDiemDung(diemTheoChieu);
 
+      const duongDi = await layDuongTuyen(dk.tuyen_id, diemDung);
       let viTriBatDau = null;
       let viTriHienTai = null;
       let legs = null;
-      if (dk.chuyen_di_id !== null && dk.chuyen_di_id !== undefined) {
+      if (
+        dk.da_xuong_xe !== true &&
+        dk.chuyen_di_id !== null &&
+        dk.chuyen_di_id !== undefined
+      ) {
         const gps = await truyVan(`
           (SELECT 'bat_dau' AS loai, vi_do, kinh_do, thoi_diem
             FROM vi_tri_xe WHERE chuyen_di_id = $1
@@ -250,8 +314,10 @@ router.get('/con/:hocSinhId/thoi-gian-bieu', async (req, res) => {
         tuyen_id: dk.tuyen_id,
         chieu: dk.chieu,
         trang_thai: dk.trang_thai,
+        da_xuong_xe: dk.da_xuong_xe === true,
         co_chuyen_hom_nay: dk.co_chuyen_hom_nay,
         ten_tuyen: dk.ten_tuyen,
+        duong_di: duongDi,
         diem_dung_cua_con_id: dk.diem_dung_cua_con_id,
         gio_du_kien_cua_con: dk.gio_du_kien_cua_con,
         ...thoiGianBieu,
@@ -309,6 +375,7 @@ router.post('/bao-nghi', async (req, res) => {
 router.xoaCacheThoiGianBieu = () => {
   cacheThoiGianBieu.clear();
   cacheChangThoiGianBieu.clear();
+  cacheDuongTuyen.clear();
 };
 
 module.exports = router;

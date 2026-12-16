@@ -10,6 +10,7 @@ const goiGoong = [];
 const fetchGoc = global.fetch;
 let duLieu = {};
 let tuChoiQuyen = false;
+let cacTruyVan = [];
 
 const duongDanDb = require.resolve('../src/db');
 require.cache[duongDanDb] = {
@@ -18,9 +19,23 @@ require.cache[duongDanDb] = {
   loaded: true,
   exports: {
     truyVan: async (sql, params) => {
+      cacTruyVan.push(sql);
       if (/SELECT vai_tro, dang_hoat_dong, auth_version[\s\S]+FROM nguoi_dung/.test(sql)) {
         return {
           rows: [{ vai_tro: params[1], dang_hoat_dong: true, auth_version: 0 }],
+        };
+      }
+      if (/LEFT JOIN LATERAL/.test(sql)) {
+        return {
+          rows: [{
+            chuyen_di_id: 30,
+            vi_do: null,
+            kinh_do: null,
+            do_chinh_xac: null,
+            thoi_diem_do: null,
+            cap_nhat_luc: null,
+            da_xuong_xe: true,
+          }],
         };
       }
       if (sql.includes('FROM phu_huynh_hoc_sinh')) {
@@ -65,6 +80,7 @@ after(async () => {
 
 beforeEach(() => {
   goiGoong.length = 0;
+  cacTruyVan = [];
   tuChoiQuyen = false;
   phuHuynhRouter.xoaCacheThoiGianBieu();
   duLieu = {
@@ -73,6 +89,7 @@ beforeEach(() => {
       chuyen_di_id: 30,
       chieu: 'TRA_CHIEU',
       trang_thai: 'DANG_CHAY',
+      da_xuong_xe: false,
       co_chuyen_hom_nay: true,
       ten_tuyen: 'Liên Quân',
       diem_dung_cua_con_id: 21,
@@ -112,6 +129,14 @@ async function goi(hocSinhId = 11, query = '') {
   return { status: response.status, body: await response.json() };
 }
 
+async function goiTheoDoi(hocSinhId = 11) {
+  const response = await fetchGoc(
+    `${baseUrl}/api/phu-huynh/con/${hocSinhId}/theo-doi`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  return { status: response.status, body: await response.json() };
+}
+
 test('trả 403 khi học sinh không thuộc phụ huynh', async () => {
   tuChoiQuyen = true;
   const response = await goi();
@@ -119,7 +144,7 @@ test('trả 403 khi học sinh không thuộc phụ huynh', async () => {
   assert.equal(goiGoong.length, 0);
 });
 
-test('chưa có chuyến vẫn trả điểm dừng và giờ dự kiến, không gọi Goong', async () => {
+test('chưa có chuyến vẫn trả điểm dừng, giờ dự kiến và hình học tuyến', async () => {
   duLieu.dangKy = [{
     tuyen_id: 10,
     chuyen_di_id: null,
@@ -143,7 +168,8 @@ test('chưa có chuyến vẫn trả điểm dừng và giờ dự kiến, khôn
   assert.equal(chuyen.diem_dung[1].gio_du_kien, '07:12:00');
   assert.equal(chuyen.diem_dung[1].phut_con_lai, null);
   assert.equal(chuyen.vi_tri_bat_dau, null);
-  assert.equal(goiGoong.length, 0);
+  assert.deepEqual(chuyen.duong_di, ['polyline']);
+  assert.equal(goiGoong.length, 1);
 });
 
 test('chuyến đang chạy trả vị trí bắt đầu và ETA từng trạm theo Goong', async () => {
@@ -154,6 +180,8 @@ test('chuyến đang chạy trả vị trí bắt đầu và ETA từng trạm t
   assert.equal(chuyen.nguon_uoc_tinh, 'GOONG');
   assert.equal(chuyen.vi_tri_bat_dau.vi_do, 10.76);
   assert.equal(chuyen.vi_tri_hien_tai.vi_do, 10.765);
+  assert.equal(chuyen.da_xuong_xe, false);
+  assert.deepEqual(chuyen.duong_di, ['polyline']);
   assert.equal(chuyen.diem_dung.length, 2);
   assert.equal(chuyen.diem_dung[0].khoang_cach_m, 1000);
   assert.equal(chuyen.diem_dung[1].khoang_cach_m, 2000);
@@ -161,15 +189,17 @@ test('chuyến đang chạy trả vị trí bắt đầu và ETA từng trạm t
   assert.equal(chuyen.diem_dung[1].phut_con_lai, 11);
   assert.equal(chuyen.dung_tram_giay, 45);
   assert.ok(chuyen.diem_dung[0].gio_den_du_kien);
-  assert.equal(goiGoong.length, 2);
-  assert.equal(goiGoong[0].searchParams.get('origin'), '10.765,106.695');
-  assert.equal(goiGoong[0].searchParams.get('destination'), '10.77,106.7');
-  assert.equal(goiGoong[1].searchParams.get('origin'), '10.77,106.7');
-  assert.equal(goiGoong[1].searchParams.get('destination'), '10.78,106.71');
+  assert.equal(goiGoong.length, 3);
+  assert.equal(goiGoong[0].searchParams.get('origin'), '10.77,106.7');
+  assert.equal(goiGoong[0].searchParams.get('destination'), '10.78,106.71');
+  assert.equal(goiGoong[1].searchParams.get('origin'), '10.765,106.695');
+  assert.equal(goiGoong[1].searchParams.get('destination'), '10.77,106.7');
+  assert.equal(goiGoong[2].searchParams.get('origin'), '10.77,106.7');
+  assert.equal(goiGoong[2].searchParams.get('destination'), '10.78,106.71');
 
   const phuHuynhCuaHocSinhKhac = await goi(12, '?lamMoi=1');
   assert.equal(phuHuynhCuaHocSinhKhac.status, 200);
-  assert.equal(goiGoong.length, 2);
+  assert.equal(goiGoong.length, 3);
 });
 
 test('Goong lỗi thì vẫn trả ETA ước lượng theo khoảng cách', async () => {
@@ -187,15 +217,41 @@ test('Goong lỗi thì vẫn trả ETA ước lượng theo khoảng cách', asy
   assert.ok(chuyen.diem_dung[1].khoang_cach_m > 0);
 });
 
+test('khi học sinh đã xuống xe thì thời gian biểu không trả tọa độ GPS của xe', async () => {
+  duLieu.dangKy[0].da_xuong_xe = true;
+
+  const response = await goi(11, '?lamMoi=1');
+
+  assert.equal(response.status, 200);
+  const chuyen = response.body.chuyen[0];
+  assert.equal(chuyen.da_xuong_xe, true);
+  assert.equal(chuyen.vi_tri_hien_tai, null);
+  assert.equal(chuyen.vi_tri_bat_dau, null);
+  assert.equal(
+    cacTruyVan.some((sql) => /FROM vi_tri_xe/.test(sql)),
+    false,
+  );
+});
+
+test('API theo dõi ẩn tọa độ và thời điểm GPS sau khi học sinh xuống xe', async () => {
+  const response = await goiTheoDoi();
+
+  assert.equal(response.status, 200);
+  assert.equal(response.body[0].da_xuong_xe, true);
+  assert.equal(response.body[0].vi_do, null);
+  assert.equal(response.body[0].kinh_do, null);
+  assert.equal(response.body[0].cap_nhat_luc, null);
+});
+
 test('cache 15 giây tránh gọi lại Goong, lamMoi giữ cache tuyến cùng vị trí', async () => {
   await goi();
-  assert.equal(goiGoong.length, 2);
+  assert.equal(goiGoong.length, 3);
 
   const lanHai = await goi();
   assert.equal(lanHai.status, 200);
-  assert.equal(goiGoong.length, 2);
+  assert.equal(goiGoong.length, 3);
 
   const lamMoi = await goi(11, '?lamMoi=1');
   assert.equal(lamMoi.status, 200);
-  assert.equal(goiGoong.length, 2);
+  assert.equal(goiGoong.length, 3);
 });

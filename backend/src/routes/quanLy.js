@@ -1608,8 +1608,9 @@ router.get('/dang-ky-tuyen', async (req, res) => {
         dd.gio_du_kien_don_sang, dd.gio_du_kien_tra_chieu,
         COALESCE(
           CASE WHEN dk.chieu IN ('TRA', 'TRA_CHIEU')
-            THEN dd.gio_du_kien_tra_chieu ELSE dd.gio_du_kien_don_sang END,
-          dd.gio_du_kien
+            THEN dd.gio_du_kien_tra_chieu::text
+            ELSE dd.gio_du_kien_don_sang::text END,
+          NULLIF(LEFT(dd.gio_du_kien::text, 5), '')
         ) AS gio_du_kien
       FROM dang_ky_tuyen dk
       JOIN hoc_sinh hs ON dk.hoc_sinh_id = hs.id
@@ -1660,7 +1661,7 @@ router.post('/dang-ky-tuyen', async (req, res) => {
   } catch (e) {
     if (e.code === '23514') {
       return res.status(409).json({
-        loi: 'Không thể thay đổi đăng ký tuyến khi còn chuyến chưa hoàn thành.',
+        loi: 'Không thể thay đổi đăng ký tuyến khi tuyến đang có chuyến chạy.',
       });
     }
     guiLoiTuException(res, e);
@@ -1692,7 +1693,7 @@ router.delete('/dang-ky-tuyen/:hocSinhId/:tuyenId/:chieu', async (req, res) => {
   } catch (e) {
     if (e.code === '23514') {
       return res.status(409).json({
-        loi: 'Không thể thay đổi đăng ký tuyến khi còn chuyến chưa hoàn thành.',
+        loi: 'Không thể thay đổi đăng ký tuyến khi tuyến đang có chuyến chạy.',
       });
     }
     guiLoiTuException(res, e);

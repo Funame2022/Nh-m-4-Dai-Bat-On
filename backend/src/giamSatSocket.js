@@ -181,7 +181,14 @@ async function _phatCapNhatGps(viTri, webSocketServer, ketNoiPhuHuynh) {
       FROM chuyen_di cd
       JOIN dang_ky_tuyen dk ON dk.tuyen_id = cd.tuyen_id AND dk.chieu = cd.chieu
       JOIN phu_huynh_hoc_sinh phhs ON phhs.hoc_sinh_id = dk.hoc_sinh_id
-      WHERE cd.id = $1 AND cd.ngay = CURRENT_DATE
+      WHERE cd.id = $1
+        AND cd.ngay = (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+        AND NOT EXISTS (
+          SELECT 1 FROM diem_danh dd
+          WHERE dd.chuyen_di_id = cd.id
+            AND dd.hoc_sinh_id = dk.hoc_sinh_id
+            AND dd.su_kien = 'XUONG_XE'
+        )
     `, [viTri.chuyen_di_id]);
     nguoiNhan = new Set(
       ketQua.rows.map((row) => `${row.phu_huynh_id}:${row.hoc_sinh_id}`),

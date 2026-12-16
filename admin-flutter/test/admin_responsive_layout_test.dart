@@ -178,6 +178,53 @@ void main() {
     }, () => client);
   });
 
+  testWidgets('chọn chức năng đã có sẽ hoán đổi vị trí và có nút Mặc định', (
+    tester,
+  ) async {
+    final client = _emptyClient();
+    addTearDown(client.close);
+    final preferences = UserPreferences('swap-test');
+
+    await http.runWithClient(() async {
+      await _pumpShell(tester, const Size(360, 800), preferences: preferences);
+      await tester.tap(find.byTooltip('Chức năng'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tùy chỉnh thanh nhanh'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('shortcut-slot-0')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tuyến').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lưu'));
+      await tester.pumpAndSettle();
+
+      expect(await preferences.getStringList('quickDestinations'), [
+        'routes',
+        'fleet',
+        'people',
+        'dashboard',
+      ]);
+
+      await tester.tap(find.byTooltip('Chức năng'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tùy chỉnh thanh nhanh'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('shortcut-defaults')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lưu'));
+      await tester.pumpAndSettle();
+
+      expect(await preferences.getStringList('quickDestinations'), [
+        'dashboard',
+        'fleet',
+        'people',
+        'routes',
+      ]);
+      expect(tester.takeException(), isNull);
+    }, () => client);
+  });
+
   testWidgets('vuốt xuống danh sách xe tải lại dữ liệu', (tester) async {
     var vehicleRequests = 0;
     final client = MockClient((request) async {

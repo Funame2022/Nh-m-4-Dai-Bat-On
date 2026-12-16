@@ -45,6 +45,7 @@ function guiLoiTuException(res, error, loiMacDinh = 'Không thể xử lý yêu 
   console.error('API operation failed:', {
     code: error?.code ?? null,
     name: error?.name ?? 'Error',
+    message: error?.message ?? '',
   });
   if (error?.code === '23505') {
     return guiLoi(res, 409, 'XUNG_DOT_DU_LIEU', 'Dữ liệu đã tồn tại hoặc bị trùng.');

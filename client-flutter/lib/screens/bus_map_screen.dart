@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
-import '../theme/app_theme.dart';
+import 'package:maplibre_gl/maplibre_gl.dart';
 
-/// Màn hình bản đồ toàn màn hình theo dõi vị trí xe trường
+import '../theme/app_theme.dart';
+import '../widgets/bus_map_view.dart';
+
+/// Màn hình bản đồ toàn màn hình theo dõi vị trí xe trường.
 class BusMapScreen extends StatefulWidget {
   final String hoTen;
   final double? lat;
@@ -11,6 +12,9 @@ class BusMapScreen extends StatefulWidget {
   final String? bienSo;
   final String? tenTuyen;
   final String? capNhatLuc;
+  final double? doChinhXac;
+  final List<List<LatLng>> routeSegments;
+  final List<LatLng> stopPoints;
 
   const BusMapScreen({
     super.key,
@@ -20,6 +24,9 @@ class BusMapScreen extends StatefulWidget {
     this.bienSo,
     this.tenTuyen,
     this.capNhatLuc,
+    this.doChinhXac,
+    this.routeSegments = const [],
+    this.stopPoints = const [],
   });
 
   @override
@@ -27,7 +34,7 @@ class BusMapScreen extends StatefulWidget {
 }
 
 class _BusMapScreenState extends State<BusMapScreen> {
-  final MapController _mapController = MapController();
+  MapLibreMapController? _mapController;
   static const LatLng _hcmCenter = LatLng(10.7769, 106.7009);
 
   bool get _hasGps => widget.lat != null && widget.lng != null;
@@ -38,6 +45,21 @@ class _BusMapScreenState extends State<BusMapScreen> {
       widget.lat! <= 24.0 &&
       widget.lng! >= 102.0 &&
       widget.lng! <= 110.0;
+
+  void _moveTo(LatLng target, double zoom) {
+    _mapController?.animateCamera(CameraUpdate.newLatLngZoom(target, zoom));
+  }
+
+  String _gpsText() {
+    if (!_hasGps) return 'Xe chưa phát tín hiệu GPS hôm nay.';
+    final accuracy = widget.doChinhXac == null
+        ? ''
+        : ' · sai số ±${widget.doChinhXac!.toStringAsFixed(0)}m';
+    final updated = (widget.capNhatLuc == null || widget.capNhatLuc!.isEmpty)
+        ? ''
+        : ' · cập nhật ${widget.capNhatLuc}';
+    return 'Biển số: ${widget.bienSo ?? 'N/A'}$accuracy$updated';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -51,55 +73,26 @@ class _BusMapScreenState extends State<BusMapScreen> {
           IconButton(
             tooltip: 'Về TP.HCM',
             icon: const Icon(Icons.location_city_rounded),
-            onPressed: () => _mapController.move(_hcmCenter, 13.5),
+            onPressed: () => _moveTo(_hcmCenter, 13.5),
           ),
           if (_hasGps)
             IconButton(
               tooltip: 'Về vị trí xe',
               icon: const Icon(Icons.my_location_rounded),
-              onPressed: () => _mapController.move(busPoint, 15.5),
+              onPressed: () => _moveTo(busPoint, 15.5),
             ),
         ],
       ),
       body: Stack(
         children: [
-          FlutterMap(
-            mapController: _mapController,
-            options: MapOptions(
-              initialCenter: busPoint,
-              initialZoom: _hasGps ? 15.0 : 13.0,
-            ),
-            children: [
-              TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'com.nhom09.school_bus_client',
-              ),
-              if (_hasGps)
-                MarkerLayer(
-                  markers: [
-                    Marker(
-                      point: busPoint,
-                      width: 56,
-                      height: 56,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: AppTheme.emerald,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 3),
-                          boxShadow: const [
-                            BoxShadow(color: Colors.black38, blurRadius: 8),
-                          ],
-                        ),
-                        child: const Icon(
-                          Icons.directions_bus_rounded,
-                          color: Colors.white,
-                          size: 28,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-            ],
+          BusMapView(
+            target: busPoint,
+            zoom: _hasGps ? 15.0 : 13.0,
+            showMarker: _hasGps,
+            markerColor: scheme.primary,
+            routeSegments: widget.routeSegments,
+            stopPoints: widget.stopPoints,
+            onMapCreated: (controller) => _mapController = controller,
           ),
           if (_hasGps && !_isInVietnam)
             Positioned(
@@ -111,26 +104,31 @@ class _BusMapScreenState extends State<BusMapScreen> {
                 borderRadius: BorderRadius.circular(14),
                 color: AppTheme.warmOrange,
                 child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
                   child: Row(
                     children: [
-                      const Icon(Icons.warning_amber_rounded,
-                          color: Colors.white),
+                      const Icon(
+                        Icons.warning_amber_rounded,
+                        color: Colors.white,
+                      ),
                       const SizedBox(width: 8),
                       const Expanded(
                         child: Text(
-                          'Tọa độ từ Admin đang nằm ngoài Việt Nam (giữa biển).',
+                          'Tọa độ GPS đang nằm ngoài Việt Nam.',
                           style: TextStyle(color: Colors.white, fontSize: 12),
                         ),
                       ),
                       TextButton(
-                        onPressed: () =>
-                            _mapController.move(_hcmCenter, 13.5),
+                        onPressed: () => _moveTo(_hcmCenter, 13.5),
                         child: const Text(
                           'Xem TP.HCM',
                           style: TextStyle(
-                              color: Colors.white, fontWeight: FontWeight.bold),
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                     ],
@@ -141,7 +139,7 @@ class _BusMapScreenState extends State<BusMapScreen> {
           Positioned(
             left: 16,
             right: 16,
-            bottom: 20,
+            bottom: 20 + MediaQuery.paddingOf(context).bottom,
             child: Card(
               child: Padding(
                 padding: const EdgeInsets.all(14),
@@ -169,9 +167,7 @@ class _BusMapScreenState extends State<BusMapScreen> {
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                           Text(
-                            _hasGps
-                                ? 'Biển số: ${widget.bienSo ?? 'N/A'} · (${widget.lat}, ${widget.lng})'
-                                : 'Xe chưa phát tín hiệu GPS hôm nay.',
+                            _gpsText(),
                             style: TextStyle(
                               fontSize: 12,
                               color: scheme.onSurfaceVariant,

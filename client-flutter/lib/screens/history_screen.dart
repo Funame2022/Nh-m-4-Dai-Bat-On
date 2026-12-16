@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../services/api_service.dart';
 import '../widgets/ui_effects.dart';
 
@@ -52,7 +53,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         'STUDENT_BOARDED',
         'STUDENT_DROPPED_OFF',
         'TRIP_STARTED',
-        'TRIP_COMPLETED'
+        'TRIP_COMPLETED',
       ].contains(loai)) {
         return false;
       }
@@ -93,10 +94,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Card(
               child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     IconButton(
                       icon: const Icon(Icons.chevron_left_rounded),
@@ -112,10 +111,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         });
                       },
                     ),
-                    Text(
-                      'Tháng $_selectedMonth / $_selectedYear',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 16),
+                    Expanded(
+                      child: Text(
+                        'Tháng $_selectedMonth / $_selectedYear',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
                     ),
                     IconButton(
                       icon: const Icon(Icons.chevron_right_rounded),
@@ -153,14 +157,18 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.wifi_off_rounded,
-                            size: 48, color: scheme.outline),
+                        Icon(
+                          Icons.wifi_off_rounded,
+                          size: 48,
+                          color: scheme.outline,
+                        ),
                         const SizedBox(height: 8),
                         const Text('Không kết nối được máy chủ'),
                         const SizedBox(height: 8),
                         FilledButton(
-                            onPressed: _refresh,
-                            child: const Text('Thử lại')),
+                          onPressed: _refresh,
+                          child: const Text('Thử lại'),
+                        ),
                       ],
                     ),
                   );
@@ -175,8 +183,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.history_rounded,
-                            size: 64, color: scheme.outline),
+                        Icon(
+                          Icons.history_rounded,
+                          size: 64,
+                          color: scheme.outline,
+                        ),
                         const SizedBox(height: 12),
                         Text(
                           'Không có dữ liệu tháng $_selectedMonth/$_selectedYear',
@@ -188,7 +199,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 }
 
                 return ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    4,
+                    16,
+                    20 + MediaQuery.paddingOf(context).bottom,
+                  ),
                   itemCount: filtered.length,
                   itemBuilder: (context, index) {
                     final tb = filtered[index] as Map<String, dynamic>;
@@ -228,9 +244,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           backgroundColor: iconColor.withValues(alpha: 0.14),
                           child: Icon(iconData, color: iconColor),
                         ),
-                        title: Text(tieuDe,
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w600)),
+                        title: Text(
+                          tieuDe,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -239,8 +256,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
                               Text(
                                 _formatTime(taoLuc),
                                 style: TextStyle(
-                                    fontSize: 11,
-                                    color: scheme.onSurfaceVariant),
+                                  fontSize: 11,
+                                  color: scheme.onSurfaceVariant,
+                                ),
                               ),
                           ],
                         ),

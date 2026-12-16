@@ -1,17 +1,17 @@
-﻿node_modules/
-.env
-.dart_tool/
-.flutter-plugins
-.flutter-plugins-dependencies
-/build/
-/android/.gradle/
-/android/local.properties
-/school_bus_client.iml
+/backend/.env
+/backend/.env.*
+!/backend/.env.example
 
-# Backend secrets
-backend/.env.*
-!backend/.env.example
+# Local Goong Maptiles secrets (never commit)
+/client-flutter/assets/goong_secret.local.json
+/admin-flutter/assets/goong_secret.local.json
 
-# Flutter build output
-admin-flutter/build/
-client-flutter/build/
+# Generated dependencies and build outputs
+**/node_modules/
+**/.dart_tool/
+**/build/
+**/.gradle/
+**/local.properties
+
+# Session recovery exports are local diagnostics, not project assets
+/exports/session-*-recovery/

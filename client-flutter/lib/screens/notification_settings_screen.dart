@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 
 /// Màn hình Cài đặt thông báo — gọi GET/PUT /api/phu-huynh/thong-bao/cai-dat
 /// Trả về true qua Navigator.pop(context, true) khi lưu thành công (tiêu chí C.2.2)
@@ -20,12 +21,15 @@ class _NotificationSettingsScreenState
     extends State<NotificationSettingsScreen> {
   bool _loading = true;
   bool _saving = false;
+  bool _permissionEnabled = false;
   String? _error;
   Map<String, bool> _prefs = {
     'TRIP_STARTED': true,
     'STUDENT_BOARDED': true,
     'STUDENT_DROPPED_OFF': true,
     'TRIP_COMPLETED': true,
+    'ABSENCE_APPROVED': true,
+    'ABSENCE_REJECTED': true,
   };
 
   static const Map<String, String> _labels = {
@@ -33,12 +37,40 @@ class _NotificationSettingsScreenState
     'STUDENT_BOARDED': 'Con đã lên xe',
     'STUDENT_DROPPED_OFF': 'Con đã xuống xe',
     'TRIP_COMPLETED': 'Chuyến đi hoàn tất',
+    'ABSENCE_APPROVED': 'Báo nghỉ được chấp nhận',
+    'ABSENCE_REJECTED': 'Báo nghỉ bị từ chối',
   };
 
   @override
   void initState() {
     super.initState();
     _loadSettings();
+    _checkPermission();
+  }
+
+  Future<void> _checkPermission() async {
+    final enabled = await NotificationService.instance
+        .areNotificationsEnabled();
+    if (!mounted) return;
+    setState(() => _permissionEnabled = enabled);
+  }
+
+  Future<void> _enableNotifications() async {
+    if (await NotificationService.instance.areNotificationsEnabled()) {
+      await NotificationService.instance.syncDevice();
+      if (!mounted) return;
+      setState(() => _permissionEnabled = true);
+      return;
+    }
+    final granted = await NotificationService.instance.requestPermission();
+    if (granted) {
+      await NotificationService.instance.syncDevice();
+    }
+    if (!mounted) return;
+    setState(() => _permissionEnabled = granted);
+    if (!granted) {
+      await NotificationService.instance.openSettings();
+    }
   }
 
   Future<void> _loadSettings() async {
@@ -113,6 +145,28 @@ class _NotificationSettingsScreenState
               : ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
+                    Card(
+                      child: ListTile(
+                        leading: Icon(
+                          _permissionEnabled
+                              ? Icons.notifications_active_rounded
+                              : Icons.notifications_off_outlined,
+                        ),
+                        title: const Text('Quyền thông báo trên thiết bị'),
+                        subtitle: Text(
+                          _permissionEnabled
+                              ? 'Đang bật băng rôn và âm thanh BusCare'
+                              : 'Đang tắt, ứng dụng chưa thể hiện thông báo',
+                        ),
+                        trailing: _permissionEnabled
+                            ? null
+                            : TextButton(
+                                onPressed: _enableNotifications,
+                                child: const Text('Bật'),
+                              ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
                     Card(
                       child: Column(
                         children: _prefs.entries.map((entry) {

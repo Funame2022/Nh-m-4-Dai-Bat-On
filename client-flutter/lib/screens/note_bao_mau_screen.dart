@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 
@@ -125,171 +126,215 @@ class _NoteBaoMauScreenState extends State<NoteBaoMauScreen> {
     final scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text('Nhắn bảo mẫu · ${widget.hoTen}'),
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Card(
+      appBar: AppBar(title: Text('Nhắn bảo mẫu · ${widget.hoTen}')),
+      body: SafeArea(
+        top: false,
+        child: CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Row(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Icon(Icons.chat_rounded,
-                              color: AppTheme.emerald, size: 20),
-                          SizedBox(width: 8),
-                          Text(
-                            'Ghi chú một chiều cho chuyến hôm nay',
-                            style: TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 15),
+                          const Row(
+                            children: [
+                              Icon(
+                                Icons.chat_rounded,
+                                color: AppTheme.emerald,
+                                size: 20,
+                              ),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Ghi chú một chiều cho chuyến hôm nay',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _noteController,
+                            maxLines: 3,
+                            decoration: const InputDecoration(
+                              hintText: 'Ví dụ: Nhờ cô nhắc bé uống thuốc sau khi lên xe...',
+                            ),
+                            validator: (v) => (v == null || v.trim().isEmpty)
+                                ? 'Vui lòng nhập nội dung ghi chú'
+                                : null,
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children:
+                                [
+                                  'Hôm nay bà ngoại đón ở cổng',
+                                  'Nhờ cô cho bé ngồi ghế đầu',
+                                  'Bé có mang theo cặp thêm',
+                                ].map((sample) {
+                                  return ActionChip(
+                                    label: Text(
+                                      sample,
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                    onPressed: () =>
+                                        _noteController.text = sample,
+                                  );
+                                }).toList(),
+                          ),
+                          const SizedBox(height: 14),
+                          FilledButton.icon(
+                            onPressed: _sending ? null : _sendNote,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppTheme.emerald,
+                              minimumSize: const Size(double.infinity, 48),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            icon: _sending
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.send_rounded),
+                            label: const Text('Gửi ghi chú cho bảo mẫu'),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _noteController,
-                        maxLines: 3,
-                        decoration: const InputDecoration(
-                          hintText:
-                              'Ví dụ: Nhờ cô nhắc bé uống thuốc sau khi lên xe...',
-                        ),
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Vui lòng nhập nội dung ghi chú'
-                            : null,
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          'Hôm nay bà ngoại đón ở cổng',
-                          'Nhờ cô cho bé ngồi ghế đầu',
-                          'Bé có mang theo cặp thêm',
-                        ].map((sample) {
-                          return ActionChip(
-                            label: Text(sample,
-                                style: const TextStyle(fontSize: 12)),
-                            onPressed: () => _noteController.text = sample,
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 14),
-                      FilledButton.icon(
-                        onPressed: _sending ? null : _sendNote,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppTheme.emerald,
-                          minimumSize: const Size(double.infinity, 48),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        icon: _sending
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2, color: Colors.white),
-                              )
-                            : const Icon(Icons.send_rounded),
-                        label: const Text('Gửi ghi chú cho bảo mẫu'),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Ghi chú đã gửi',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: scheme.onSurfaceVariant,
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 6,
+                ),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Ghi chú đã gửi',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _notes.isEmpty
-                    ? Center(
-                        child: Text(
-                          'Chưa có ghi chú nào cho bảo mẫu.',
-                          style: TextStyle(color: scheme.onSurfaceVariant),
+            if (_loading)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 40),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              )
+            else if (_notes.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 40,
+                  ),
+                  child: Center(
+                    child: Text(
+                      'Chưa có ghi chú nào cho bảo mẫu.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                sliver: SliverList.builder(
+                  itemCount: _notes.length,
+                  itemBuilder: (context, index) {
+                    final note = _notes[index];
+                    final isSynced = note['synced'] == 'true';
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: AppTheme.emerald.withValues(
+                            alpha: 0.14,
+                          ),
+                          child: const Icon(
+                            Icons.chat_bubble_outline,
+                            color: AppTheme.emerald,
+                            size: 20,
+                          ),
                         ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-                        itemCount: _notes.length,
-                        itemBuilder: (context, index) {
-                          final note = _notes[index];
-                          final isSynced = note['synced'] == 'true';
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor: AppTheme.emerald
-                                    .withValues(alpha: 0.14),
-                                child: const Icon(Icons.chat_bubble_outline,
-                                    color: AppTheme.emerald, size: 20),
+                        title: Text(note['noiDung'] ?? ''),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SizedBox(height: 2),
+                            Text(
+                              '${note['nguoiNhan'] ?? ''} · ${_formatTime(note['thoiGian'] ?? '')}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            const SizedBox(height: 4),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
                               ),
-                              title: Text(note['noiDung'] ?? ''),
-                              subtitle: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '${note['nguoiNhan'] ?? ''} · ${_formatTime(note['thoiGian'] ?? '')}',
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: (isSynced
-                                              ? AppTheme.emerald
-                                              : AppTheme.warmOrange)
-                                          .withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      isSynced
-                                          ? 'Đã đồng bộ server'
-                                          : 'Đã lưu cho chuyến',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w600,
-                                        color: isSynced
+                              decoration: BoxDecoration(
+                                color:
+                                    (isSynced
                                             ? AppTheme.emerald
-                                            : AppTheme.warmOrange,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                            : AppTheme.warmOrange)
+                                        .withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(6),
                               ),
-                              trailing: IconButton(
-                                icon: const Icon(Icons.delete_outline,
-                                    color: Colors.redAccent),
-                                onPressed: () => _confirmDelete(index),
+                              child: Text(
+                                isSynced
+                                    ? 'Đã đồng bộ server'
+                                    : 'Đã lưu cho chuyến',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: isSynced
+                                      ? AppTheme.emerald
+                                      : AppTheme.warmOrange,
+                                ),
                               ),
                             ),
-                          );
-                        },
+                          ],
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            color: Colors.redAccent,
+                          ),
+                          onPressed: () => _confirmDelete(index),
+                        ),
                       ),
-          ),
-        ],
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

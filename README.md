@@ -6,7 +6,7 @@ INT4211 – Lập trình trên các thiết bị di động · HK261 · Đồ á
 
 | | |
 |---|---|
-| API đang chạy | **[https://nh-m-4-dai-bat-on.onrender.com](https://nh-m-4-dai-bat-on.onrender.com)** (kiểm tra: [`/api/health`](https://nh-m-4-dai-bat-on.onrender.com/api/health)) |
+| API đang chạy | **[https://buscare-goong-replica.onrender.com](https://buscare-goong-replica.onrender.com)** (kiểm tra: [`/health`](https://buscare-goong-replica.onrender.com/health)) |
 | Kho lưu trữ chính | [github.com/Funame2022/Nh-m-4-Dai-Bat-On](https://github.com/Funame2022/Nh-m-4-Dai-Bat-On) |
 | Cơ sở dữ liệu | PostgreSQL trên Supabase (Pooler IPv4) |
 | Tài liệu vận hành | [HDSD_App_Admin_DiemDanh.md](HDSD_App_Admin_DiemDanh.md) |
@@ -154,7 +154,7 @@ Cơ sở dữ liệu **PostgreSQL trên Supabase** được thiết kế chuẩn
 ```bash
 cd backend
 npm install
-# Tạo file .env chứa DATABASE_URL và JWT_SECRET
+# Tạo file .env chứa DATABASE_URL, JWT_SECRET và GOONG_API_KEY (API Key chỉ dùng phía backend)
 # Chỉ chạy seed demo với DB phát triển cục bộ:
 # ENABLE_DEMO_SEED=true DEMO_SEED_PASSWORD='<mật-khẩu-mạnh-8-72-byte>' node src/seed.js
 npm start          # Khởi chạy server tại cổng 3000 / 10000
@@ -164,31 +164,81 @@ npm start          # Khởi chạy server tại cổng 3000 / 10000
 
 Backend mặc định kết nối database bằng TLS và xác thực chứng chỉ (`rejectUnauthorized: true`), phù hợp với CA công khai của nhà cung cấp. Chỉ khi phát triển cục bộ với database không dùng TLS mới đặt `DATABASE_SSL=disable`; giá trị này bị từ chối khi `NODE_ENV=production`. Các giá trị `DATABASE_SSL` khác làm server dừng ngay với lỗi cấu hình. Không dùng `sslmode=no-verify` hoặc cấu hình bỏ xác thực chứng chỉ.
 
-### 5.2. App Admin (`admin-flutter/`)
+### 5.2. Lưu Goong Maptiles key một lần (áp dụng cả Admin và Client)
+
+Key Maptiles được lưu cục bộ (file đã `.gitignore`) trong `admin-flutter/assets/goong_secret.local.json` và `client-flutter/assets/goong_secret.local.json`. Nhờ đó `flutter run`, `flutter build apk` trực tiếp, Android Studio và `flutter clean` đều không làm mất key; `--dart-define=GOONG_MAPTILES_KEY=...` nếu có vẫn được ưu tiên.
+
+```bash
+# Chạy một lần trên máy (không in key ra màn hình):
+GOONG_MAPTILES_KEY='<maptiles-key>' bash scripts/set-goong-maptiles-key.sh
+# Hoặc truyền key ở lần build helper đầu tiên; helper tự lưu lại:
+GOONG_MAPTILES_KEY='<maptiles-key>' bash scripts/build-flutter-apk.sh admin debug
+```
+
+Không commit hai file `assets/goong_secret.local.json`; khi clone máy mới chỉ cần chạy lệnh lưu key một lần.
+
+### 5.3. App Admin (`admin-flutter/`)
+
+Chạy app từ thư mục app sau khi đã lưu key:
+
 ```bash
 cd admin-flutter
 flutter pub get
 flutter analyze
 flutter test
-flutter run                     # Android emulator mặc định dùng http://10.0.2.2:3000
-flutter build apk --debug
-flutter build apk --release --dart-define=API_BASE_URL=https://<api-domain-cua-ban>
+flutter run
 ```
 
-Thiết bị thật dùng `flutter run --dart-define=API_BASE_URL=http://<IP-LAN-máy-chạy-backend>:3000`. Bản release cần endpoint HTTPS riêng; không commit credential/secret.
+Build APK từ thư mục gốc repository:
 
-### 5.3. App Client (`client-flutter/`)
+```bash
+bash scripts/build-flutter-apk.sh admin debug
+API_BASE_URL=https://<api-domain-cua-ban> bash scripts/build-flutter-apk.sh admin release
+```
+
+Thiết bị thật dùng lệnh sau từ thư mục `admin-flutter/`: `flutter run --dart-define=API_BASE_URL=http://<IP-LAN-máy-chạy-backend>:3000`. Bản đồ dùng Goong Maptiles qua MapLibre; thiếu key (chưa chạy script lưu key) thì app vẫn build nhưng bản đồ hiện thông báo chưa cấu hình. Bản release cần endpoint HTTPS riêng; không commit credential/secret.
+
+### 5.4. App Client (`client-flutter/`)
+
+Chạy app từ thư mục app sau khi đã lưu key:
+
 ```bash
 cd client-flutter
 flutter pub get
 flutter analyze
 flutter test
-flutter run                     # Android emulator mặc định dùng http://10.0.2.2:3000
-flutter build apk --debug
-flutter build apk --release --dart-define=API_BASE_URL=https://<api-domain-cua-ban>
+flutter run
 ```
 
-Thiết bị thật dùng `flutter run --dart-define=API_BASE_URL=http://<IP-LAN-máy-chạy-backend>:3000`. Bản release cần endpoint HTTPS riêng; không commit credential/secret.
+Build APK từ thư mục gốc repository:
+
+```bash
+bash scripts/build-flutter-apk.sh client debug
+API_BASE_URL=https://<api-domain-cua-ban> bash scripts/build-flutter-apk.sh client release
+```
+
+Thiết bị thật dùng lệnh sau từ thư mục `client-flutter/`: `flutter run --dart-define=API_BASE_URL=http://<IP-LAN-máy-chạy-backend>:3000`. Bản đồ dùng Goong Maptiles qua MapLibre; thiếu key (chưa chạy script lưu key) thì app vẫn build nhưng bản đồ hiện thông báo chưa cấu hình. Bản release cần endpoint HTTPS riêng; không commit credential/secret.
+
+### 5.5. Thông báo đẩy realtime (Android)
+
+Hệ thống dùng Firebase Cloud Messaging (FCM) cho Android, hộp thư PostgreSQL làm nguồn sự thật và outbox worker gửi lại khi lỗi tạm thời. Thông báo nền/khi tắt ứng dụng do Android hiển thị từ payload FCM; khi ứng dụng đang mở, `flutter_local_notifications` hiển thị băng rôn heads-up kèm âm thanh qua kênh `buscare_alerts_v1` và file `res/raw/buscare_alert.wav`. Kênh âm thanh được tạo cố định theo phiên bản; khi thêm âm mới trong tương lai, tạo kênh mới (ví dụ `buscare_alerts_v2`).
+
+Cấu hình một lần trên máy:
+
+```bash
+# Backend (Render/local): dán JSON service account Firebase hoặc dùng ADC
+FIREBASE_SERVICE_ACCOUNT='{"project_id":"...","client_email":"...","private_key":"..."}'
+# hoặc GOOGLE_APPLICATION_CREDENTIALS=/duong-dan/service-account.json
+
+# Flutter (cùng bộ giá trị cho app client và admin, mỗi app có appId riêng trong Firebase project)
+flutter run \
+  --dart-define=FIREBASE_API_KEY=... \
+  --dart-define=FIREBASE_APP_ID=... \
+  --dart-define=FIREBASE_MESSAGING_SENDER_ID=... \
+  --dart-define=FIREBASE_PROJECT_ID=...
+```
+
+Khi thiếu các `--dart-define`, ứng dụng vẫn chạy bình thường nhưng tắt push và không xin quyền thông báo. Sau khi đăng nhập, app xin quyền `POST_NOTIFICATIONS` (Android 13+), đăng ký FID thiết bị qua `/api/thong-bao/thiet-bi`; đăng xuất sẽ hủy đăng ký thiết bị. Backend tự chạy migration `014`–`016`; worker outbox khởi động sau migration khi đã có cấu hình Firebase.
 
 ## 6. Kế hoạch thực hiện theo tuần
 

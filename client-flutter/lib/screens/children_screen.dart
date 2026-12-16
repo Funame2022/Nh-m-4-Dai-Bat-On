@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/city_bus_banner.dart';
@@ -135,39 +137,53 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
                                 child: Column(
                                   children: [
                                     const SizedBox(height: 6),
-                                    const Text(
-                                      'BUSCARE',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 22,
-                                        letterSpacing: 3,
+                                    const FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        'BUSCARE',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 22,
+                                          letterSpacing: 3,
+                                        ),
                                       ),
                                     ),
                                     const SizedBox(height: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 14, vertical: 6),
-                                      decoration: BoxDecoration(
-                                        color:
-                                            Colors.white.withValues(alpha: 0.25),
-                                        borderRadius: BorderRadius.circular(18),
-                                      ),
-                                      child: const Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            'Hồ Chí Minh',
-                                            style: TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w600,
-                                            ),
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 6,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.25,
                                           ),
-                                          SizedBox(width: 4),
-                                          Icon(Icons.keyboard_arrow_down_rounded,
-                                              color: Colors.white, size: 18),
-                                        ],
+                                          borderRadius: BorderRadius.circular(
+                                            18,
+                                          ),
+                                        ),
+                                        child: const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              'Hồ Chí Minh',
+                                              style: TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            SizedBox(width: 4),
+                                            Icon(
+                                              Icons.keyboard_arrow_down_rounded,
+                                              color: Colors.white,
+                                              size: 18,
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -184,10 +200,12 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
                                       decoration: BoxDecoration(
                                         shape: BoxShape.circle,
                                         border: Border.all(
-                                            color: AppTheme.limeGreen,
-                                            width: 2.5),
-                                        color: Colors.white
-                                            .withValues(alpha: 0.25),
+                                          color: AppTheme.limeGreen,
+                                          width: 2.5,
+                                        ),
+                                        color: Colors.white.withValues(
+                                          alpha: 0.25,
+                                        ),
                                       ),
                                       child: ClipOval(
                                         child: _avatarBytes != null
@@ -196,19 +214,24 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
                                                 fit: BoxFit.cover,
                                                 gaplessPlayback: true,
                                               )
-                                            : const Icon(Icons.person_rounded,
-                                                color: Colors.white, size: 28),
+                                            : const Icon(
+                                                Icons.person_rounded,
+                                                color: Colors.white,
+                                                size: 28,
+                                              ),
                                       ),
                                     ),
                                     const SizedBox(height: 4),
                                     ConstrainedBox(
-                                      constraints:
-                                          const BoxConstraints(maxWidth: 112),
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 112,
+                                      ),
                                       child: Text(
                                         'Chào, ${parentName.trim().split(RegExp(r'\s+')).last}',
                                         textAlign: TextAlign.center,
                                         softWrap: true,
                                         maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                           color: Colors.white,
                                           fontWeight: FontWeight.bold,
@@ -253,8 +276,9 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
                               decoration: InputDecoration(
                                 hintText: 'Nhập tên bé, mã HS hoặc lớp...',
                                 prefixIcon: const Icon(
-                                    Icons.location_on_outlined,
-                                    color: AppTheme.emerald),
+                                  Icons.location_on_outlined,
+                                  color: AppTheme.emerald,
+                                ),
                                 suffixIcon: _query.isNotEmpty
                                     ? IconButton(
                                         icon: const Icon(Icons.clear_rounded),
@@ -264,16 +288,19 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
                                         },
                                       )
                                     : IconButton(
-                                        icon: const Icon(Icons.refresh_rounded,
-                                            color: AppTheme.emerald),
+                                        icon: const Icon(
+                                          Icons.refresh_rounded,
+                                          color: AppTheme.emerald,
+                                        ),
                                         onPressed: _refresh,
                                       ),
                                 border: InputBorder.none,
                                 enabledBorder: InputBorder.none,
                                 focusedBorder: InputBorder.none,
                                 filled: false,
-                                contentPadding:
-                                    const EdgeInsets.symmetric(vertical: 10),
+                                contentPadding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                ),
                               ),
                             ),
                             const Divider(height: 6),
@@ -338,16 +365,17 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
                                       context,
                                       SmoothPageRoute(
                                         page: ChildDetailScreen(
-                                          hocSinhId: int.tryParse(
-                                                  first['id']?.toString() ??
-                                                      '') ??
+                                          hocSinhId:
+                                              int.tryParse(
+                                                first['id']?.toString() ?? '',
+                                              ) ??
                                               0,
-                                          hoTen: first['ho_ten']?.toString() ??
-                                              '',
+                                          hoTen:
+                                              first['ho_ten']?.toString() ?? '',
                                           anhUrl: first['anh_url']?.toString(),
                                           tenLop: first['ten_lop']?.toString(),
-                                          tenTruong:
-                                              first['ten_truong']?.toString(),
+                                          tenTruong: first['ten_truong']
+                                              ?.toString(),
                                           onSessionExpired:
                                               widget.onSessionExpired,
                                         ),
@@ -478,19 +506,28 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
               child: Padding(
                 padding: EdgeInsets.fromLTRB(18, 18, 18, 8),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'Danh sách con em',
-                      style:
-                          TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                    Expanded(
+                      child: Text(
+                        'Danh sách con em',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
-                    Text(
-                      'Chạm để xem hành trình',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppTheme.emerald,
-                        fontWeight: FontWeight.w600,
+                    SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'Chạm để xem hành trình',
+                        textAlign: TextAlign.end,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.emerald,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],
@@ -511,8 +548,11 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
                       padding: const EdgeInsets.all(24),
                       child: Column(
                         children: [
-                          Icon(Icons.wifi_off_rounded,
-                              size: 54, color: scheme.outline),
+                          Icon(
+                            Icons.wifi_off_rounded,
+                            size: 54,
+                            color: scheme.outline,
+                          ),
                           const SizedBox(height: 10),
                           const Text('Không tải được danh sách con'),
                           const SizedBox(height: 10),
@@ -598,8 +638,10 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
                                 children: [
                                   Hero(
                                     tag: 'student_avatar_$hocSinhId',
-                                    child:
-                                        _StudentAvatar(anhUrl: anhUrl, size: 60),
+                                    child: _StudentAvatar(
+                                      anhUrl: anhUrl,
+                                      size: 60,
+                                    ),
                                   ),
                                   const SizedBox(width: 14),
                                   Expanded(
@@ -622,8 +664,9 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
                                               Container(
                                                 padding:
                                                     const EdgeInsets.symmetric(
-                                                        horizontal: 8,
-                                                        vertical: 2),
+                                                      horizontal: 8,
+                                                      vertical: 2,
+                                                    ),
                                                 decoration: BoxDecoration(
                                                   color: AppTheme.emerald
                                                       .withValues(alpha: 0.14),
@@ -661,8 +704,10 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
                                       ],
                                     ),
                                   ),
-                                  const Icon(Icons.chevron_right_rounded,
-                                      color: AppTheme.emerald),
+                                  const Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: AppTheme.emerald,
+                                  ),
                                 ],
                               ),
                             ),
@@ -797,8 +842,11 @@ class _StudentAvatar extends StatelessWidget {
           color: AppTheme.emerald.withValues(alpha: 0.14),
           borderRadius: BorderRadius.circular(16),
         ),
-        child: Icon(Icons.face_rounded,
-            size: size * 0.55, color: AppTheme.emerald),
+        child: Icon(
+          Icons.face_rounded,
+          size: size * 0.55,
+          color: AppTheme.emerald,
+        ),
       );
     }
 
@@ -829,8 +877,11 @@ class _StudentAvatar extends StatelessWidget {
             width: size,
             height: size,
             color: AppTheme.emerald.withValues(alpha: 0.14),
-            child: Icon(Icons.face_rounded,
-                size: size * 0.55, color: AppTheme.emerald),
+            child: Icon(
+              Icons.face_rounded,
+              size: size * 0.55,
+              color: AppTheme.emerald,
+            ),
           );
         },
       ),

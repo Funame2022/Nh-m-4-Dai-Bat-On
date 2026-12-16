@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import 'child_detail_screen.dart';
@@ -51,7 +52,8 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
         actions: [
           IconButton(
             icon: Icon(
-                _qrUnlocked ? Icons.lock_open_rounded : Icons.lock_outline),
+              _qrUnlocked ? Icons.lock_open_rounded : Icons.lock_outline,
+            ),
             tooltip: _qrUnlocked ? 'Khóa mã QR' : 'Mở khóa mã QR',
             onPressed: () => setState(() => _qrUnlocked = !_qrUnlocked),
           ),
@@ -66,7 +68,9 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
           if (snapshot.hasError) {
             return Center(
               child: FilledButton.icon(
-                onPressed: () => setState(() => _futureChildren = _load()),
+                onPressed: () => setState(() {
+                  _futureChildren = _load();
+                }),
                 icon: const Icon(Icons.refresh),
                 label: const Text('Thử lại'),
               ),
@@ -94,8 +98,10 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
                   decoration: BoxDecoration(
                     color: scheme.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(14),
@@ -105,12 +111,19 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.credit_card_rounded,
-                          color: AppTheme.emerald, size: 20),
+                      const Icon(
+                        Icons.credit_card_rounded,
+                        color: AppTheme.emerald,
+                        size: 20,
+                      ),
                       const SizedBox(width: 8),
-                      Text(
-                        '(${_selectedIndex + 1}/${children.length}) $maHs · $hoTen',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      Expanded(
+                        child: Text(
+                          '(${_selectedIndex + 1}/${children.length}) $maHs · $hoTen',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
                       ),
                     ],
                   ),
@@ -120,7 +133,7 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
 
               // ── Swipeable Card (Xanh ngọc / Cam ấm) ──────────────────────
               SizedBox(
-                height: 205,
+                height: _cardHeight(context),
                 child: PageView.builder(
                   controller: _pageCtrl,
                   itemCount: children.length,
@@ -142,10 +155,11 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                           borderRadius: BorderRadius.circular(22),
                           boxShadow: [
                             BoxShadow(
-                              color: (isEven
-                                      ? AppTheme.emerald
-                                      : AppTheme.warmOrange)
-                                  .withValues(alpha: 0.3),
+                              color:
+                                  (isEven
+                                          ? AppTheme.emerald
+                                          : AppTheme.warmOrange)
+                                      .withValues(alpha: 0.3),
                               blurRadius: 14,
                               offset: const Offset(0, 6),
                             ),
@@ -155,30 +169,45 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text(
-                                  'THẺ XE BUÝT HỌC SINH',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    letterSpacing: 0.6,
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.25),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
+                                const Expanded(
                                   child: Text(
-                                    child['ten_lop']?.toString() ?? '',
-                                    style: const TextStyle(
+                                    'THẺ XE BUÝT HỌC SINH',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
                                       color: Colors.white,
                                       fontWeight: FontWeight.bold,
-                                      fontSize: 12,
+                                      fontSize: 13,
+                                      letterSpacing: 0.6,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 96,
+                                  ),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.25,
+                                      ),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      child['ten_lop']?.toString() ?? '',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -193,12 +222,14 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                                       ? Container(
                                           width: 58,
                                           height: 68,
-                                          color: Colors.white
-                                              .withValues(alpha: 0.25),
+                                          color: Colors.white.withValues(
+                                            alpha: 0.25,
+                                          ),
                                           child: const Icon(
-                                              Icons.person_rounded,
-                                              color: Colors.white,
-                                              size: 34),
+                                            Icons.person_rounded,
+                                            color: Colors.white,
+                                            size: 34,
+                                          ),
                                         )
                                       : Image.network(
                                           anhUrl,
@@ -207,19 +238,20 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                                           fit: BoxFit.cover,
                                           loadingBuilder: (c, child, p) =>
                                               p == null
-                                                  ? child
-                                                  : Container(
-                                                      width: 58,
-                                                      height: 68,
-                                                      color: Colors.white24,
-                                                    ),
+                                              ? child
+                                              : Container(
+                                                  width: 58,
+                                                  height: 68,
+                                                  color: Colors.white24,
+                                                ),
                                           errorBuilder: (c, e, s) => Container(
                                             width: 58,
                                             height: 68,
                                             color: Colors.white24,
                                             child: const Icon(
-                                                Icons.person_rounded,
-                                                color: Colors.white),
+                                              Icons.person_rounded,
+                                              color: Colors.white,
+                                            ),
                                           ),
                                         ),
                                 ),
@@ -231,6 +263,8 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                                     children: [
                                       Text(
                                         child['ho_ten']?.toString() ?? '',
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                           color: Colors.white,
                                           fontWeight: FontWeight.bold,
@@ -261,31 +295,47 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                             ),
                             const Spacer(),
                             Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text(
-                                  'BusCare · Đề 07',
-                                  style: TextStyle(
-                                      color: Colors.white70, fontSize: 11),
+                                const Expanded(
+                                  child: Text(
+                                    'BusCare · Đề 07',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 11,
+                                    ),
+                                  ),
                                 ),
-                                Row(
-                                  children: [
-                                    Icon(
-                                      _qrUnlocked
-                                          ? Icons.check_circle_rounded
-                                          : Icons.lock_rounded,
-                                      color: Colors.white,
-                                      size: 15,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      _qrUnlocked
-                                          ? 'Đang hoạt động'
-                                          : 'Đã khóa QR',
-                                      style: const TextStyle(
-                                          color: Colors.white, fontSize: 12),
-                                    ),
-                                  ],
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    children: [
+                                      Icon(
+                                        _qrUnlocked
+                                            ? Icons.check_circle_rounded
+                                            : Icons.lock_rounded,
+                                        color: Colors.white,
+                                        size: 15,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          _qrUnlocked
+                                              ? 'Đang hoạt động'
+                                              : 'Đã khóa QR',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          textAlign: TextAlign.end,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ],
                             ),
@@ -313,7 +363,9 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                                 const Text(
                                   'Đưa mã QR này cho bảo mẫu khi lên/xuống xe',
                                   style: TextStyle(
-                                      fontSize: 13, color: Colors.grey),
+                                    fontSize: 13,
+                                    color: Colors.grey,
+                                  ),
                                   textAlign: TextAlign.center,
                                 ),
                                 const SizedBox(height: 14),
@@ -323,8 +375,9 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                                     color: Colors.white,
                                     borderRadius: BorderRadius.circular(18),
                                     border: Border.all(
-                                      color: AppTheme.emerald
-                                          .withValues(alpha: 0.3),
+                                      color: AppTheme.emerald.withValues(
+                                        alpha: 0.3,
+                                      ),
                                       width: 2,
                                     ),
                                   ),
@@ -336,8 +389,7 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                                       color: AppTheme.emeraldDark,
                                     ),
                                     dataModuleStyle: const QrDataModuleStyle(
-                                      dataModuleShape:
-                                          QrDataModuleShape.square,
+                                      dataModuleShape: QrDataModuleShape.square,
                                       color: Colors.black87,
                                     ),
                                   ),
@@ -361,25 +413,32 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                                   width: 90,
                                   height: 90,
                                   decoration: BoxDecoration(
-                                    color: AppTheme.emerald
-                                        .withValues(alpha: 0.14),
+                                    color: AppTheme.emerald.withValues(
+                                      alpha: 0.14,
+                                    ),
                                     shape: BoxShape.circle,
                                   ),
-                                  child: const Icon(Icons.lock_rounded,
-                                      size: 46, color: AppTheme.emerald),
+                                  child: const Icon(
+                                    Icons.lock_rounded,
+                                    size: 46,
+                                    color: AppTheme.emerald,
+                                  ),
                                 ),
                                 const SizedBox(height: 12),
                                 const Text(
                                   'Mã QR đang tạm khóa',
                                   style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 16),
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                  ),
                                 ),
                                 const SizedBox(height: 6),
                                 const Text(
                                   'Nhấn nút bên dưới để mở khóa và quét thẻ',
                                   style: TextStyle(
-                                      fontSize: 13, color: Colors.grey),
+                                    fontSize: 13,
+                                    color: Colors.grey,
+                                  ),
                                 ),
                                 const SizedBox(height: 14),
                                 FilledButton.icon(
@@ -407,15 +466,22 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                       children: [
                         const Row(
                           children: [
-                            Icon(Icons.person_pin_rounded,
-                                color: AppTheme.emerald, size: 20),
+                            Icon(
+                              Icons.person_pin_rounded,
+                              color: AppTheme.emerald,
+                              size: 20,
+                            ),
                             SizedBox(width: 8),
-                            Text(
-                              'THÔNG TIN THẺ HỌC SINH',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
-                                color: AppTheme.emerald,
+                            Expanded(
+                              child: Text(
+                                'THÔNG TIN THẺ HỌC SINH',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                  color: AppTheme.emerald,
+                                ),
                               ),
                             ),
                           ],
@@ -433,8 +499,10 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                               context,
                               SmoothPageRoute(
                                 page: ChildDetailScreen(
-                                  hocSinhId: int.tryParse(
-                                          current['id']?.toString() ?? '') ??
+                                  hocSinhId:
+                                      int.tryParse(
+                                        current['id']?.toString() ?? '',
+                                      ) ??
                                       0,
                                   hoTen: hoTen,
                                   anhUrl: current['anh_url']?.toString(),
@@ -483,5 +551,10 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
         ],
       ),
     );
+  }
+
+  double _cardHeight(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
+    return 205 + (scale - 1) * 180;
   }
 }

@@ -349,8 +349,8 @@ CREATE TRIGGER trg_kiem_tra_diem_danh_thuoc_chuyen
 BEFORE INSERT OR UPDATE ON diem_danh
 FOR EACH ROW EXECUTE FUNCTION kiem_tra_diem_danh_thuoc_chuyen();
 
--- Chốt ở tầng dữ liệu: không thay đổi đăng ký tuyến khi tuyến còn chuyến
--- CHUA_CHAY/DANG_CHAY. Khóa tuyen theo thứ tự id để tuần tự hóa với tạo chuyến.
+-- Chốt ở tầng dữ liệu: không thay đổi đăng ký tuyến khi tuyến có chuyến
+-- đang chạy. Chuyến CHUA_CHAY vẫn cho phép điều chỉnh danh sách phân công.
 CREATE OR REPLACE FUNCTION chan_thay_doi_dang_ky_khi_chuyen_chua_ket_thuc()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -358,7 +358,7 @@ AS $$
 DECLARE
   tuyen_cu INT;
   tuyen_moi INT;
-  so_chuyen_chua_ket_thuc INT;
+  so_chuyen_dang_chay INT;
 BEGIN
   IF TG_OP = 'DELETE' THEN
     tuyen_cu := OLD.tuyen_id;
@@ -375,15 +375,15 @@ BEGIN
   ORDER BY id
   FOR UPDATE;
 
-  SELECT count(*) INTO so_chuyen_chua_ket_thuc
+  SELECT count(*) INTO so_chuyen_dang_chay
   FROM chuyen_di
   WHERE tuyen_id = ANY(ARRAY[tuyen_cu, tuyen_moi])
-    AND trang_thai IN ('CHUA_CHAY', 'DANG_CHAY');
+    AND trang_thai = 'DANG_CHAY';
 
-  IF so_chuyen_chua_ket_thuc > 0 THEN
+  IF so_chuyen_dang_chay > 0 THEN
     RAISE EXCEPTION
-      'Khong the thay doi dang_ky_tuyen cho tuyen % khi con % chuyen CHUA_CHAY/DANG_CHAY. Hay ket thuc chuyen truoc khi thay doi danh sach hoc sinh.',
-      COALESCE(tuyen_moi, tuyen_cu), so_chuyen_chua_ket_thuc
+      'Khong the thay doi dang_ky_tuyen cho tuyen % khi co % chuyen dang chay. Hay ket thuc chuyen truoc khi thay doi danh sach hoc sinh.',
+      COALESCE(tuyen_moi, tuyen_cu), so_chuyen_dang_chay
       USING ERRCODE = '23514';
   END IF;
 

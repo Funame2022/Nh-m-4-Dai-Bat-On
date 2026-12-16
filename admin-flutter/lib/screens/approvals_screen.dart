@@ -139,6 +139,7 @@ class _AbsenceTab extends StatefulWidget {
 
 class _AbsenceTabState extends State<_AbsenceTab> {
   late Future<List<dynamic>> _future;
+  final Set<int> _dangXuLy = {};
   @override
   void initState() {
     super.initState();
@@ -152,9 +153,20 @@ class _AbsenceTabState extends State<_AbsenceTab> {
     });
   }
 
+  String _trangThai(Map<String, dynamic> item) {
+    final raw = textOf(item, 'trang_thai').toUpperCase();
+    if (raw == 'PENDING' || raw == 'APPROVED' || raw == 'REJECTED') return raw;
+    return boolOf(item, 'da_chap_nhan') ? 'APPROVED' : 'PENDING';
+  }
+
   Future<void> _decide(Map<String, dynamic> item, bool approved) async {
+    final id = intOf(item, 'id');
+    if (id == null || _dangXuLy.contains(id)) return;
+    setState(() {
+      _dangXuLy.add(id);
+    });
     try {
-      await ApiService.decideAbsence(intOf(item, 'id')!, approved);
+      await ApiService.decideAbsence(id, approved);
       if (!mounted) return;
       showSuccess(
         context,
@@ -162,7 +174,16 @@ class _AbsenceTabState extends State<_AbsenceTab> {
       );
       _reload();
     } catch (e) {
-      if (mounted) showError(context, e);
+      if (mounted) {
+        showError(context, e);
+        if (e is ApiException && e.statusCode == 409) _reload();
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _dangXuLy.remove(id);
+        });
+      }
     }
   }
 
@@ -196,12 +217,24 @@ class _AbsenceTabState extends State<_AbsenceTab> {
             itemCount: items.length,
             itemBuilder: (context, index) {
               final item = items[index] as Map<String, dynamic>;
-              final approved = boolOf(item, 'da_chap_nhan');
+              final trangThai = _trangThai(item);
+              final approved = trangThai == 'APPROVED';
+              final rejected = trangThai == 'REJECTED';
+              final dangXuLy = _dangXuLy.contains(intOf(item, 'id'));
+              final mau = approved
+                  ? Colors.green
+                  : rejected
+                  ? Colors.red
+                  : Colors.orange;
               return Card(
                 child: ListTile(
                   leading: Icon(
-                    approved ? Icons.check_circle : Icons.pending_actions,
-                    color: approved ? Colors.green : Colors.orange,
+                    approved
+                        ? Icons.check_circle
+                        : rejected
+                        ? Icons.cancel
+                        : Icons.pending_actions,
+                    color: mau,
                   ),
                   title: Text(
                     '${textOf(item, 'ho_ten')} • ${textOf(item, 'ten_lop')}',
@@ -211,6 +244,14 @@ class _AbsenceTabState extends State<_AbsenceTab> {
                   ),
                   trailing: approved
                       ? const Text('Đã chấp nhận')
+                      : rejected
+                      ? const Text('Đã từ chối')
+                      : dangXuLy
+                      ? const SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
                       : Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [

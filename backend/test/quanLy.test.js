@@ -111,6 +111,7 @@ test('GET /dang-ky-tuyen loc theo bo loc va tra ve cac cot join', async () => {
   assert.match(daGoi[0].sql, /JOIN tuyen/);
   assert.match(daGoi[0].sql, /dd\.ten AS ten_diem_dung/);
   assert.match(daGoi[0].sql, /dd\.thu_tu AS thu_tu_diem_dung/);
+  assert.match(daGoi[0].sql, /dd\.gio_du_kien::text/);
   assert.equal(kq.body[0].ma_hs, 'HS007');
   assert.equal(kq.body[0].ten_diem_dung, 'Điểm 05');
   assert.equal(kq.body[0].thu_tu_diem_dung, 3);
@@ -1538,7 +1539,7 @@ test('POST /dang-ky-tuyen tra 409 khi trigger chan thay doi roster cua chuyen ch
   });
 
   assert.equal(kq.status, 409);
-  assert.match(kq.body.loi, /chưa hoàn thành/);
+  assert.match(kq.body.loi, /đang có chuyến chạy/);
 });
 
 test('DELETE /dang-ky-tuyen tra 409 khi trigger chan thay doi roster cua chuyen chua ket thuc', async () => {
@@ -1553,7 +1554,7 @@ test('DELETE /dang-ky-tuyen tra 409 khi trigger chan thay doi roster cua chuyen 
   });
 
   assert.equal(kq.status, 409);
-  assert.match(kq.body.loi, /chưa hoàn thành/);
+  assert.match(kq.body.loi, /đang có chuyến chạy/);
 });
 
 test('POST /dang-ky-tuyen van thanh cong khi khong con chuyen chua ket thuc', async () => {

@@ -34,7 +34,12 @@ class RouteDetailScreen extends StatelessWidget {
               ),
             )
           : ListView.builder(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                16,
+                16,
+                16 + MediaQuery.paddingOf(context).bottom,
+              ),
               itemCount: trackingList.length,
               itemBuilder: (context, index) {
                 final item = trackingList[index] as Map<String, dynamic>;
@@ -96,10 +101,15 @@ class RouteDetailScreen extends StatelessWidget {
                                 ],
                               ),
                             ),
-                            Chip(
-                              label: Text(
-                                _labelForStatus(trangThai),
-                                style: const TextStyle(fontSize: 11),
+                            Flexible(
+                              child: Chip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                  _labelForStatus(trangThai),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11),
+                                ),
                               ),
                             ),
                           ],
@@ -180,11 +190,23 @@ class RouteDetailScreen extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(icon, size: 17, color: scheme.primary),
           const SizedBox(width: 8),
-          Text('$label: ', style: const TextStyle(fontWeight: FontWeight.w600)),
-          Expanded(child: Text(value)),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: '$label: ',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  TextSpan(text: value),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );

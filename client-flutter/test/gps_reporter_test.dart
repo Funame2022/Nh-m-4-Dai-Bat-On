@@ -66,4 +66,36 @@ void main() {
     expect(reporter.status.value.state, GpsReporterState.denied);
     reporter.dispose();
   });
+
+  test('stream nền gửi kèm độ chính xác và dừng khi stop', () async {
+    final controller = StreamController<GpsPosition>();
+    var sends = 0;
+    final reporter = GpsStreamReporter(
+      openStream: () => controller.stream,
+      send: (position) async {
+        sends++;
+        expect(position.accuracy, 6.5);
+      },
+    );
+
+    reporter.start();
+    controller.add(
+      GpsPosition(
+        10.7725,
+        106.698,
+        accuracy: 6.5,
+        recordedAt: DateTime.utc(2026, 12, 14, 8),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(sends, 1);
+    expect(reporter.status.value.state, GpsReporterState.sent);
+
+    reporter.stop();
+    controller.add(const GpsPosition(10.8, 106.7));
+    await Future<void>.delayed(Duration.zero);
+    expect(sends, 1);
+    reporter.dispose();
+    await controller.close();
+  });
 }

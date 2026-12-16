@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../services/api_service.dart';
+import '../services/parent_tracking_socket.dart';
+import '../services/route_geometry.dart';
 import '../theme/app_theme.dart';
+import '../widgets/bus_map_view.dart';
+import '../widgets/trip_schedule_section.dart';
 import '../widgets/ui_effects.dart';
 import 'bao_nghi_screen.dart';
 import 'bus_map_screen.dart';
@@ -36,18 +41,115 @@ class ChildDetailScreen extends StatefulWidget {
 
 class _ChildDetailScreenState extends State<ChildDetailScreen> {
   late Future<List<dynamic>> _futureTracking;
+  List<dynamic>? _trackingList;
+  ParentTrackingSocket? _socket;
+  Map<String, dynamic>? _thoiGianBieu;
+  Timer? _timerThoiGianBieu;
+  bool _dangTaiThoiGianBieu = false;
+  String? _loiThoiGianBieu;
+  DateTime? _lanTaiThoiGianBieuCuoi;
 
   @override
   void initState() {
     super.initState();
     _futureTracking = _loadTracking();
+    unawaited(_taiThoiGianBieu());
+    _timerThoiGianBieu = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!mounted) return;
+      final coChuyenDangChay = (_trackingList ?? []).any((raw) {
+        if (raw is! Map) return false;
+        final coChuyen =
+            raw['co_chuyen_hom_nay'] == true ||
+            (raw['co_chuyen_hom_nay'] == null && raw['chuyen_di_id'] != null);
+        return coChuyen && raw['trang_thai'] == 'DANG_CHAY';
+      });
+      if (coChuyenDangChay) unawaited(_taiThoiGianBieu());
+    });
+    _socket = ParentTrackingSocket(
+      hocSinhId: widget.hocSinhId,
+      onMessage: _onSocketMessage,
+    )..start();
+  }
+
+  @override
+  void dispose() {
+    _timerThoiGianBieu?.cancel();
+    _timerThoiGianBieu = null;
+    final socket = _socket;
+    _socket = null;
+    if (socket != null) unawaited(socket.dispose());
+    super.dispose();
+  }
+
+  void _onSocketMessage(Map<String, dynamic> message) {
+    if (message['type'] != 'gps_updated') return;
+    final data = message['data'];
+    final current = _trackingList;
+    if (data is! Map || current == null) return;
+    final tripId = int.tryParse(data['chuyen_di_id']?.toString() ?? '');
+    final studentDropped = current.any(
+      (raw) =>
+          raw is Map &&
+          int.tryParse(raw['chuyen_di_id']?.toString() ?? '') == tripId &&
+          raw['da_xuong_xe'] == true,
+    );
+    if (studentDropped) return;
+    final merged = mergeGpsUpdate(current, Map<String, dynamic>.from(data));
+    if (identical(merged, current) || !mounted) return;
+    setState(() => _trackingList = merged);
+    final lanCuoi = _lanTaiThoiGianBieuCuoi;
+    if (lanCuoi == null ||
+        DateTime.now().difference(lanCuoi) >= const Duration(seconds: 20)) {
+      unawaited(_taiThoiGianBieu());
+    }
+  }
+
+  Future<void> _taiThoiGianBieu({
+    bool lamMoi = false,
+    bool hienThiDangTai = false,
+  }) async {
+    if (_dangTaiThoiGianBieu) return;
+    _dangTaiThoiGianBieu = true;
+    if (hienThiDangTai && mounted) {
+      setState(() {});
+    }
+    try {
+      final data = await ApiService.getTimetable(
+        widget.hocSinhId,
+        lamMoi: lamMoi,
+      );
+      if (!mounted) {
+        _dangTaiThoiGianBieu = false;
+        return;
+      }
+      setState(() {
+        _thoiGianBieu = data;
+        _loiThoiGianBieu = null;
+        _dangTaiThoiGianBieu = false;
+        _lanTaiThoiGianBieuCuoi = DateTime.now();
+      });
+    } on SessionExpiredException {
+      _dangTaiThoiGianBieu = false;
+      await widget.onSessionExpired();
+    } catch (e) {
+      _dangTaiThoiGianBieu = false;
+      if (!mounted) return;
+      setState(() {
+        _loiThoiGianBieu = e is ApiException
+            ? e.message
+            : 'Không tải được thời gian biểu.';
+      });
+    }
   }
 
   Future<List<dynamic>> _loadTracking() async {
     try {
-      return await ApiService.getTracking(widget.hocSinhId);
+      final tracking = await ApiService.getTracking(widget.hocSinhId);
+      _trackingList = tracking;
+      return tracking;
     } on SessionExpiredException {
       await widget.onSessionExpired();
+      _trackingList = const [];
       return [];
     }
   }
@@ -55,8 +157,10 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
   void _refresh() {
     if (!mounted) return;
     setState(() {
+      _trackingList = null;
       _futureTracking = _loadTracking();
     });
+    unawaited(_taiThoiGianBieu(lamMoi: true, hienThiDangTai: true));
   }
 
   Future<void> _openBaoNghi() async {
@@ -98,13 +202,14 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
       body: FutureBuilder<List<dynamic>>(
         future: _futureTracking,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
+          if (snapshot.connectionState == ConnectionState.waiting &&
+              _trackingList == null) {
             return const Padding(
               padding: EdgeInsets.only(top: 16),
               child: ShimmerListPlaceholder(itemCount: 4, itemHeight: 100),
             );
           }
-          if (snapshot.hasError) {
+          if (snapshot.hasError && _trackingList == null) {
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
@@ -130,7 +235,7 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
             );
           }
 
-          final trackingList = snapshot.data ?? [];
+          final trackingList = _trackingList ?? snapshot.data ?? [];
           final firstTrip = trackingList.isNotEmpty
               ? trackingList.first as Map<String, dynamic>
               : null;
@@ -138,79 +243,92 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
           return RefreshIndicator(
             onRefresh: () async => _refresh(),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                8,
+                16,
+                28 + MediaQuery.paddingOf(context).bottom,
+              ),
               children: [
                 // ── 1. Card học sinh ────────────────────────────────────────
                 _buildStudentHeader(scheme),
                 const SizedBox(height: 12),
 
-                // ── 2. Lưới 4 nút thao tác nhanh ────────────────────────────
-                GridView.count(
-                  crossAxisCount: 4,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                  childAspectRatio: 0.95,
-                  children: [
-                    _QuickAction(
-                      icon: Icons.route_rounded,
-                      label: 'Tuyến xe',
-                      color: scheme.primary,
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          SmoothPageRoute(
-                            page: RouteDetailScreen(
-                              hocSinhId: widget.hocSinhId,
-                              hoTen: widget.hoTen,
-                              trackingList: trackingList,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    _QuickAction(
-                      icon: Icons.history_rounded,
-                      label: 'Lịch sử',
-                      color: Colors.teal,
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          SmoothPageRoute(
-                            page: HistoryScreen(
-                              hocSinhId: widget.hocSinhId,
-                              hoTen: widget.hoTen,
-                              onSessionExpired: widget.onSessionExpired,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    _QuickAction(
-                      icon: Icons.chat_outlined,
-                      label: 'Bảo mẫu',
-                      color: Colors.indigo,
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          SmoothPageRoute(
-                            page: NoteBaoMauScreen(
-                              hocSinhId: widget.hocSinhId,
-                              hoTen: widget.hoTen,
-                              tenTuyen: firstTrip?['ten_tuyen']?.toString(),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    _QuickAction(
-                      icon: Icons.event_busy_rounded,
-                      label: 'Báo nghỉ',
-                      color: Colors.orange.shade700,
-                      onTap: _openBaoNghi,
-                    ),
-                  ],
+                // ── 2. Hàng 4 nút thao tác nhanh ────────────────────────────
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: _QuickAction(
+                          icon: Icons.route_rounded,
+                          label: 'Tuyến xe',
+                          color: scheme.primary,
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              SmoothPageRoute(
+                                page: RouteDetailScreen(
+                                  hocSinhId: widget.hocSinhId,
+                                  hoTen: widget.hoTen,
+                                  trackingList: trackingList,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _QuickAction(
+                          icon: Icons.history_rounded,
+                          label: 'Lịch sử',
+                          color: Colors.teal,
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              SmoothPageRoute(
+                                page: HistoryScreen(
+                                  hocSinhId: widget.hocSinhId,
+                                  hoTen: widget.hoTen,
+                                  onSessionExpired: widget.onSessionExpired,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _QuickAction(
+                          icon: Icons.chat_outlined,
+                          label: 'Bảo mẫu',
+                          color: Colors.indigo,
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              SmoothPageRoute(
+                                page: NoteBaoMauScreen(
+                                  hocSinhId: widget.hocSinhId,
+                                  hoTen: widget.hoTen,
+                                  tenTuyen: firstTrip?['ten_tuyen']?.toString(),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _QuickAction(
+                          icon: Icons.event_busy_rounded,
+                          label: 'Báo nghỉ',
+                          color: Colors.orange.shade700,
+                          onTap: _openBaoNghi,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 16),
 
@@ -339,29 +457,52 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
   Widget _buildMapCard(BuildContext context, List<dynamic> trackingList) {
     final scheme = Theme.of(context).colorScheme;
 
-    // Tìm chuyến có tọa độ GPS mới nhất
+    Map<String, dynamic>? mapTrip;
+    for (final raw in trackingList) {
+      if (raw is! Map) continue;
+      final item = Map<String, dynamic>.from(raw);
+      mapTrip ??= item;
+      if (item['trang_thai'] == 'DANG_CHAY' &&
+          item['da_xuong_xe'] != true) {
+        mapTrip = item;
+        break;
+      }
+    }
+    final timetable = mapTrip == null
+        ? null
+        : _timThoiGianBieuCuaChuyen(mapTrip);
+    final routeSegments = _decodeRouteSegments(timetable?['duong_di']);
+    final stopPoints = _decodeStopPoints(timetable?['diem_dung']);
+
     double? lat;
     double? lng;
     String? bienSo;
     String? tenTuyen;
     String? capNhatLuc;
-
-    for (final raw in trackingList) {
-      final item = raw as Map<String, dynamic>;
-      final v = double.tryParse(item['vi_do']?.toString() ?? '');
-      final k = double.tryParse(item['kinh_do']?.toString() ?? '');
-      if (v != null && k != null) {
-        lat = v;
-        lng = k;
-        bienSo = item['bien_so']?.toString();
-        tenTuyen = item['ten_tuyen']?.toString();
-        capNhatLuc = item['cap_nhat_luc']?.toString();
-        break;
-      }
+    double? doChinhXac;
+    final daXuongXe =
+        mapTrip?['da_xuong_xe'] == true || timetable?['da_xuong_xe'] == true;
+    final gpsDangHoatDong =
+        mapTrip?['trang_thai'] == 'DANG_CHAY' && !daXuongXe;
+    final v = double.tryParse(mapTrip?['vi_do']?.toString() ?? '');
+    final k = double.tryParse(mapTrip?['kinh_do']?.toString() ?? '');
+    if (gpsDangHoatDong && v != null && k != null) {
+      lat = v;
+      lng = k;
+      bienSo = mapTrip?['bien_so']?.toString();
+      tenTuyen = mapTrip?['ten_tuyen']?.toString();
+      capNhatLuc = mapTrip?['cap_nhat_luc']?.toString();
+      doChinhXac = double.tryParse(
+        mapTrip?['do_chinh_xac']?.toString() ?? '',
+      );
     }
 
     final hasGps = lat != null && lng != null;
-    final center = hasGps ? LatLng(lat, lng) : const LatLng(10.7769, 106.7009);
+    final center = hasGps
+        ? LatLng(lat, lng)
+        : stopPoints.isNotEmpty
+        ? stopPoints.first
+        : const LatLng(10.7769, 106.7009);
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -390,9 +531,11 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
                         ),
                       ),
                       Text(
-                        hasGps
+                        daXuongXe
+                            ? 'Con đã xuống xe · theo dõi GPS cho con đã dừng'
+                            : hasGps
                             ? '${bienSo ?? 'Xe trường'} · Cập nhật ${_formatTime(capNhatLuc)}'
-                            : 'Chưa có tín hiệu GPS trực tiếp (hiển thị TP.HCM)',
+                            : 'Chưa có tín hiệu GPS trực tiếp',
                         style: TextStyle(
                           fontSize: 12,
                           color: scheme.onSurfaceVariant,
@@ -413,6 +556,9 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
                           bienSo: bienSo,
                           tenTuyen: tenTuyen,
                           capNhatLuc: capNhatLuc,
+                          doChinhXac: doChinhXac,
+                          routeSegments: routeSegments,
+                          stopPoints: stopPoints,
                         ),
                       ),
                     );
@@ -425,47 +571,55 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
           ),
           SizedBox(
             height: 200,
-            child: FlutterMap(
-              options: MapOptions(
-                initialCenter: center,
-                initialZoom: hasGps ? 15.0 : 12.5,
-              ),
-              children: [
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.nhom09.school_bus_client',
-                ),
-                if (hasGps)
-                  MarkerLayer(
-                    markers: [
-                      Marker(
-                        point: center,
-                        width: 48,
-                        height: 48,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: scheme.primary,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 3),
-                            boxShadow: const [
-                              BoxShadow(color: Colors.black26, blurRadius: 6),
-                            ],
-                          ),
-                          child: const Icon(
-                            Icons.directions_bus_rounded,
-                            color: Colors.white,
-                            size: 24,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
+            child: BusMapView(
+              target: center,
+              zoom: hasGps ? 15.0 : 12.5,
+              showMarker: hasGps,
+              markerColor: scheme.primary,
+              routeSegments: routeSegments,
+              stopPoints: stopPoints,
             ),
           ),
         ],
       ),
     );
+  }
+
+  List<List<LatLng>> _decodeRouteSegments(dynamic raw) {
+    if (raw is! List) return const [];
+    final segments = <List<LatLng>>[];
+    for (final encoded in raw) {
+      if (encoded is! String || encoded.isEmpty) continue;
+      try {
+        final points = decodePolyline(encoded);
+        if (points.length > 1) segments.add(points);
+      } on FormatException {
+        continue;
+      }
+    }
+    return segments;
+  }
+
+  List<LatLng> _decodeStopPoints(dynamic raw) {
+    if (raw is! List) return const [];
+    final points = <LatLng>[];
+    for (final stop in raw) {
+      if (stop is! Map) continue;
+      final lat = double.tryParse(stop['vi_do']?.toString() ?? '');
+      final lng = double.tryParse(stop['kinh_do']?.toString() ?? '');
+      if (lat == null ||
+          lng == null ||
+          !lat.isFinite ||
+          !lng.isFinite ||
+          lat < -90 ||
+          lat > 90 ||
+          lng < -180 ||
+          lng > 180) {
+        continue;
+      }
+      points.add(LatLng(lat, lng));
+    }
+    return points;
   }
 
   Widget _buildTripCard(BuildContext context, dynamic rawItem) {
@@ -565,33 +719,56 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            if (!coChuyenHomNay)
-              Text(
-                'Chuyến hôm nay chưa được khởi tạo. Tuyến và giờ đón phía trên là lịch đã đăng ký.',
-                style: TextStyle(color: scheme.onSurfaceVariant),
-              )
-            else
-              Builder(
-                builder: (_) {
-                  String? gioLen;
-                  String? gioXuong;
-                  for (final dd in lichSu) {
-                    final sk = dd['su_kien']?.toString() ?? '';
-                    final td = _formatTime(dd['thoi_diem']?.toString());
-                    if (sk == 'LEN_XE') gioLen = td;
-                    if (sk == 'XUONG_XE') gioXuong = td;
-                  }
-                  return TripTimeline(
-                    trangThaiChuyen: trangThai,
-                    gioLenXe: gioLen,
-                    gioXuongXe: gioXuong,
-                  );
-                },
-              ),
+            TripScheduleSection(
+              trip: item,
+              schedule: _timThoiGianBieuCuaChuyen(item),
+              loading: _dangTaiThoiGianBieu,
+              error: _loiThoiGianBieu,
+              onRefresh: () =>
+                  _taiThoiGianBieu(lamMoi: true, hienThiDangTai: true),
+              attendance: coChuyenHomNay
+                  ? Builder(
+                      builder: (_) {
+                        String? gioLen;
+                        String? gioXuong;
+                        for (final dd in lichSu) {
+                          final sk = dd['su_kien']?.toString() ?? '';
+                          final td = _formatTime(dd['thoi_diem']?.toString());
+                          if (sk == 'LEN_XE') gioLen = td;
+                          if (sk == 'XUONG_XE') gioXuong = td;
+                        }
+                        return TripTimeline(
+                          trangThaiChuyen: trangThai,
+                          gioLenXe: gioLen,
+                          gioXuongXe: gioXuong,
+                        );
+                      },
+                    )
+                  : null,
+            ),
           ],
         ),
       ),
     );
+  }
+
+  Map<String, dynamic>? _timThoiGianBieuCuaChuyen(Map<String, dynamic> item) {
+    final rawList = _thoiGianBieu?['chuyen'];
+    if (rawList is! List) return null;
+    final chieu = item['chieu']?.toString() ?? '';
+    final chuyenId = item['chuyen_di_id'];
+    Map<String, dynamic>? theoChieu;
+    for (final raw in rawList) {
+      if (raw is! Map) continue;
+      final map = Map<String, dynamic>.from(raw);
+      if (map['chieu']?.toString() != chieu) continue;
+      if (chuyenId != null &&
+          map['chuyen_di_id']?.toString() == chuyenId.toString()) {
+        return map;
+      }
+      theoChieu ??= map;
+    }
+    return theoChieu;
   }
 
   Widget _infoRow(IconData icon, String label, String value) {
@@ -667,13 +844,15 @@ class _QuickAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
+      margin: EdgeInsets.zero,
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
             children: [
               Container(
                 padding: const EdgeInsets.all(10),
@@ -691,7 +870,7 @@ class _QuickAction extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
                 textAlign: TextAlign.center,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
             ],

@@ -138,6 +138,30 @@ router.patch('/thong-bao-nhan-vien/:id/doc', async (req, res) => {
   } catch (e) { guiLoiTuException(res, e); }
 });
 
+async function baoDamChuyenHomNay(nguoiDung) {
+  await truyVan(`
+    INSERT INTO chuyen_di (tuyen_id, ngay, chieu, trang_thai)
+    SELECT t.id, CURRENT_DATE, d.chieu, 'CHUA_CHAY'
+    FROM tuyen t
+    JOIN tai_xe tx ON tx.id = t.tai_xe_id
+    JOIN nguoi_dung nd_tx ON nd_tx.id = tx.nguoi_dung_id
+    LEFT JOIN bao_mau bm ON bm.id = t.bao_mau_id
+    LEFT JOIN nguoi_dung nd_bm ON nd_bm.id = bm.nguoi_dung_id
+    CROSS JOIN (VALUES ('DON_SANG'), ('TRA_CHIEU')) AS d(chieu)
+    WHERE (tx.nguoi_dung_id = $1 OR bm.nguoi_dung_id = $1)
+      AND nd_tx.dang_hoat_dong = TRUE
+      AND (t.bao_mau_id IS NULL OR nd_bm.dang_hoat_dong = TRUE)
+      AND NOT EXISTS (
+        SELECT 1
+        FROM don_nghi dn
+        WHERE dn.trang_thai = 'APPROVED'
+          AND dn.nguoi_dung_id IN (tx.nguoi_dung_id, bm.nguoi_dung_id)
+          AND CURRENT_DATE BETWEEN dn.tu_ngay AND dn.den_ngay
+      )
+    ON CONFLICT (tuyen_id, ngay, chieu) DO NOTHING
+  `, [nguoiDung.id]);
+}
+
 router.get('/chuyen-hom-nay', async (req, res) => {
   const ngay = req.query.ngay;
   if (ngay !== undefined && !ngayIsoHopLe(ngay)) {
@@ -145,6 +169,9 @@ router.get('/chuyen-hom-nay', async (req, res) => {
   }
 
   try {
+    if (ngay === undefined && laNhanVienDieuHanh(req.nguoiDung.vaiTro)) {
+      await baoDamChuyenHomNay(req.nguoiDung);
+    }
     const kq = await truyVan(`
       SELECT cd.*, t.ten_tuyen, x.bien_so
       FROM chuyen_di cd

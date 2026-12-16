@@ -32,10 +32,11 @@ class ApiException implements Exception {
 class ApiService {
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:3000',
+    defaultValue: 'https://buscare-goong-replica.onrender.com',
   );
   static const String logTag = 'BusCare_Nhom09';
   static const Duration _timeout = Duration(seconds: 90);
+  static const Duration _loginTimeout = Duration(seconds: 90);
   static void Function()? onSessionExpired;
 
   // ─── Headers tự động gắn Token ────────────────────────────────────────────
@@ -95,7 +96,7 @@ class ApiService {
               'ungDung': 'CLIENT',
             }),
           )
-          .timeout(_timeout);
+          .timeout(_loginTimeout);
     } on TimeoutException {
       return {
         'ok': false,
@@ -134,7 +135,8 @@ class ApiService {
       return {
         'ok': false,
         'maLoi': decoded['maLoi']?.toString() ?? 'DANG_NHAP_THAT_BAI',
-        'loi': decoded['loi']?.toString() ??
+        'loi':
+            decoded['loi']?.toString() ??
             decoded['canhBao']?.toString() ??
             'Đăng nhập thất bại. Vui lòng thử lại.',
       };
@@ -243,16 +245,24 @@ class ApiService {
     try {
       switch (method) {
         case 'POST':
-          response = await http.post(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(_timeout);
+          response = await http
+              .post(uri, headers: headers, body: jsonEncode(body ?? {}))
+              .timeout(_timeout);
           break;
         case 'PATCH':
-          response = await http.patch(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(_timeout);
+          response = await http
+              .patch(uri, headers: headers, body: jsonEncode(body ?? {}))
+              .timeout(_timeout);
           break;
         case 'PUT':
-          response = await http.put(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(_timeout);
+          response = await http
+              .put(uri, headers: headers, body: jsonEncode(body ?? {}))
+              .timeout(_timeout);
           break;
         case 'DELETE':
-          response = await http.delete(uri, headers: headers, body: jsonEncode(body ?? {})).timeout(_timeout);
+          response = await http
+              .delete(uri, headers: headers, body: jsonEncode(body ?? {}))
+              .timeout(_timeout);
           break;
         default:
           response = await http.get(uri, headers: headers).timeout(_timeout);
@@ -296,6 +306,25 @@ class ApiService {
     );
   }
 
+  static Future<Map<String, dynamic>> getTripRoute(
+    int id, {
+    required double viDo,
+    required double kinhDo,
+  }) async {
+    final query = Uri(
+      queryParameters: {'viDo': viDo.toString(), 'kinhDo': kinhDo.toString()},
+    ).query;
+    final data = await _goiApi(
+      'GET',
+      '/api/van-hanh/chuyen/$id/duong-di?$query',
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về đường đi không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
   static Future<void> startTrip(int id) =>
       _goiApi('POST', '/api/van-hanh/chuyen/$id/bat-dau');
 
@@ -307,22 +336,28 @@ class ApiService {
     required int hocSinhId,
     required int diemDungId,
     required String suKien,
-  }) =>
-      _goiApi('POST', '/api/van-hanh/chuyen/$tripId/diem-danh', body: {
-        'hocSinhId': hocSinhId,
-        'diemDungId': diemDungId,
-        'suKien': suKien,
-      });
+  }) => _goiApi(
+    'POST',
+    '/api/van-hanh/chuyen/$tripId/diem-danh',
+    body: {'hocSinhId': hocSinhId, 'diemDungId': diemDungId, 'suKien': suKien},
+  );
 
   static Future<void> sendGps(
     int tripId, {
     required double viDo,
     required double kinhDo,
-  }) =>
-      _goiApi('POST', '/api/van-hanh/chuyen/$tripId/vi-tri', body: {
-        'viDo': viDo,
-        'kinhDo': kinhDo,
-      });
+    double? doChinhXac,
+    DateTime? thoiDiemDo,
+  }) => _goiApi(
+    'POST',
+    '/api/van-hanh/chuyen/$tripId/vi-tri',
+    body: {
+      'viDo': viDo,
+      'kinhDo': kinhDo,
+      'doChinhXac': doChinhXac,
+      'thoiDiemDo': thoiDiemDo?.toUtc().toIso8601String(),
+    },
+  );
 
   static Future<List<dynamic>> getMyLeaveRequests() async {
     final data = await _goiApi('GET', '/api/van-hanh/nghi-phep/cua-toi');
@@ -338,11 +373,11 @@ class ApiService {
     required String denNgay,
     String? lyDo,
   }) async {
-    final data = await _goiApi('POST', '/api/van-hanh/nghi-phep', body: {
-      'tuNgay': tuNgay,
-      'denNgay': denNgay,
-      'lyDo': lyDo,
-    });
+    final data = await _goiApi(
+      'POST',
+      '/api/van-hanh/nghi-phep',
+      body: {'tuNgay': tuNgay, 'denNgay': denNgay, 'lyDo': lyDo},
+    );
     if (data is Map<String, dynamic>) return data;
     throw const ApiException(
       'Máy chủ trả về đơn nghỉ không hợp lệ.',
@@ -444,10 +479,7 @@ class ApiService {
       await _goiApi(
         'PATCH',
         '/api/auth/mat-khau',
-        body: {
-          'matKhauHienTai': matKhauHienTai,
-          'matKhauMoi': matKhauMoi,
-        },
+        body: {'matKhauHienTai': matKhauHienTai, 'matKhauMoi': matKhauMoi},
       );
       return null;
     } on SessionExpiredException {
@@ -469,11 +501,26 @@ class ApiService {
 
   // ─── 5. Theo dõi chuyến đi hôm nay của con ────────────────────────────────
   static Future<List<dynamic>> getTracking(int hocSinhId) async {
-    final data =
-        await _goiApi('GET', '/api/phu-huynh/con/$hocSinhId/theo-doi');
+    final data = await _goiApi('GET', '/api/phu-huynh/con/$hocSinhId/theo-doi');
     if (data is List) return data;
     throw const ApiException(
       'Máy chủ trả về dữ liệu theo dõi không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> getTimetable(
+    int hocSinhId, {
+    bool lamMoi = false,
+  }) async {
+    final query = lamMoi ? '?lamMoi=1' : '';
+    final data = await _goiApi(
+      'GET',
+      '/api/phu-huynh/con/$hocSinhId/thoi-gian-bieu$query',
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về thời gian biểu không hợp lệ.',
       code: 'PHAN_HOI_KHONG_HOP_LE',
     );
   }
@@ -494,17 +541,13 @@ class ApiService {
 
   // ─── 7. Thông báo ─────────────────────────────────────────────────────────
   static Future<Map<String, dynamic>> getThongBao({int limit = 50}) async {
-    final data =
-        await _goiApi('GET', '/api/phu-huynh/thong-bao?limit=$limit');
+    final data = await _goiApi('GET', '/api/phu-huynh/thong-bao?limit=$limit');
     if (data is Map<String, dynamic>) return data;
     throw const ApiException(
       'Máy chủ trả về danh sách thông báo không hợp lệ.',
       code: 'PHAN_HOI_KHONG_HOP_LE',
     );
   }
-
-  static Future<void> docTatCaThongBao() =>
-      _goiApi('PATCH', '/api/phu-huynh/thong-bao/doc-tat-ca');
 
   static Future<void> docThongBao(int thongBaoId) =>
       _goiApi('PATCH', '/api/phu-huynh/thong-bao/$thongBaoId/doc');
@@ -515,29 +558,26 @@ class ApiService {
   static Future<void> khoiPhucThongBao(int thongBaoId) =>
       _goiApi('PATCH', '/api/phu-huynh/thong-bao/$thongBaoId/khoi-phuc');
 
-  static Future<void> registerNotificationDevice(
-    String token,
-    String platform,
-  ) =>
-      _goiApi(
-        'POST',
-        '/api/thong-bao/thiet-bi',
-        body: {'fcmToken': token, 'nenTang': platform},
-      );
+  static Future<void> registerNotificationDevice(String fid) => _goiApi(
+    'POST',
+    '/api/thong-bao/thiet-bi',
+    body: {
+      'fid': fid,
+      'ungDung': 'CLIENT',
+      'nenTang': 'ANDROID',
+      'loaiDinhDanh': 'FID',
+    },
+  );
 
-  static Future<void> removeNotificationDevice(String token) =>
-      _goiApi(
-        'DELETE',
-        '/api/thong-bao/thiet-bi',
-        body: {'fcmToken': token},
-      );
+  static Future<void> removeNotificationDevice(String fid) => _goiApi(
+    'DELETE',
+    '/api/thong-bao/thiet-bi',
+    body: {'fid': fid, 'ungDung': 'CLIENT'},
+  );
 
   // ─── 8. Cài đặt thông báo ─────────────────────────────────────────────────
   static Future<Map<String, bool>> getNotificationSettings() async {
-    final decoded = await _goiApi(
-      'GET',
-      '/api/phu-huynh/thong-bao/cai-dat',
-    );
+    final decoded = await _goiApi('GET', '/api/thong-bao/cai-dat');
     if (decoded is Map<String, dynamic>) {
       final prefs = decoded['preferences'] as Map<String, dynamic>? ?? {};
       return prefs.map((k, v) => MapEntry(k, v == true));
@@ -553,7 +593,7 @@ class ApiService {
   ) async {
     final decoded = await _goiApi(
       'PUT',
-      '/api/phu-huynh/thong-bao/cai-dat',
+      '/api/thong-bao/cai-dat',
       body: {'preferences': preferences},
     );
     if (decoded is Map<String, dynamic>) {

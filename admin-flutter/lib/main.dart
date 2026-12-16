@@ -1,12 +1,35 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import 'screens/admin_notifications_screen.dart';
 import 'screens/admin_shell.dart';
 import 'screens/login_screen.dart';
 import 'services/api_service.dart';
+import 'services/goong_map_config.dart';
+import 'services/notification_service.dart';
 import 'services/user_preferences.dart';
 import 'theme/app_theme.dart';
 
-void main() => runApp(const BusCareAdminApp());
+final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+void Function(Map<String, dynamic> data)? _notificationTapHandler;
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await SystemChrome.setPreferredOrientations([
+    DeviceOrientation.portraitUp,
+  ]);
+  await GoongMapConfig.load();
+  await NotificationService.instance.init(
+    ungDung: 'ADMIN',
+    register: ApiService.registerNotificationDevice,
+    unregister: ApiService.removeNotificationDevice,
+    onOpen: (data) => _notificationTapHandler?.call(data),
+    channelName: 'Thông báo BusCare Admin',
+    channelDescription: 'Đơn nghỉ, báo nghỉ và cập nhật quản lý',
+    color: const Color(0xFF2563EB),
+  );
+  runApp(const BusCareAdminApp());
+}
 
 class BusCareAdminApp extends StatefulWidget {
   const BusCareAdminApp({super.key});
@@ -26,10 +49,12 @@ class _BusCareAdminAppState extends State<BusCareAdminApp> {
   void initState() {
     super.initState();
     ApiService.onSessionExpired = _handleSessionExpired;
+    _notificationTapHandler = _handleNotificationTap;
     _restore();
   }
 
-  void _handleSessionExpired() {
+  Future<void> _handleSessionExpired() async {
+    await NotificationService.instance.unregisterDevice();
     if (!mounted || !_loggedIn) return;
     setState(() {
       _loggedIn = false;
@@ -41,7 +66,25 @@ class _BusCareAdminAppState extends State<BusCareAdminApp> {
   @override
   void dispose() {
     ApiService.onSessionExpired = null;
+    if (_notificationTapHandler == _handleNotificationTap) {
+      _notificationTapHandler = null;
+    }
     super.dispose();
+  }
+
+  Future<void> _setupPush() async {
+    if (!_loggedIn || !NotificationService.instance.isConfigured) return;
+    if (!await NotificationService.instance.areNotificationsEnabled()) {
+      await NotificationService.instance.requestPermission();
+    }
+    await NotificationService.instance.syncDevice();
+  }
+
+  void _handleNotificationTap(Map<String, dynamic> data) {
+    if (!_loggedIn) return;
+    _navigatorKey.currentState?.push(
+      MaterialPageRoute(builder: (_) => const AdminNotificationsScreen()),
+    );
   }
 
   Future<void> _restore() async {
@@ -91,6 +134,7 @@ class _BusCareAdminAppState extends State<BusCareAdminApp> {
       _themeMode = themeMode;
       _checking = false;
     });
+    if (loggedIn) await _setupPush();
   }
 
   Future<void> _handleLoginSuccess() async {
@@ -118,6 +162,7 @@ class _BusCareAdminAppState extends State<BusCareAdminApp> {
       // Không có cấu hình đã lưu thì giữ giao diện mặc định.
     } finally {
       if (mounted) setState(() => _loadingPreferences = false);
+      await _setupPush();
     }
   }
 
@@ -132,6 +177,7 @@ class _BusCareAdminAppState extends State<BusCareAdminApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'BusCare Admin',
       theme: AppTheme.build(Brightness.light),
       darkTheme: AppTheme.build(Brightness.dark),
@@ -148,6 +194,7 @@ class _BusCareAdminAppState extends State<BusCareAdminApp> {
                 preferences: _preferences,
                 onToggleTheme: _toggleTheme,
                 onLogout: () async {
+                  await NotificationService.instance.unregisterDevice();
                   await ApiService.logout();
                   if (!mounted) return;
                   setState(() {

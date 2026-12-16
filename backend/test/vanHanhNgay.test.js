@@ -150,15 +150,45 @@ test('GET cho phép đọc ngày quá khứ va tu choi ngay sai dinh dang', asyn
 });
 
 test('GET tra 503 neu truy van danh sach chuyen gap loi DB', async () => {
+  const ngay = new Date().toISOString().slice(0, 10);
   hienTai.truyVan = async (sql, params) => {
     cacTruyVan.push({ sql, params });
     throw new Error('mat ket noi');
   };
 
-  const response = await goi('/api/van-hanh/chuyen-hom-nay', 10, 'TAI_XE');
+  const response = await goi(
+    `/api/van-hanh/chuyen-hom-nay?ngay=${ngay}`,
+    10,
+    'TAI_XE',
+  );
 
   assert.equal(response.status, 503);
   assert.equal(response.body.loi, 'Không thể tải danh sách chuyến đi. Vui lòng thử lại.');
   assert.equal(cacTruyVan.length, 1);
   assert.doesNotMatch(cacTruyVan[0].sql, /INSERT|UPDATE|DELETE/i);
+});
+
+test('GET chuyen-hom-nay tu tao chuyen hom nay cho tuyen duoc phan cong', async () => {
+  const chuyen = {
+    id: 41,
+    tuyen_id: 15,
+    ngay: new Date().toISOString().slice(0, 10),
+    chieu: 'DON_SANG',
+    trang_thai: 'CHUA_CHAY',
+  };
+  hienTai.truyVan = async (sql, params) => {
+    cacTruyVan.push({ sql, params });
+    if (/INSERT INTO chuyen_di/.test(sql)) return { rows: [] };
+    return { rows: [chuyen] };
+  };
+
+  const response = await goi('/api/van-hanh/chuyen-hom-nay', 10, 'TAI_XE');
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body, [chuyen]);
+  assert.equal(cacTruyVan.length, 2);
+  assert.match(cacTruyVan[0].sql, /INSERT INTO chuyen_di/);
+  assert.match(cacTruyVan[0].sql, /ON CONFLICT \(tuyen_id, ngay, chieu\) DO NOTHING/);
+  assert.deepEqual(cacTruyVan[0].params, [10]);
+  assert.match(cacTruyVan[1].sql, /SELECT cd\.\*/);
 });

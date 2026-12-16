@@ -5,7 +5,14 @@ import 'package:flutter/foundation.dart';
 class GpsPosition {
   final double latitude;
   final double longitude;
-  const GpsPosition(this.latitude, this.longitude);
+  final double? accuracy;
+  final DateTime? recordedAt;
+  const GpsPosition(
+    this.latitude,
+    this.longitude, {
+    this.accuracy,
+    this.recordedAt,
+  });
 }
 
 class GpsPermissionDenied implements Exception {
@@ -120,6 +127,136 @@ class AutoGpsReporter {
     _generation++;
     _timer?.cancel();
     _timer = null;
+    status.dispose();
+  }
+}
+
+/// Nhận vị trí từ stream nền (foreground service) và gửi lên backend.
+class GpsStreamReporter {
+  final Stream<GpsPosition> Function() openStream;
+  final Future<GpsPosition?> Function()? getPosition;
+  final Future<void> Function(GpsPosition position) send;
+  final Duration staleAfter;
+  final DateTime Function() clock;
+  final ValueNotifier<GpsReportStatus> status = ValueNotifier(
+    const GpsReportStatus(state: GpsReporterState.idle),
+  );
+
+  StreamSubscription<GpsPosition>? _subscription;
+  bool _sending = false;
+  bool _disposed = false;
+  DateTime? _lastSent;
+  int _generation = 0;
+
+  GpsStreamReporter({
+    required this.openStream,
+    required this.send,
+    this.getPosition,
+    this.staleAfter = const Duration(seconds: 15),
+    DateTime Function()? clock,
+  }) : clock = clock ?? DateTime.now;
+
+  void start() {
+    if (_subscription != null || _disposed) return;
+    _generation++;
+    _emit(GpsReporterState.sending);
+    _subscription = openStream().listen(
+      _onPosition,
+      onError: (Object error) {
+        _emit(
+          error is GpsPermissionDenied
+              ? GpsReporterState.denied
+              : GpsReporterState.error,
+          error is GpsPermissionDenied ? error.message : '$error',
+        );
+      },
+      cancelOnError: false,
+    );
+  }
+
+  Future<void> _onPosition(GpsPosition position) async {
+    if (_sending || _disposed) return;
+    _sending = true;
+    final generation = _generation;
+    _emit(GpsReporterState.sending);
+    try {
+      await send(position);
+      if (generation != _generation) return;
+      _lastSent = clock();
+      _emit(GpsReporterState.sent);
+    } on GpsPermissionDenied catch (e) {
+      if (generation == _generation) {
+        _emit(GpsReporterState.denied, e.message);
+      }
+    } catch (e) {
+      if (generation == _generation) {
+        _emit(GpsReporterState.error, '$e');
+      }
+    } finally {
+      _sending = false;
+    }
+  }
+
+  Future<void> tick() async {
+    final getter = getPosition;
+    if (getter == null || _sending || _disposed) return;
+    _sending = true;
+    final generation = _generation;
+    _emit(GpsReporterState.sending);
+    try {
+      final position = await getter();
+      if (position == null) {
+        if (generation == _generation) {
+          _emit(GpsReporterState.denied, 'Cần quyền vị trí để gửi GPS');
+        }
+        return;
+      }
+      await send(position);
+      if (generation != _generation) return;
+      _lastSent = clock();
+      _emit(GpsReporterState.sent);
+    } on GpsPermissionDenied catch (e) {
+      if (generation == _generation) {
+        _emit(GpsReporterState.denied, e.message);
+      }
+    } catch (e) {
+      if (generation == _generation) {
+        _emit(GpsReporterState.error, '$e');
+      }
+    } finally {
+      _sending = false;
+    }
+  }
+
+  void stop() {
+    _subscription?.cancel();
+    _subscription = null;
+    _generation++;
+    _emit(GpsReporterState.stopped, 'Đã dừng gửi GPS');
+  }
+
+  void restart() {
+    stop();
+    start();
+  }
+
+  void _emit(GpsReporterState state, [String? message]) {
+    if (_disposed) return;
+    final now = clock();
+    final stale = _lastSent != null && now.difference(_lastSent!) > staleAfter;
+    status.value = GpsReportStatus(
+      state: state,
+      lastSent: _lastSent,
+      message: message,
+      isStale: stale || (state == GpsReporterState.error && _lastSent != null),
+    );
+  }
+
+  void dispose() {
+    _disposed = true;
+    _generation++;
+    _subscription?.cancel();
+    _subscription = null;
     status.dispose();
   }
 }

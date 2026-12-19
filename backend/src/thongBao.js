@@ -13,6 +13,11 @@ const CAC_LOAI = Object.freeze({
     title: 'Học sinh đã xuống xe',
     body: (name, route) => `${name} đã xuống xe buýt tuyến ${route}.`,
   },
+  TRIP_DELAYED: {
+    title: 'Xe buýt đang đến trễ',
+    body: (name, route, detail) =>
+      `Xe tuyến ${route} dự kiến đến điểm ${detail.tenDiemDung} lúc ${detail.gioDen}, trễ khoảng ${detail.trePhut} phút.`,
+  },
   TRIP_COMPLETED: {
     title: 'Chuyến xe đã hoàn tất',
     body: (name, route) => `Chuyến xe tuyến ${route} đã hoàn tất.`,
@@ -25,7 +30,12 @@ const CAC_LOAI_THONG_BAO = Object.freeze([
   'ABSENCE_REJECTED',
 ]);
 
-async function taoThongBaoChoChuyen(db, { chuyenId, loai, hocSinhId = null }) {
+async function taoThongBaoChoChuyen(db, {
+  chuyenId,
+  loai,
+  hocSinhId = null,
+  chiTiet = {},
+}) {
   const mau = CAC_LOAI[loai];
   if (!mau) throw new TypeError('Loại thông báo không hợp lệ');
 
@@ -75,7 +85,7 @@ async function taoThongBaoChoChuyen(db, { chuyenId, loai, hocSinhId = null }) {
       chuyenId,
       loai,
       mau.title,
-      mau.body(nguoi.ho_ten, nguoi.ten_tuyen),
+      mau.body(nguoi.ho_ten, nguoi.ten_tuyen, chiTiet),
       `${nguoi.phu_huynh_id}:${chuyenId}:${nguoi.hoc_sinh_id}:${loai}`,
     ]);
     const daChen = kq.rows?.[0];
@@ -87,11 +97,12 @@ async function taoThongBaoChoChuyen(db, { chuyenId, loai, hocSinhId = null }) {
         vaiTro: 'PHU_HUYNH',
         loaiSuKien: loai,
         tieuDe: mau.title,
-        noiDung: mau.body(nguoi.ho_ten, nguoi.ten_tuyen),
+        noiDung: mau.body(nguoi.ho_ten, nguoi.ten_tuyen, chiTiet),
         duLieu: {
           manHinh: 'hocSinh',
           hocSinhId: nguoi.hoc_sinh_id,
           chuyenDiId: chuyenId,
+          ...chiTiet,
         },
       });
     }

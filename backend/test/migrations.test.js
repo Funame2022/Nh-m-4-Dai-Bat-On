@@ -98,7 +98,7 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   assert.match(migrationGoong[0], /ADD COLUMN IF NOT EXISTS dia_chi TEXT/);
   assert.match(migrationGoong[0], /diem_dung_vi_tri_hop_le_check CHECK/);
   assert.match(migrationGoong[0], /diem_dung_goong_place_id_khac_rong_check/);
-  assert.equal(daApDung.size, 19);
+  assert.equal(daApDung.size, 20);
   assert.equal(cacKhoa.length, 4);
   assert.equal(cacKhoa[0], 'lock:731082145');
   assert.equal(cacKhoa[3], 'unlock:731082145');
@@ -173,4 +173,14 @@ test('migration chặn học sinh có nhiều phụ huynh và thêm metadata GPS
   );
   assert.match(migration, /ADD COLUMN IF NOT EXISTS do_chinh_xac DOUBLE PRECISION/);
   assert.match(migration, /ADD COLUMN IF NOT EXISTS thoi_diem_do TIMESTAMP/);
+});
+
+test('migration cho phép cấu hình cảnh báo trễ và mất GPS theo vai trò', () => {
+  const migration = fs.readFileSync(
+    path.resolve(__dirname, '../migrations/020_trip_delay_and_gps_alerts.sql'),
+    'utf8',
+  );
+
+  assert.match(migration, /'TRIP_DELAYED', 'GPS_STALE'/);
+  assert.match(migration, /'ABSENCE_APPROVED', 'ABSENCE_REJECTED', 'TRIP_DELAYED'/);
 });

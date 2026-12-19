@@ -6,6 +6,7 @@ const { taoThongBaoChoChuyen } = require('../thongBao');
 const { SU_KIEN } = require('../thongBaoCatalog');
 const { taoThongBaoChoVaiTro } = require('../thongBaoHeThong');
 const { tuyenCoNhanSuNghiPhep } = require('../nghiPhep');
+const { phatCanhBaoTre } = require('../canhBaoGps');
 const { guiLoiTuException } = require('../apiErrors');
 const { boSungToaDoDiemDung } = require('../diemDungToaDo');
 const goongMaps = require('../goongMaps');
@@ -602,6 +603,15 @@ router.post('/chuyen/:id/vi-tri', async (req, res) => {
       [req.params.id, viDo, kinhDo, accuracy, recordedAt]
     );
     const viTri = kq.rows[0];
+    try {
+      await phatCanhBaoTre({
+        chuyenId: Number(req.params.id),
+        viDo,
+        kinhDo,
+      });
+    } catch (error) {
+      console.error('Không thể kiểm tra cảnh báo trễ chuyến:', error?.message || error);
+    }
     await phatCapNhatGps({
       chuyen_di_id: viTri.chuyen_di_id,
       vi_do: viTri.vi_do,

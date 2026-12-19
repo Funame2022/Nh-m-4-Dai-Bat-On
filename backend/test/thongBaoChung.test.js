@@ -122,6 +122,8 @@ test('cài đặt sự kiện chỉ nhận loại thuộc vai trò', async () =>
     STUDENT_BOARDED: true,
     STUDENT_DROPPED_OFF: true,
     TRIP_COMPLETED: true,
+    TRIP_DELAYED: true,
+    GPS_STALE: true,
     ABSENCE_APPROVED: false,
     ABSENCE_REJECTED: true,
   });
@@ -132,6 +134,36 @@ test('cài đặt sự kiện chỉ nhận loại thuộc vai trò', async () =>
     body: { preferences: { LEAVE_APPROVED: false } },
   });
   assert.equal(khongHopLe.status, 400);
+});
+
+test('cài đặt cho phép phụ huynh nhận cảnh báo trễ và quản lý nhận cảnh báo GPS', async () => {
+  const cacLenh = [];
+  hienTai.truyVan = async (sql, params) => {
+    cacLenh.push({ sql, params });
+    return { rows: [], rowCount: 0 };
+  };
+
+  const tre = await goi('/api/thong-bao/cai-dat', {
+    method: 'PUT',
+    vaiTro: 'PHU_HUYNH',
+    body: { preferences: { TRIP_DELAYED: false, GPS_STALE: false } },
+  });
+  const gps = await goi('/api/thong-bao/cai-dat', {
+    method: 'PUT',
+    vaiTro: 'QUAN_LY',
+    body: { preferences: { GPS_STALE: false } },
+  });
+  const saiVaiTro = await goi('/api/thong-bao/cai-dat', {
+    method: 'PUT',
+    vaiTro: 'PHU_HUYNH',
+    body: { preferences: { ABSENCE_REPORT_CREATED: false } },
+  });
+
+  assert.equal(tre.status, 200);
+  assert.equal(gps.status, 200);
+  assert.equal(saiVaiTro.status, 400);
+  assert.ok(cacLenh.some(({ params }) => params?.[1] === 'TRIP_DELAYED'));
+  assert.ok(cacLenh.some(({ params }) => params?.[1] === 'GPS_STALE'));
 });
 
 test('payload FCM dùng FID, kênh âm thanh BusCare và dữ liệu dạng chuỗi', () => {

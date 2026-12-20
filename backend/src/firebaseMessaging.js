@@ -30,17 +30,18 @@ function khoiTaoFirebase(env = process.env) {
   if (!cfg) return null;
 
   // Nạp muộn để test không cần cài hoặc kết nối Firebase.
-  const admin = require('firebase-admin');
-  if (!admin.apps.length) {
+  const { getApps, initializeApp, cert, applicationDefault } = require('firebase-admin/app');
+  const { getMessaging } = require('firebase-admin/messaging');
+  if (!getApps().length) {
     const credential = cfg.serviceAccount
-      ? admin.credential.cert(cfg.serviceAccount)
-      : admin.credential.applicationDefault();
-    admin.initializeApp({
+      ? cert(cfg.serviceAccount)
+      : applicationDefault();
+    initializeApp({
       credential,
       ...(cfg.projectId ? { projectId: cfg.projectId } : {}),
     });
   }
-  messagingInstance = admin.messaging();
+  messagingInstance = getMessaging();
   return messagingInstance;
 }
 

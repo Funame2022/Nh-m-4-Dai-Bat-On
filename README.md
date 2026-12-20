@@ -154,7 +154,9 @@ Cơ sở dữ liệu **PostgreSQL trên Supabase** được thiết kế chuẩn
 ```bash
 cd backend
 npm install
-# Tạo file .env chứa DATABASE_URL, JWT_SECRET và GOONG_API_KEY (API Key chỉ dùng phía backend)
+# Backend local cần tự tạo .env từ .env.example và điền DB/JWT/Goong của bạn.
+# Bản production dùng Environment Variables trên Render, không cần .env trong repo.
+cp .env.example .env
 # Chỉ chạy seed demo với DB phát triển cục bộ:
 # ENABLE_DEMO_SEED=true DEMO_SEED_PASSWORD='<mật-khẩu-mạnh-8-72-byte>' node src/seed.js
 npm start          # Khởi chạy server tại cổng 3000 / 10000
@@ -163,6 +165,8 @@ npm start          # Khởi chạy server tại cổng 3000 / 10000
 `node src/seed.js` sẽ từ chối chạy khi `NODE_ENV=production`, khi thiếu `ENABLE_DEMO_SEED=true`, hoặc khi thiếu mật khẩu demo hợp lệ. Seed không ghi đè mật khẩu/vai trò/trạng thái hoạt động của tài khoản đã tồn tại.
 
 Backend mặc định kết nối database bằng TLS và xác thực chứng chỉ (`rejectUnauthorized: true`), phù hợp với CA công khai của nhà cung cấp. Chỉ khi phát triển cục bộ với database không dùng TLS mới đặt `DATABASE_SSL=disable`; giá trị này bị từ chối khi `NODE_ENV=production`. Các giá trị `DATABASE_SSL` khác làm server dừng ngay với lỗi cấu hình. Không dùng `sslmode=no-verify` hoặc cấu hình bỏ xác thực chứng chỉ.
+
+Không commit `backend/.env` hoặc service-account JSON. Trên Render, đặt `DATABASE_URL`, `DATABASE_SSL=verify-full`, `JWT_SECRET`, `GOONG_API_KEY` và `FIREBASE_SERVICE_ACCOUNT` trong **Environment** của service. `backend/prod-ca-2021.crt` đi kèm repo để `sslrootcert=./prod-ca-2021.crt` hoạt động trên Render. Người chỉ tải dự án để dùng app không cần tạo `.env`: hai app Android mặc định gọi backend HTTPS đã triển khai.
 
 ### 5.2. Goong Maptiles (áp dụng cả Admin và Client)
 
@@ -179,7 +183,7 @@ Giới hạn quota và quyền sử dụng của Maptiles Key tại Goong; key p
 
 ### 5.3. App Admin (`admin-flutter/`)
 
-Chạy app từ thư mục app sau khi đã lưu key:
+Chạy app từ thư mục app; không cần `.env` hay `--dart-define`:
 
 ```bash
 cd admin-flutter
@@ -200,7 +204,7 @@ Thiết bị thật dùng lệnh sau từ thư mục `admin-flutter/`: `flutter 
 
 ### 5.4. App Client (`client-flutter/`)
 
-Chạy app từ thư mục app sau khi đã lưu key:
+Chạy app từ thư mục app; không cần `.env` hay `--dart-define`:
 
 ```bash
 cd client-flutter
@@ -223,14 +227,14 @@ Thiết bị thật dùng lệnh sau từ thư mục `client-flutter/`: `flutter
 
 Hộp thư PostgreSQL là nguồn sự thật. Khi app đang mở, Admin, Phụ huynh và Nhân viên nhận sự kiện tức thời qua WebSocket có xác thực; nếu kết nối gián đoạn thì tự kết nối lại và tải bù. Polling 15 giây là phương án dự phòng. Thông báo mới cập nhật danh sách/chấm chưa đọc và phát banner + âm thanh cục bộ nếu đã cấp quyền. FCM đẩy khi app ở nền/đóng; khi app mở, `flutter_local_notifications` dùng kênh `buscare_alerts_v1` và âm `res/raw/buscare_alert.wav`. Nếu app cài từ bản cũ mà không có tiếng, bật âm/kênh BusCare trong Android Settings → Apps → BusCare → Notifications. Kênh Android đã tạo có thể giữ thiết lập cũ; đổi âm cần tạo ID kênh mới.
 
-Cấu hình FCM để bật push nền:
+Repo đã kèm cấu hình Firebase client Android (`lib/services/firebase_options.dart` và `android/app/google-services.json`), nên clone mới build/run app là bật FCM push nền mà không cần `.env`. Backend chỉ cần service account/ADC trên Render hoặc môi trường chạy server:
 
 ```bash
-# Backend (Render/local): dán JSON service account Firebase hoặc dùng ADC
+# Backend (Render/local): đặt JSON service account Firebase hoặc dùng ADC
 FIREBASE_SERVICE_ACCOUNT='{"project_id":"...","client_email":"...","private_key":"..."}'
 # hoặc GOOGLE_APPLICATION_CREDENTIALS=/duong-dan/service-account.json
 
-# Flutter: đặt các giá trị client Firebase trong môi trường build
+# Tùy chọn: override cấu hình Firebase client khi build
 export FIREBASE_API_KEY=...
 export FIREBASE_APP_ID=...
 export FIREBASE_MESSAGING_SENDER_ID=...
@@ -238,7 +242,7 @@ export FIREBASE_PROJECT_ID=...
 bash scripts/build-flutter-apk.sh client debug
 ```
 
-Nếu chưa cấu hình Firebase, app vẫn tự cập nhật khi đang mở (độ trễ tối đa khoảng 15 giây), nhưng không nhận banner/âm thanh khi app ở nền hoặc đã đóng. Build helper chỉ bật FCM khi đủ bốn biến `FIREBASE_*`; backend cũng cần service account/ADC. Sau đăng nhập, app xin quyền `POST_NOTIFICATIONS` (Android 13+) và đăng ký thiết bị; backend outbox retry khi lỗi tạm thời.
+Có thể override cấu hình Firebase client khi build bằng bốn biến `FIREBASE_API_KEY`, `FIREBASE_APP_ID`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_PROJECT_ID`. Nếu backend chưa có service account/ADC thì app vẫn tự cập nhật khi đang mở (độ trễ tối đa khoảng 15 giây) nhưng không nhận push khi app ở nền hoặc đã đóng. Sau đăng nhập, app xin quyền `POST_NOTIFICATIONS` (Android 13+) và đăng ký thiết bị với backend; outbox retry khi lỗi tạm thời.
 
 ## 6. Kế hoạch thực hiện theo tuần
 

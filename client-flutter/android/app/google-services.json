@@ -1,0 +1,68 @@
+{
+  "project_info": {
+    "project_number": "144430157632",
+    "project_id": "user-accounts-5672e",
+    "storage_bucket": "user-accounts-5672e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:144430157632:android:d39059e6b81d4a10f574a5",
+        "android_client_info": {
+          "package_name": "com.buscare.buscare_admin"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "144430157632-au2qiltj9ff87chdsihst7p6bft7iv0p.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCu9JJnF899pggWn0dtiGy-h4h4RDgjtsI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "144430157632-au2qiltj9ff87chdsihst7p6bft7iv0p.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:144430157632:android:b24d45b77c738888f574a5",
+        "android_client_info": {
+          "package_name": "com.int4211.nhom07.school_bus_client"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "144430157632-au2qiltj9ff87chdsihst7p6bft7iv0p.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCu9JJnF899pggWn0dtiGy-h4h4RDgjtsI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "144430157632-au2qiltj9ff87chdsihst7p6bft7iv0p.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

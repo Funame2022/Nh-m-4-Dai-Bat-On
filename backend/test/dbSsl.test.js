@@ -1,5 +1,8 @@
 const { test, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { X509Certificate } = require('node:crypto');
 
 const pgPath = require.resolve('pg');
 const dbPath = require.resolve('../src/db');
@@ -59,6 +62,13 @@ afterEach(() => {
 
 const URL_KHONG_SSL =
   'postgres://demo:demo@db.example.com:5432/app';
+
+test('gói backend có CA Supabase tại đường dẫn tương đối dùng trên Render', () => {
+  const certPath = path.join(__dirname, '../prod-ca-2021.crt');
+  const cert = new X509Certificate(fs.readFileSync(certPath));
+
+  assert.equal(cert.ca, true);
+});
 
 test('mặc định dùng TLS và bắt buộc xác thực chứng chỉ', () => {
   taiDbVoiMoiTruong({

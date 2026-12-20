@@ -1,17 +1,16 @@
-/backend/.env
-/backend/.env.*
-!/backend/.env.example
+# Backend and local environment credentials
+backend/.env
+backend/.env.*
+!backend/.env.example
+**/assets/goong_secret.local.json
+/*-firebase-adminsdk-*.json
 
-# Local Goong Maptiles secrets (never commit)
-/client-flutter/assets/goong_secret.local.json
-/admin-flutter/assets/goong_secret.local.json
-
-# Generated dependencies and build outputs
-**/node_modules/
+# Flutter and Android generated files
 **/.dart_tool/
 **/build/
 **/.gradle/
 **/local.properties
 
-# Session recovery exports are local diagnostics, not project assets
-/exports/session-*-recovery/
+# Node dependencies and local exports
+**/node_modules/
+/exports/

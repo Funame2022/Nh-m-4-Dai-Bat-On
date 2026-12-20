@@ -6,6 +6,8 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import 'firebase_options.dart';
+
 const String buscareAlertChannelId = 'buscare_alerts_v1';
 const String buscareAlertSound = 'buscare_alert';
 
@@ -51,18 +53,26 @@ class NotificationService {
     if (!_inboxChanges.isClosed) _inboxChanges.add(const {});
   }
 
-  bool get isConfigured =>
+  bool get _hasEnvOptions =>
       _apiKey.isNotEmpty &&
       _appId.isNotEmpty &&
       _senderId.isNotEmpty &&
       _projectId.isNotEmpty;
 
-  FirebaseOptions get _options => FirebaseOptions(
-    apiKey: _apiKey,
-    appId: _appId,
-    messagingSenderId: _senderId,
-    projectId: _projectId,
-  );
+  FirebaseOptions get _options => _hasEnvOptions
+      ? FirebaseOptions(
+          apiKey: _apiKey,
+          appId: _appId,
+          messagingSenderId: _senderId,
+          projectId: _projectId,
+        )
+      : DefaultFirebaseOptions.android;
+
+  bool get isConfigured =>
+      _options.apiKey.isNotEmpty &&
+      _options.appId.isNotEmpty &&
+      _options.messagingSenderId.isNotEmpty &&
+      _options.projectId.isNotEmpty;
 
   Future<void> init({
     required String ungDung,
@@ -120,9 +130,7 @@ class NotificationService {
     }
 
     if (!isConfigured) {
-      debugPrint(
-        'Firebase chưa được cấu hình (thiếu dart-define); push sẽ tắt.',
-      );
+      debugPrint('Firebase chưa được cấu hình; push sẽ tắt.');
       return;
     }
 

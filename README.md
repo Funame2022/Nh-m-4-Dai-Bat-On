@@ -164,18 +164,18 @@ npm start          # Khởi chạy server tại cổng 3000 / 10000
 
 Backend mặc định kết nối database bằng TLS và xác thực chứng chỉ (`rejectUnauthorized: true`), phù hợp với CA công khai của nhà cung cấp. Chỉ khi phát triển cục bộ với database không dùng TLS mới đặt `DATABASE_SSL=disable`; giá trị này bị từ chối khi `NODE_ENV=production`. Các giá trị `DATABASE_SSL` khác làm server dừng ngay với lỗi cấu hình. Không dùng `sslmode=no-verify` hoặc cấu hình bỏ xác thực chứng chỉ.
 
-### 5.2. Lưu Goong Maptiles key một lần (áp dụng cả Admin và Client)
+### 5.2. Goong Maptiles (áp dụng cả Admin và Client)
 
-Key Maptiles được lưu cục bộ (file đã `.gitignore`) trong `admin-flutter/assets/goong_secret.local.json` và `client-flutter/assets/goong_secret.local.json`. Nhờ đó `flutter run`, `flutter build apk` trực tiếp, Android Studio và `flutter clean` đều không làm mất key; `--dart-define=GOONG_MAPTILES_KEY=...` nếu có vẫn được ưu tiên.
+Hai app có sẵn Goong **Maptiles Key** công khai trong `assets/goong_map_config.json`, nên clone mới chạy/build bản đồ không cần `.env` hay bước lưu key. Key này là cấu hình phía client và sẽ được đóng vào APK; không đặt `GOONG_API_KEY` hoặc credential backend vào hai file này. Có thể override bằng `--dart-define=GOONG_MAPTILES_KEY=...` hoặc file cục bộ `assets/goong_secret.local.json` (không commit).
 
 ```bash
-# Chạy một lần trên máy (không in key ra màn hình):
+# Tùy chọn: lưu Maptiles Key riêng trên máy (không in key ra màn hình):
 GOONG_MAPTILES_KEY='<maptiles-key>' bash scripts/set-goong-maptiles-key.sh
-# Hoặc truyền key ở lần build helper đầu tiên; helper tự lưu lại:
+# Hoặc override key cho một lần build:
 GOONG_MAPTILES_KEY='<maptiles-key>' bash scripts/build-flutter-apk.sh admin debug
 ```
 
-Không commit hai file `assets/goong_secret.local.json`; khi clone máy mới chỉ cần chạy lệnh lưu key một lần.
+Giới hạn quota và quyền sử dụng của Maptiles Key tại Goong; key phía client không thể giữ bí mật. Chỉ `GOONG_API_KEY` dùng ở backend mới phải được giữ kín.
 
 ### 5.3. App Admin (`admin-flutter/`)
 
@@ -196,7 +196,7 @@ bash scripts/build-flutter-apk.sh admin debug
 API_BASE_URL=https://<api-domain-cua-ban> bash scripts/build-flutter-apk.sh admin release
 ```
 
-Thiết bị thật dùng lệnh sau từ thư mục `admin-flutter/`: `flutter run --dart-define=API_BASE_URL=http://<IP-LAN-máy-chạy-backend>:3000`. Bản đồ dùng Goong Maptiles qua MapLibre; thiếu key (chưa chạy script lưu key) thì app vẫn build nhưng bản đồ hiện thông báo chưa cấu hình. Bản release cần endpoint HTTPS riêng; không commit credential/secret.
+Thiết bị thật dùng lệnh sau từ thư mục `admin-flutter/`: `flutter run --dart-define=API_BASE_URL=http://<IP-LAN-máy-chạy-backend>:3000`. Bản đồ dùng Maptiles Key mặc định đi kèm app; bản release cần endpoint HTTPS riêng. Không commit credential backend.
 
 ### 5.4. App Client (`client-flutter/`)
 
@@ -217,7 +217,7 @@ bash scripts/build-flutter-apk.sh client debug
 API_BASE_URL=https://<api-domain-cua-ban> bash scripts/build-flutter-apk.sh client release
 ```
 
-Thiết bị thật dùng lệnh sau từ thư mục `client-flutter/`: `flutter run --dart-define=API_BASE_URL=http://<IP-LAN-máy-chạy-backend>:3000`. Bản đồ dùng Goong Maptiles qua MapLibre; thiếu key (chưa chạy script lưu key) thì app vẫn build nhưng bản đồ hiện thông báo chưa cấu hình. Bản release cần endpoint HTTPS riêng; không commit credential/secret.
+Thiết bị thật dùng lệnh sau từ thư mục `client-flutter/`: `flutter run --dart-define=API_BASE_URL=http://<IP-LAN-máy-chạy-backend>:3000`. Bản đồ dùng Maptiles Key mặc định đi kèm app; bản release cần endpoint HTTPS riêng. Không commit credential backend.
 
 ### 5.5. Thông báo đẩy realtime (Android)
 

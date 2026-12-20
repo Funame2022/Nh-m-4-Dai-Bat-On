@@ -5,8 +5,8 @@ usage() {
   cat >&2 <<'EOF'
 Usage: [GOONG_MAPTILES_KEY=<maptiles-key>] scripts/build-flutter-apk.sh <admin|client> [debug|release]
 
-GOONG_MAPTILES_KEY chỉ cần truyền lần đầu để lưu cục bộ (hoặc khi muốn đổi key);
-các lần build sau tự đọc key đã lưu trong assets/goong_secret.local.json.
+Nếu không truyền key và chưa có assets/goong_secret.local.json riêng, helper dùng
+key Maptiles công khai đi kèm dự án trong assets/goong_map_config.json.
 
 Optional:
   API_BASE_URL=<url>  Override backend URL (default: https://buscare-goong-replica.onrender.com)
@@ -49,12 +49,15 @@ if [[ -n "$key" ]]; then
   GOONG_MAPTILES_KEY="$key" bash "$root_dir/scripts/set-goong-maptiles-key.sh" >/dev/null
 fi
 
-key_file="$root_dir/$app_dir/assets/goong_secret.local.json"
-if [[ -z "$key" && -s "$key_file" ]]; then
-  key="$(sed -n 's/.*"goong_maptiles_key":"\([^"]*\)".*/\1/p' "$key_file" | head -n 1)"
-fi
+for key_file in \
+  "$root_dir/$app_dir/assets/goong_secret.local.json" \
+  "$root_dir/$app_dir/assets/goong_map_config.json"; do
+  if [[ -z "$key" && -s "$key_file" ]]; then
+    key="$(sed -n 's/.*"goong_maptiles_key":"\([^"]*\)".*/\1/p' "$key_file" | head -n 1)"
+  fi
+done
 if [[ -z "${key//[[:space:]]/}" ]]; then
-  echo "Thiếu GOONG_MAPTILES_KEY và chưa có key cục bộ cho $app_dir. Hãy chạy một lần: GOONG_MAPTILES_KEY=<maptiles-key> bash scripts/set-goong-maptiles-key.sh" >&2
+  echo "Thiếu cấu hình Maptiles cho $app_dir. Truyền GOONG_MAPTILES_KEY hoặc thêm key vào assets/goong_map_config.json." >&2
   exit 1
 fi
 if [[ "$key" =~ [[:space:]] || ! "$key" =~ ^[A-Za-z0-9._-]+$ ]]; then

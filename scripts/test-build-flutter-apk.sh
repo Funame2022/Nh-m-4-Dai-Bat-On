@@ -13,8 +13,10 @@ EOF
 chmod +x "$tmp_dir/bin/flutter"
 
 repo="$tmp_dir/repo"
-mkdir -p "$repo/scripts" "$repo/admin-flutter" "$repo/client-flutter"
+mkdir -p "$repo/scripts" "$repo/admin-flutter/assets" "$repo/client-flutter/assets"
 cp "$root_dir/scripts/build-flutter-apk.sh" "$root_dir/scripts/set-goong-maptiles-key.sh" "$repo/scripts/"
+cp "$root_dir/admin-flutter/assets/goong_map_config.json" "$repo/admin-flutter/assets/"
+cp "$root_dir/client-flutter/assets/goong_map_config.json" "$repo/client-flutter/assets/"
 chmod +x "$repo/scripts/"*.sh
 build_script="$repo/scripts/build-flutter-apk.sh"
 
@@ -23,21 +25,22 @@ out_file="$tmp_dir/out"
 err_file="$tmp_dir/err"
 dummy_key="maptiles-test-key"
 
-if PATH="$tmp_dir/bin:$PATH" STUB_ARGS_FILE="$args_file" \
-  "$build_script" admin debug >"$out_file" 2>"$err_file"; then
-  echo "FAIL: thiếu key và chưa có key cục bộ nhưng script vẫn thành công" >&2
-  exit 1
-fi
-if [[ -e "$args_file" ]]; then
-  echo "FAIL: script gọi flutter dù thiếu key" >&2
-  exit 1
-fi
-if grep -q "Thiếu GOONG_MAPTILES_KEY" "$err_file"; then
-  :
-else
-  echo "FAIL: không có thông báo thiếu key rõ ràng" >&2
-  exit 1
-fi
+for app_dir in admin-flutter client-flutter; do
+  app_name="${app_dir%-flutter}"
+  if ! env -u GOONG_MAPTILES_KEY PATH="$tmp_dir/bin:$PATH" STUB_ARGS_FILE="$args_file" \
+    "$build_script" "$app_name" debug >"$out_file" 2>"$err_file"; then
+    echo "FAIL: clone mới không build được $app_name nếu thiếu .env và local key" >&2
+    cat "$err_file" >&2
+    exit 1
+  fi
+  expected_key="$(sed -n 's/.*"goong_maptiles_key":"\([^"]*\)".*/\1/p' \
+    "$repo/$app_dir/assets/goong_map_config.json" | head -n 1)"
+  if [[ -z "$expected_key" ]] || \
+    ! grep -Fxq -- "--dart-define=GOONG_MAPTILES_KEY=$expected_key" "$args_file"; then
+    echo "FAIL: build clone mới không dùng Maptiles config của $app_name" >&2
+    exit 1
+  fi
+done
 
 if ! GOONG_MAPTILES_KEY="$dummy_key" PATH="$tmp_dir/bin:$PATH" STUB_ARGS_FILE="$args_file" \
   "$build_script" client release >"$out_file" 2>"$err_file"; then
@@ -80,7 +83,21 @@ if ! env -u GOONG_MAPTILES_KEY PATH="$tmp_dir/bin:$PATH" STUB_ARGS_FILE="$args_f
   exit 1
 fi
 if ! grep -Fxq -- "--dart-define=GOONG_MAPTILES_KEY=$dummy_key" "$args_file"; then
-  echo "FAIL: build lại không dùng key cục bộ đã lưu" >&2
+  echo "FAIL: build không dùng key cục bộ đã lưu" >&2
+  exit 1
+fi
+
+rm -f "$repo/admin-flutter/assets/goong_secret.local.json"
+if ! env -u GOONG_MAPTILES_KEY PATH="$tmp_dir/bin:$PATH" STUB_ARGS_FILE="$args_file" \
+  "$build_script" admin debug >"$out_file" 2>"$err_file"; then
+  echo "FAIL: clone mới không build được với Maptiles config đi kèm dự án" >&2
+  cat "$err_file" >&2
+  exit 1
+fi
+if ! grep -Fxq -- "--dart-define=GOONG_MAPTILES_KEY=$(
+  sed -n 's/.*"goong_maptiles_key":"\([^"]*\)".*/\1/p' "$repo/admin-flutter/assets/goong_map_config.json"
+)" "$args_file"; then
+  echo "FAIL: build clone mới không dùng key cấu hình công khai" >&2
   exit 1
 fi
 if grep -q -- "$dummy_key" "$out_file" "$err_file"; then

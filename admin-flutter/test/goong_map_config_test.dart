@@ -16,7 +16,7 @@ void main() {
   });
 
   test(
-    'GoongMapConfig đọc key lưu cục bộ từ asset khi thiếu dart-define',
+    'GoongMapConfig đọc key Maptiles mặc định từ asset khi thiếu dart-define',
     () async {
       const key = String.fromEnvironment('GOONG_MAPTILES_KEY');
       if (key.trim().isNotEmpty) return;
@@ -25,8 +25,11 @@ void main() {
           .setMockMessageHandler('flutter/assets', (message) async {
             final asset = utf8.decode(message!.buffer.asUint8List());
             if (asset == 'assets/goong_secret.local.json') {
+              return null;
+            }
+            if (asset == 'assets/goong_map_config.json') {
               return ByteData.sublistView(
-                utf8.encode('{"goong_maptiles_key":"local-secret-key"}'),
+                utf8.encode('{"goong_maptiles_key":"repo-maptiles-key"}'),
               );
             }
             return null;
@@ -41,7 +44,7 @@ void main() {
       expect(GoongMapConfig.isConfigured, isTrue);
       expect(
         GoongMapConfig.styleUrl,
-        'https://tiles.goong.io/assets/goong_map_web.json?api_key=local-secret-key',
+        'https://tiles.goong.io/assets/goong_map_web.json?api_key=repo-maptiles-key',
       );
     },
   );

@@ -33,17 +33,17 @@ Bản release phải dùng endpoint HTTPS riêng. Không commit credential, toke
 
 ## Cấu hình Goong Maps (lưu một lần, không mất khi rebuild)
 
-Ứng dụng dùng MapLibre Flutter với Goong Maptiles để chọn vị trí điểm dừng và xem bản đồ tuyến. Key được lưu cục bộ vào `assets/goong_secret.local.json` (đã gitignore) nên build lại, `flutter clean`, `flutter run` hoặc build từ Android Studio vẫn giữ bản đồ. Truyền `--dart-define=GOONG_MAPTILES_KEY=...` nếu muốn (được ưu tiên hơn file cục bộ).
+Ứng dụng dùng MapLibre Flutter với Goong Maptiles để chọn vị trí điểm dừng và xem bản đồ tuyến. Clone mới dùng key mặc định trong `assets/goong_map_config.json`, không cần `.env`. Có thể truyền `--dart-define=GOONG_MAPTILES_KEY=...` hoặc lưu override riêng trong `assets/goong_secret.local.json`.
 
 ```bash
-# Từ thư mục gốc repository, chạy một lần:
+# Tùy chọn: lưu key Maptiles riêng cục bộ:
 GOONG_MAPTILES_KEY='<maptiles-key>' bash scripts/set-goong-maptiles-key.sh
 
-# Sau đó chạy/build trực tiếp không cần truyền key:
+# Clone mới chạy không cần .env hoặc key Maptiles riêng:
 flutter run --dart-define="API_BASE_URL=http://<IP-LAN>:3000"
 ```
 
-API Key dùng cho tìm kiếm/địa chỉ chỉ nằm ở backend (`GOONG_API_KEY`), không nhúng vào app. Khi chưa có Maptiles Key (chưa chạy script lưu key), ứng dụng vẫn build và các màn hình khác hoạt động, nhưng ô bản đồ hiển thị thông báo chưa cấu hình.
+Maptiles Key là key client-side và sẽ có trong APK; giới hạn quota tại Goong. API Key dùng cho tìm kiếm/địa chỉ (`GOONG_API_KEY`) chỉ nằm ở backend, không nhúng vào app.
 
 ## Lệnh thường dùng
 
@@ -73,7 +73,7 @@ API_BASE_URL=https://<api-domain-cua-ban> bash scripts/build-flutter-apk.sh admi
 
 APK debug: `build/app/outputs/flutter-apk/app-debug.apk`.
 APK release: `build/app/outputs/flutter-apk/app-release.apk`.
-Helper tự lưu `GOONG_MAPTILES_KEY` vào file cục bộ ở lần đầu và các lần sau đọc lại từ file, nên không cần truyền key mỗi lần build; nếu cả biến môi trường lẫn file cục bộ đều thiếu, helper dừng trước khi gọi Flutter. APK gồm đủ ABI arm, arm64 và x86_64 cho điện thoại lẫn emulator. Có thể override `API_BASE_URL` khi chạy local.
+Helper mặc định dùng Maptiles Key đi kèm dự án, không cần `.env`; biến môi trường hoặc file local chỉ dùng để override. APK gồm đủ ABI arm, arm64 và x86_64 cho điện thoại lẫn emulator. Có thể override `API_BASE_URL` khi chạy local.
 
 ## Lưu ý
 

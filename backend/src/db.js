@@ -1,4 +1,5 @@
 ﻿const { Pool } = require('pg');
+const path = require('node:path');
 
 // pg-connection-string sẽ ghi đè config.ssl bằng sslmode trong DATABASE_URL.
 // Bỏ các tham số làm yếu TLS khỏi URL để chính sách an toàn của ứng dụng quyết định.
@@ -17,6 +18,13 @@ function chuanHoaChuoiKetNoi(chuoiKetNoi, { tatTls = false } = {}) {
     url.searchParams.delete('sslrootcert');
     url.searchParams.delete('sslcert');
     url.searchParams.delete('sslkey');
+  } else {
+    for (const key of ['sslrootcert', 'sslcert', 'sslkey']) {
+      const value = url.searchParams.get(key);
+      if (value && !path.isAbsolute(value)) {
+        url.searchParams.set(key, path.resolve(__dirname, '..', value));
+      }
+    }
   }
   return url.toString();
 }

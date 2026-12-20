@@ -120,6 +120,19 @@ test('giữ cấu hình CA của nhà cung cấp khi URL có sslrootcert', () =>
   assert.doesNotMatch(poolConfig.connectionString, /sslmode/);
 });
 
+test('sslrootcert tương đối được chuẩn hóa theo thư mục backend', () => {
+  taiDbVoiMoiTruong({
+    NODE_ENV: 'production',
+    DATABASE_URL: `${URL_KHONG_SSL}?sslrootcert=./prod-ca-2021.crt`,
+  });
+
+  const url = new URL(poolConfig.connectionString);
+  assert.equal(
+    url.searchParams.get('sslrootcert'),
+    path.resolve(__dirname, '../prod-ca-2021.crt'),
+  );
+});
+
 test('DATABASE_SSL=disable chỉ được dùng ngoài production', () => {
   taiDbVoiMoiTruong({
     NODE_ENV: 'development',

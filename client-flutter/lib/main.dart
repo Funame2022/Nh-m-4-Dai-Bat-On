@@ -9,6 +9,7 @@ import 'screens/notifications_screen.dart';
 import 'screens/staff/staff_screens.dart';
 import 'services/api_service.dart';
 import 'services/goong_map_config.dart';
+import 'services/inbox_realtime_socket.dart';
 import 'services/notification_service.dart';
 import 'services/session_policy.dart';
 import 'services/session_store.dart';
@@ -19,9 +20,7 @@ void Function(Map<String, dynamic> data)? _notificationTapHandler;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-  ]);
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   await GoongMapConfig.load();
   await NotificationService.instance.init(
     ungDung: 'CLIENT',
@@ -47,6 +46,7 @@ class _BusCareParentAppState extends State<BusCareParentApp>
   String? _vaiTro;
   Timer? _heartbeat;
   bool _isForeground = true;
+  InboxRealtimeSocket? _inboxSocket;
 
   @override
   void initState() {
@@ -65,6 +65,7 @@ class _BusCareParentAppState extends State<BusCareParentApp>
   @override
   void dispose() {
     _heartbeat?.cancel();
+    _stopRealtime();
     WidgetsBinding.instance.removeObserver(this);
     ApiService.onSessionExpired = null;
     if (_notificationTapHandler == _handleNotificationTap) {
@@ -87,6 +88,7 @@ class _BusCareParentAppState extends State<BusCareParentApp>
   }
 
   Future<void> _handleSessionExpired() async {
+    _stopRealtime();
     await NotificationService.instance.unregisterDevice();
     await ApiService.logout(keepRemembered: true);
     if (!mounted) return;
@@ -101,6 +103,7 @@ class _BusCareParentAppState extends State<BusCareParentApp>
       lastActive: lastActive,
       now: DateTime.now().toUtc(),
     )) {
+      _stopRealtime();
       await ApiService.logout(keepRemembered: true);
       if (!mounted) return;
       setState(() => _loggedIn = false);
@@ -155,7 +158,25 @@ class _BusCareParentAppState extends State<BusCareParentApp>
       _checkingSession = false;
     });
     if (sessionValid) {
+      _startRealtime();
       await _setupPush();
+    }
+  }
+
+  void _startRealtime() {
+    if (_inboxSocket != null) return;
+    final socket = InboxRealtimeSocket(
+      onChanged: NotificationService.instance.notifyInboxChanged,
+    );
+    _inboxSocket = socket;
+    socket.start();
+  }
+
+  void _stopRealtime() {
+    final socket = _inboxSocket;
+    _inboxSocket = null;
+    if (socket != null) {
+      unawaited(socket.dispose());
     }
   }
 
@@ -168,10 +189,12 @@ class _BusCareParentAppState extends State<BusCareParentApp>
   }
 
   Future<void> _setupPush() async {
-    if (!_loggedIn || !NotificationService.instance.isConfigured) return;
+    if (!_loggedIn) return;
     if (!await NotificationService.instance.areNotificationsEnabled()) {
-      await NotificationService.instance.requestPermission();
+      final granted = await NotificationService.instance.requestPermission();
+      if (!granted) return;
     }
+    if (!NotificationService.instance.isConfigured) return;
     await NotificationService.instance.syncDevice();
   }
 
@@ -196,6 +219,7 @@ class _BusCareParentAppState extends State<BusCareParentApp>
   }
 
   Future<void> _logout() async {
+    _stopRealtime();
     await NotificationService.instance.unregisterDevice();
     await ApiService.logout();
     if (!mounted) return;
@@ -252,6 +276,7 @@ class _BusCareParentAppState extends State<BusCareParentApp>
                     _vaiTro = vaiTro;
                     _loggedIn = true;
                   });
+                  _startRealtime();
                   await _setupPush();
                 },
               ),

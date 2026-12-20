@@ -55,15 +55,26 @@ const truyVan = (sql, params) => pool.query(sql, params);
 
 async function trongGiaoDich(callback) {
   const client = await pool.connect();
+  const sauCommit = [];
+  client.sauCommit = sauCommit;
   try {
     await client.query('BEGIN');
     const ketQua = await callback(client);
     await client.query('COMMIT');
+    for (const viec of sauCommit.splice(0)) {
+      try {
+        viec();
+      } catch (loiSauCommit) {
+        console.error('Lỗi sau commit:', loiSauCommit?.message || loiSauCommit);
+      }
+    }
     return ketQua;
   } catch (e) {
+    sauCommit.length = 0;
     await client.query('ROLLBACK');
     throw e;
   } finally {
+    delete client.sauCommit;
     client.release();
   }
 }

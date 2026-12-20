@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ui_effects.dart';
 import 'child_detail_screen.dart';
@@ -23,15 +26,26 @@ class NotificationsScreen extends StatefulWidget {
   State<NotificationsScreen> createState() => _NotificationsScreenState();
 }
 
-class _NotificationsScreenState extends State<NotificationsScreen> {
+class _NotificationsScreenState extends State<NotificationsScreen>
+    with WidgetsBindingObserver {
   late Future<Map<String, dynamic>> _futureThongBao;
   List<dynamic> _notifications = [];
   bool _loaded = false;
+  bool _polling = false;
+  bool _pollAgain = false;
+  Timer? _pollTimer;
+  final Set<int> _knownNotificationIds = {};
+  StreamSubscription<Map<String, dynamic>>? _inboxSubscription;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _futureThongBao = _fetchAndStore();
+    _inboxSubscription = NotificationService.instance.inboxChanges.listen((_) {
+      _pollForUpdates();
+    });
+    if (widget.isActive) _startPolling();
   }
 
   @override
@@ -39,14 +53,56 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     super.didUpdateWidget(oldWidget);
     if (widget.isActive && !oldWidget.isActive) {
       _futureThongBao = _fetchAndStore();
+      _startPolling();
+    } else if (!widget.isActive && oldWidget.isActive) {
+      _stopPolling();
     }
   }
 
-  Future<Map<String, dynamic>> _fetchAndStore() async {
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _stopPolling();
+    unawaited(_inboxSubscription?.cancel());
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && widget.isActive) {
+      _pollForUpdates();
+    }
+  }
+
+  void _startPolling() {
+    _pollTimer ??= Timer.periodic(const Duration(seconds: 15), (_) {
+      _pollForUpdates();
+    });
+  }
+
+  void _stopPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+  }
+
+  Future<Map<String, dynamic>> _fetchAndStore({
+    bool announceNew = false,
+  }) async {
     try {
       final data = await ApiService.getThongBao(limit: 50);
       if (!mounted) return data;
       final list = (data['notifications'] as List?) ?? [];
+      final newNotifications = <Map<String, dynamic>>[];
+      for (final raw in list) {
+        if (raw is! Map) continue;
+        final item = Map<String, dynamic>.from(raw);
+        final id = int.tryParse(item['id']?.toString() ?? '');
+        if (id == null) continue;
+        if (announceNew && _loaded && !_knownNotificationIds.contains(id)) {
+          newNotifications.add(item);
+        }
+        _knownNotificationIds.add(id);
+      }
       final serverUnread =
           int.tryParse(data['unreadCount']?.toString() ?? '') ?? 0;
 
@@ -56,10 +112,40 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       });
 
       widget.onUnreadChanged?.call(serverUnread);
+      for (final item in newNotifications) {
+        final id = int.tryParse(item['id']?.toString() ?? '');
+        if (id == null) continue;
+        await NotificationService.instance.showInboxNotification(
+          id: id,
+          title: item['tieu_de']?.toString() ?? 'BusCare',
+          body: item['noi_dung']?.toString() ?? '',
+          data: item,
+        );
+      }
       return data;
     } on SessionExpiredException {
       await widget.onSessionExpired();
       return {'notifications': [], 'unreadCount': 0};
+    }
+  }
+
+  Future<void> _pollForUpdates() async {
+    if (!widget.isActive) return;
+    if (_polling) {
+      _pollAgain = true;
+      return;
+    }
+    _polling = true;
+    try {
+      await _fetchAndStore(announceNew: true);
+    } catch (_) {
+      // Mạng tạm thời gián đoạn; lần poll tiếp theo sẽ thử lại.
+    } finally {
+      _polling = false;
+      if (_pollAgain && mounted) {
+        _pollAgain = false;
+        if (widget.isActive) unawaited(_pollForUpdates());
+      }
     }
   }
 

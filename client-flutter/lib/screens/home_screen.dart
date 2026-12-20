@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 import 'bao_nghi_screen.dart';
 import 'children_screen.dart';
@@ -27,15 +30,44 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _currentIndex = 0;
   int _unreadCount = 0;
   int _profileRefreshKey = 0;
+  final Set<int> _knownNotificationIds = {};
+  Timer? _notificationPollTimer;
+  bool _hasNotificationSnapshot = false;
+  bool _pollingNotifications = false;
+  bool _refreshPending = false;
+  late final StreamSubscription<Map<String, dynamic>> _inboxSubscription;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadUnreadCount();
+    _inboxSubscription = NotificationService.instance.inboxChanges.listen((_) {
+      _loadUnreadCount(announceNew: true);
+    });
+    _notificationPollTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _loadUnreadCount(announceNew: true),
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _notificationPollTimer?.cancel();
+    unawaited(_inboxSubscription.cancel());
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadUnreadCount(announceNew: true);
+    }
   }
 
   Future<void> _handleSessionExpired() async {
@@ -50,16 +82,53 @@ class _HomeScreenState extends State<HomeScreen> {
     widget.onLogout();
   }
 
-  Future<void> _loadUnreadCount() async {
+  Future<void> _loadUnreadCount({bool announceNew = false}) async {
+    if (_pollingNotifications) {
+      _refreshPending = true;
+      return;
+    }
+    _pollingNotifications = true;
     try {
-      final data = await ApiService.getThongBao(limit: 1);
+      final data = await ApiService.getThongBao(limit: 50);
       if (!mounted) return;
+      final items = (data['notifications'] as List?) ?? [];
+      final newItems = <Map<String, dynamic>>[];
+      for (final raw in items) {
+        if (raw is! Map) continue;
+        final item = Map<String, dynamic>.from(raw);
+        final id = int.tryParse(item['id']?.toString() ?? '');
+        if (id == null) continue;
+        if (announceNew &&
+            _hasNotificationSnapshot &&
+            !_knownNotificationIds.contains(id)) {
+          newItems.add(item);
+        }
+        _knownNotificationIds.add(id);
+      }
+      _hasNotificationSnapshot = true;
       setState(() {
         _unreadCount = int.tryParse(data['unreadCount']?.toString() ?? '') ?? 0;
       });
+      for (final item in newItems) {
+        final id = int.tryParse(item['id']?.toString() ?? '');
+        if (id == null) continue;
+        await NotificationService.instance.showInboxNotification(
+          id: id,
+          title: item['tieu_de']?.toString() ?? 'BusCare',
+          body: item['noi_dung']?.toString() ?? '',
+          data: item,
+        );
+      }
     } on SessionExpiredException {
       await _handleSessionExpired();
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _pollingNotifications = false;
+      if (_refreshPending) {
+        _refreshPending = false;
+        unawaited(_loadUnreadCount(announceNew: true));
+      }
+    }
   }
 
   Future<void> _openQuickActions() async {

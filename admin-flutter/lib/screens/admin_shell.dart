@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 import '../services/user_preferences.dart';
 import 'admin_notifications_screen.dart';
 import 'approvals_screen.dart';
@@ -83,12 +86,18 @@ class AdminShell extends StatefulWidget {
   State<AdminShell> createState() => _AdminShellState();
 }
 
-class _AdminShellState extends State<AdminShell> {
+class _AdminShellState extends State<AdminShell> with WidgetsBindingObserver {
   static const _shortcutKey = 'quickDestinations';
 
   int _index = 0;
   int _unreadCount = 0;
   List<String> _shortcuts = List.of(defaultQuickDestinationIds);
+  final Set<int> _knownNotificationIds = {};
+  Timer? _notificationPollTimer;
+  bool _hasNotificationSnapshot = false;
+  bool _pollingNotifications = false;
+  bool _refreshPending = false;
+  late final StreamSubscription<Map<String, dynamic>> _inboxSubscription;
 
   AdminDestination get _current => adminDestinations[_index];
 
@@ -98,19 +107,78 @@ class _AdminShellState extends State<AdminShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _restoreShortcuts();
     _refreshUnread();
+    _inboxSubscription = NotificationService.instance.inboxChanges.listen((_) {
+      _refreshUnread(announceNew: true);
+    });
+    _notificationPollTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _refreshUnread(announceNew: true),
+    );
   }
 
-  Future<void> _refreshUnread() async {
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _notificationPollTimer?.cancel();
+    unawaited(_inboxSubscription.cancel());
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshUnread(announceNew: true);
+    }
+  }
+
+  Future<void> _refreshUnread({bool announceNew = false}) async {
+    if (_pollingNotifications) {
+      _refreshPending = true;
+      return;
+    }
+    _pollingNotifications = true;
     try {
       final data = await ApiService.notifications();
       if (!mounted) return;
+      final items = (data['notifications'] as List?) ?? [];
+      final newItems = <Map<String, dynamic>>[];
+      for (final raw in items) {
+        if (raw is! Map) continue;
+        final item = Map<String, dynamic>.from(raw);
+        final id = int.tryParse(item['id']?.toString() ?? '');
+        if (id == null) continue;
+        if (announceNew &&
+            _hasNotificationSnapshot &&
+            !_knownNotificationIds.contains(id)) {
+          newItems.add(item);
+        }
+        _knownNotificationIds.add(id);
+      }
+      _hasNotificationSnapshot = true;
       setState(() {
-        _unreadCount =
-            int.tryParse(data['unreadCount']?.toString() ?? '') ?? 0;
+        _unreadCount = int.tryParse(data['unreadCount']?.toString() ?? '') ?? 0;
       });
-    } catch (_) {}
+      for (final item in newItems) {
+        final id = int.tryParse(item['id']?.toString() ?? '');
+        if (id == null) continue;
+        await NotificationService.instance.showInboxNotification(
+          id: id,
+          title: item['tieu_de']?.toString() ?? 'BusCare',
+          body: item['noi_dung']?.toString() ?? '',
+          data: item,
+        );
+      }
+    } catch (_) {
+    } finally {
+      _pollingNotifications = false;
+      if (_refreshPending) {
+        _refreshPending = false;
+        unawaited(_refreshUnread(announceNew: true));
+      }
+    }
   }
 
   Future<void> _openNotifications() async {
@@ -185,9 +253,7 @@ class _AdminShellState extends State<AdminShell> {
             onPressed: _openNotifications,
             icon: Badge(
               isLabelVisible: _unreadCount > 0,
-              label: Text(
-                _unreadCount > 99 ? '99+' : '$_unreadCount',
-              ),
+              label: Text(_unreadCount > 99 ? '99+' : '$_unreadCount'),
               child: const Icon(Icons.notifications_outlined),
             ),
           ),
@@ -529,10 +595,11 @@ class _FunctionsSheetState extends State<_FunctionsSheet> {
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
             key: const ValueKey('shortcut-defaults'),
-            onPressed: () =>
-                setState(() => _values
-                  ..clear()
-                  ..addAll(defaultQuickDestinationIds)),
+            onPressed: () => setState(
+              () => _values
+                ..clear()
+                ..addAll(defaultQuickDestinationIds),
+            ),
             icon: const Icon(Icons.restore_rounded, size: 18),
             label: const Text('Mặc định'),
           ),

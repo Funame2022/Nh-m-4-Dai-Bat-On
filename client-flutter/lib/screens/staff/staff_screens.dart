@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import '../../services/api_service.dart';
 import '../../services/driver_location_access.dart';
 import '../../services/gps_reporter.dart';
+import '../../services/notification_service.dart';
 import 'driver_navigation_screen.dart';
 
 String _text(Map<String, dynamic> map, String key, [String fallback = '']) =>
@@ -255,12 +256,89 @@ class _StaffTripList extends StatefulWidget {
   State<_StaffTripList> createState() => _StaffTripListState();
 }
 
-class _StaffTripListState extends State<_StaffTripList> {
+class _StaffTripListState extends State<_StaffTripList>
+    with WidgetsBindingObserver {
   late Future<List<dynamic>> _future;
+  final Set<int> _knownNotificationIds = {};
+  Timer? _notificationPollTimer;
+  StreamSubscription<Map<String, dynamic>>? _inboxSubscription;
+  bool _hasNotificationSnapshot = false;
+  bool _pollingNotifications = false;
+  bool _refreshPending = false;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _future = ApiService.getTodayTrips();
+    _pollNotificationInbox();
+    _notificationPollTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _pollNotificationInbox(announceNew: true),
+    );
+    _inboxSubscription = NotificationService.instance.inboxChanges.listen((_) {
+      _pollNotificationInbox(announceNew: true);
+      _reload();
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _notificationPollTimer?.cancel();
+    unawaited(_inboxSubscription?.cancel());
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _pollNotificationInbox(announceNew: true);
+      _reload();
+    }
+  }
+
+  Future<void> _pollNotificationInbox({bool announceNew = false}) async {
+    if (_pollingNotifications) {
+      _refreshPending = true;
+      return;
+    }
+    _pollingNotifications = true;
+    try {
+      final items = await ApiService.getStaffNotifications();
+      final newItems = <Map<String, dynamic>>[];
+      for (final raw in items) {
+        if (raw is! Map) continue;
+        final item = Map<String, dynamic>.from(raw);
+        final id = int.tryParse(item['id']?.toString() ?? '');
+        if (id == null) continue;
+        if (announceNew &&
+            _hasNotificationSnapshot &&
+            !_knownNotificationIds.contains(id)) {
+          newItems.add(item);
+        }
+        _knownNotificationIds.add(id);
+      }
+      _hasNotificationSnapshot = true;
+      for (final item in newItems) {
+        final id = int.tryParse(item['id']?.toString() ?? '');
+        if (id == null) continue;
+        await NotificationService.instance.showInboxNotification(
+          id: id,
+          title: _text(item, 'tieu_de', 'BusCare'),
+          body: _text(item, 'noi_dung'),
+          data: item,
+        );
+      }
+    } catch (_) {
+      // Mạng tạm thời gián đoạn; lần poll tiếp theo sẽ thử lại.
+    } finally {
+      _pollingNotifications = false;
+      if (_refreshPending) {
+        _refreshPending = false;
+        unawaited(_pollNotificationInbox(announceNew: true));
+      }
+    }
   }
 
   void _reload() {
@@ -860,25 +938,94 @@ class StaffInboxScreen extends StatefulWidget {
   State<StaffInboxScreen> createState() => _StaffInboxScreenState();
 }
 
-class _StaffInboxScreenState extends State<StaffInboxScreen> {
+class _StaffInboxScreenState extends State<StaffInboxScreen>
+    with WidgetsBindingObserver {
   late Future<void> _future;
   List<Map<String, dynamic>> _items = [];
+  final Set<int> _knownNotificationIds = {};
+  Timer? _pollTimer;
+  bool _loaded = false;
+  bool _polling = false;
+  bool _pollAgain = false;
+  StreamSubscription<Map<String, dynamic>>? _inboxSubscription;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _future = _load();
+    _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      _pollForUpdates();
+    });
+    _inboxSubscription = NotificationService.instance.inboxChanges.listen((_) {
+      _pollForUpdates();
+    });
   }
 
-  Future<void> _load() async {
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _pollTimer?.cancel();
+    unawaited(_inboxSubscription?.cancel());
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _pollForUpdates();
+    }
+  }
+
+  Future<void> _load({bool announceNew = false}) async {
     final data = await ApiService.getStaffNotifications();
     if (!mounted) return;
+    final items = data
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
+    final newItems = <Map<String, dynamic>>[];
+    for (final item in items) {
+      final id = int.tryParse(item['id']?.toString() ?? '');
+      if (id == null) continue;
+      if (announceNew && _loaded && !_knownNotificationIds.contains(id)) {
+        newItems.add(item);
+      }
+      _knownNotificationIds.add(id);
+    }
     setState(() {
-      _items = data
-          .whereType<Map>()
-          .map((item) => Map<String, dynamic>.from(item))
-          .toList();
+      _items = items;
+      _loaded = true;
     });
+    for (final item in newItems) {
+      final id = int.tryParse(item['id']?.toString() ?? '');
+      if (id == null) continue;
+      await NotificationService.instance.showInboxNotification(
+        id: id,
+        title: _text(item, 'tieu_de', 'BusCare'),
+        body: _text(item, 'noi_dung'),
+        data: item,
+      );
+    }
+  }
+
+  Future<void> _pollForUpdates() async {
+    if (_polling) {
+      _pollAgain = true;
+      return;
+    }
+    _polling = true;
+    try {
+      await _load(announceNew: true);
+    } catch (_) {
+      // Mạng tạm thời gián đoạn; lần poll tiếp theo sẽ thử lại.
+    } finally {
+      _polling = false;
+      if (_pollAgain && mounted) {
+        _pollAgain = false;
+        unawaited(_pollForUpdates());
+      }
+    }
   }
 
   void _reload() => setState(() {

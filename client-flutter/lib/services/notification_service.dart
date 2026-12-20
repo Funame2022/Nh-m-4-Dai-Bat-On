@@ -24,6 +24,8 @@ class NotificationService {
 
   final FlutterLocalNotificationsPlugin _local =
       FlutterLocalNotificationsPlugin();
+  final StreamController<Map<String, dynamic>> _inboxChanges =
+      StreamController<Map<String, dynamic>>.broadcast();
   FirebaseMessaging? _messaging;
   StreamSubscription<RemoteMessage>? _onMessage;
   StreamSubscription<RemoteMessage>? _onOpened;
@@ -38,6 +40,16 @@ class NotificationService {
   String? _lastFid;
   Completer<String>? _fidCompleter;
   bool _initialized = false;
+  bool _localInitialized = false;
+  final Set<int> _shownInboxNotificationIds = {};
+
+  Stream<Map<String, dynamic>> get inboxChanges => _inboxChanges.stream;
+
+  /// Báo cho các màn hình đang mở rằng hộp thư vừa có thay đổi (từ WebSocket
+  /// hoặc FCM) để tải lại ngay lập tức.
+  void notifyInboxChanged() {
+    if (!_inboxChanges.isClosed) _inboxChanges.add(const {});
+  }
 
   bool get isConfigured =>
       _apiKey.isNotEmpty &&
@@ -87,6 +99,7 @@ class NotificationService {
           } catch (_) {}
         },
       );
+      _localInitialized = true;
       final android = _local
           .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin
@@ -242,18 +255,38 @@ class NotificationService {
   Future<void> _showForeground(RemoteMessage message) async {
     final notification = message.notification;
     final title =
-        notification?.title ??
-        message.data['title']?.toString() ??
-        'BusCare';
-    final body =
-        notification?.body ?? message.data['body']?.toString() ?? '';
-    if (title.isEmpty && body.isEmpty) return;
+        notification?.title ?? message.data['title']?.toString() ?? 'BusCare';
+    final body = notification?.body ?? message.data['body']?.toString() ?? '';
+    final sourceId = int.tryParse(message.data['nguonId']?.toString() ?? '');
+    final notificationId =
+        sourceId ??
+        ((message.messageId?.hashCode ??
+                DateTime.now().millisecondsSinceEpoch) &
+            0x7fffffff);
+    await showInboxNotification(
+      id: notificationId,
+      title: title,
+      body: body,
+      data: Map<String, dynamic>.from(message.data),
+    );
+    notifyInboxChanged();
+  }
+
+  Future<void> showInboxNotification({
+    required int id,
+    required String title,
+    required String body,
+    Map<String, dynamic> data = const {},
+  }) async {
+    if (!_localInitialized || (title.isEmpty && body.isEmpty)) return;
+    final notificationId = id.abs() & 0x7fffffff;
+    if (!_shownInboxNotificationIds.add(notificationId)) return;
+    if (_shownInboxNotificationIds.length > 512) {
+      _shownInboxNotificationIds.remove(_shownInboxNotificationIds.first);
+    }
     try {
       await _local.show(
-        id:
-            (message.messageId?.hashCode ??
-                DateTime.now().millisecondsSinceEpoch) &
-            0x7fffffff,
+        id: notificationId,
         title: title,
         body: body,
         notificationDetails: NotificationDetails(
@@ -270,9 +303,10 @@ class NotificationService {
             styleInformation: BigTextStyleInformation(body),
           ),
         ),
-        payload: jsonEncode(message.data),
+        payload: jsonEncode(data),
       );
     } catch (error) {
+      _shownInboxNotificationIds.remove(notificationId);
       debugPrint('Không hiển thị được băng rôn thông báo: $error');
     }
   }

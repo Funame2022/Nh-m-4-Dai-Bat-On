@@ -219,26 +219,26 @@ API_BASE_URL=https://<api-domain-cua-ban> bash scripts/build-flutter-apk.sh clie
 
 Thiết bị thật dùng lệnh sau từ thư mục `client-flutter/`: `flutter run --dart-define=API_BASE_URL=http://<IP-LAN-máy-chạy-backend>:3000`. Bản đồ dùng Maptiles Key mặc định đi kèm app; bản release cần endpoint HTTPS riêng. Không commit credential backend.
 
-### 5.5. Thông báo đẩy realtime (Android)
+### 5.5. Thông báo realtime và đẩy (Android)
 
-Hệ thống dùng Firebase Cloud Messaging (FCM) cho Android, hộp thư PostgreSQL làm nguồn sự thật và outbox worker gửi lại khi lỗi tạm thời. Thông báo nền/khi tắt ứng dụng do Android hiển thị từ payload FCM; khi ứng dụng đang mở, `flutter_local_notifications` hiển thị băng rôn heads-up kèm âm thanh qua kênh `buscare_alerts_v1` và file `res/raw/buscare_alert.wav`. Kênh âm thanh được tạo cố định theo phiên bản; khi thêm âm mới trong tương lai, tạo kênh mới (ví dụ `buscare_alerts_v2`).
+Hộp thư PostgreSQL là nguồn sự thật. Khi app đang mở, Admin, Phụ huynh và Nhân viên nhận sự kiện tức thời qua WebSocket có xác thực; nếu kết nối gián đoạn thì tự kết nối lại và tải bù. Polling 15 giây là phương án dự phòng. Thông báo mới cập nhật danh sách/chấm chưa đọc và phát banner + âm thanh cục bộ nếu đã cấp quyền. FCM đẩy khi app ở nền/đóng; khi app mở, `flutter_local_notifications` dùng kênh `buscare_alerts_v1` và âm `res/raw/buscare_alert.wav`. Nếu app cài từ bản cũ mà không có tiếng, bật âm/kênh BusCare trong Android Settings → Apps → BusCare → Notifications. Kênh Android đã tạo có thể giữ thiết lập cũ; đổi âm cần tạo ID kênh mới.
 
-Cấu hình một lần trên máy:
+Cấu hình FCM để bật push nền:
 
 ```bash
 # Backend (Render/local): dán JSON service account Firebase hoặc dùng ADC
 FIREBASE_SERVICE_ACCOUNT='{"project_id":"...","client_email":"...","private_key":"..."}'
 # hoặc GOOGLE_APPLICATION_CREDENTIALS=/duong-dan/service-account.json
 
-# Flutter (cùng bộ giá trị cho app client và admin, mỗi app có appId riêng trong Firebase project)
-flutter run \
-  --dart-define=FIREBASE_API_KEY=... \
-  --dart-define=FIREBASE_APP_ID=... \
-  --dart-define=FIREBASE_MESSAGING_SENDER_ID=... \
-  --dart-define=FIREBASE_PROJECT_ID=...
+# Flutter: đặt các giá trị client Firebase trong môi trường build
+export FIREBASE_API_KEY=...
+export FIREBASE_APP_ID=...
+export FIREBASE_MESSAGING_SENDER_ID=...
+export FIREBASE_PROJECT_ID=...
+bash scripts/build-flutter-apk.sh client debug
 ```
 
-Khi thiếu các `--dart-define`, ứng dụng vẫn chạy bình thường nhưng tắt push và không xin quyền thông báo. Sau khi đăng nhập, app xin quyền `POST_NOTIFICATIONS` (Android 13+), đăng ký FID thiết bị qua `/api/thong-bao/thiet-bi`; đăng xuất sẽ hủy đăng ký thiết bị. Backend tự chạy migration `014`–`016`; worker outbox khởi động sau migration khi đã có cấu hình Firebase.
+Nếu chưa cấu hình Firebase, app vẫn tự cập nhật khi đang mở (độ trễ tối đa khoảng 15 giây), nhưng không nhận banner/âm thanh khi app ở nền hoặc đã đóng. Build helper chỉ bật FCM khi đủ bốn biến `FIREBASE_*`; backend cũng cần service account/ADC. Sau đăng nhập, app xin quyền `POST_NOTIFICATIONS` (Android 13+) và đăng ký thiết bị; backend outbox retry khi lỗi tạm thời.
 
 ## 6. Kế hoạch thực hiện theo tuần
 

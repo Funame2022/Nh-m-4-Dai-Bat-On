@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const { WebSocket, WebSocketServer } = require('ws');
 const { truyVan } = require('./db');
+const { DUONG_DAN_HOP_THU, datKenhHopThu } = require('./hopThuRealtime');
 
 const DUONG_DAN_QUAN_LY = '/api/quan-ly/giam-sat/ws';
 const DUONG_DAN_PHU_HUYNH = '/api/phu-huynh/theo-doi/ws';
@@ -40,7 +41,11 @@ function ganKenhGiamSat(server) {
       socket.destroy();
       return;
     }
-    if (path !== DUONG_DAN_QUAN_LY && path !== DUONG_DAN_PHU_HUYNH) {
+    if (
+      path !== DUONG_DAN_QUAN_LY &&
+      path !== DUONG_DAN_PHU_HUYNH &&
+      path !== DUONG_DAN_HOP_THU
+    ) {
       tuChoiDuongDan(socket);
       return;
     }
@@ -82,7 +87,14 @@ function ganKenhGiamSat(server) {
     }
 
     let phuHuynhScope;
-    if (path === DUONG_DAN_QUAN_LY) {
+    let hopThuScope;
+    if (path === DUONG_DAN_HOP_THU) {
+      if (!Number.isSafeInteger(Number(nguoiDung.id)) || Number(nguoiDung.id) < 1) {
+        guiTuChoi(socket);
+        return;
+      }
+      hopThuScope = Number(nguoiDung.id);
+    } else if (path === DUONG_DAN_QUAN_LY) {
       if (nguoiDung.vaiTro !== 'QUAN_LY') {
         guiTuChoi(socket);
         return;
@@ -131,28 +143,47 @@ function ganKenhGiamSat(server) {
 
     if (socket.destroyed) return;
     webSocketServer.handleUpgrade(request, socket, head, (client) => {
-      webSocketServer.emit('connection', client, request, phuHuynhScope);
+      webSocketServer.emit('connection', client, request, { phuHuynhScope, hopThuScope });
     });
   };
 
   const ketNoiPhuHuynh = new Map();
+  const ketNoiHopThu = new Map();
   webSocketServer.on('connection', (client, _request, scope) => {
-    if (scope) ketNoiPhuHuynh.set(client, scope);
+    if (scope?.phuHuynhScope) ketNoiPhuHuynh.set(client, scope.phuHuynhScope);
+    if (scope?.hopThuScope) ketNoiHopThu.set(client, scope.hopThuScope);
     client.send(JSON.stringify({ type: 'connected' }));
-    client.on('close', () => ketNoiPhuHuynh.delete(client));
+    client.on('close', () => {
+      ketNoiPhuHuynh.delete(client);
+      ketNoiHopThu.delete(client);
+    });
   });
   server.on('upgrade', xuLyNangCap);
 
   const kenh = {
     phatCapNhatGps(viTri) {
-      return _phatCapNhatGps(viTri, webSocketServer, ketNoiPhuHuynh);
+      return _phatCapNhatGps(viTri, webSocketServer, ketNoiPhuHuynh, ketNoiHopThu);
+    },
+    phatThayDoi(nguoiNhanIds) {
+      if (!kenhDangHoatDong) return;
+      const nhan = new Set(nguoiNhanIds.map(Number));
+      const thongDiep = JSON.stringify({ type: 'inbox_changed' });
+      for (const [client, nguoiDungId] of ketNoiHopThu) {
+        if (client.readyState !== WebSocket.OPEN || !nhan.has(nguoiDungId)) continue;
+        client.send(thongDiep, (error) => {
+          if (error) client.terminate();
+        });
+      }
     },
     dong() {
       server.off('upgrade', xuLyNangCap);
       for (const client of webSocketServer.clients) client.terminate();
       return new Promise((resolve) => {
         webSocketServer.close(() => {
-          if (kenhDangHoatDong === kenh) kenhDangHoatDong = null;
+          if (kenhDangHoatDong === kenh) {
+            kenhDangHoatDong = null;
+            datKenhHopThu(null);
+          }
           resolve();
         });
       });
@@ -160,14 +191,19 @@ function ganKenhGiamSat(server) {
   };
 
   kenhDangHoatDong = kenh;
+  datKenhHopThu(kenh);
   return kenh;
 }
 
-async function _phatCapNhatGps(viTri, webSocketServer, ketNoiPhuHuynh) {
+async function _phatCapNhatGps(viTri, webSocketServer, ketNoiPhuHuynh, ketNoiHopThu) {
   if (!kenhDangHoatDong) return;
   const thongDiep = JSON.stringify({ type: 'gps_updated', data: viTri });
   for (const client of webSocketServer.clients) {
-    if (client.readyState !== WebSocket.OPEN || ketNoiPhuHuynh.has(client)) continue;
+    if (
+      client.readyState !== WebSocket.OPEN ||
+      ketNoiPhuHuynh.has(client) ||
+      ketNoiHopThu.has(client)
+    ) continue;
     client.send(thongDiep, (error) => {
       if (error) client.terminate();
     });

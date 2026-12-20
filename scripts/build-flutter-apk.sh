@@ -10,6 +10,8 @@ key Maptiles công khai đi kèm dự án trong assets/goong_map_config.json.
 
 Optional:
   API_BASE_URL=<url>  Override backend URL (default: https://buscare-goong-replica.onrender.com)
+  FIREBASE_API_KEY, FIREBASE_APP_ID, FIREBASE_MESSAGING_SENDER_ID,
+  FIREBASE_PROJECT_ID  Enable instant FCM push when all four are provided
 EOF
 }
 
@@ -66,6 +68,22 @@ if [[ "$key" =~ [[:space:]] || ! "$key" =~ ^[A-Za-z0-9._-]+$ ]]; then
 fi
 
 api_base_url="${API_BASE_URL:-https://buscare-goong-replica.onrender.com}"
+firebase_vars=(
+  FIREBASE_API_KEY
+  FIREBASE_APP_ID
+  FIREBASE_MESSAGING_SENDER_ID
+  FIREBASE_PROJECT_ID
+)
+firebase_count=0
+for var in "${firebase_vars[@]}"; do
+  if [[ -n "${!var:-}" ]]; then
+    firebase_count=$((firebase_count + 1))
+  fi
+done
+if [[ "$firebase_count" -ne 0 && "$firebase_count" -ne "${#firebase_vars[@]}" ]]; then
+  echo "Để bật FCM, cần cung cấp đủ FIREBASE_API_KEY, FIREBASE_APP_ID, FIREBASE_MESSAGING_SENDER_ID và FIREBASE_PROJECT_ID." >&2
+  exit 1
+fi
 if [[ "$mode" == "release" && "$api_base_url" != https://* ]]; then
   echo "API_BASE_URL của bản release phải dùng HTTPS." >&2
   exit 1
@@ -73,7 +91,15 @@ fi
 
 cd "$root_dir/$app_dir"
 
+firebase_args=()
+if [[ "$firebase_count" -eq "${#firebase_vars[@]}" ]]; then
+  for var in "${firebase_vars[@]}"; do
+    firebase_args+=("--dart-define=$var=${!var}")
+  done
+fi
+
 flutter build apk "--$mode" \
   "--target-platform=android-arm,android-arm64,android-x64" \
   "--dart-define=GOONG_MAPTILES_KEY=$key" \
-  "--dart-define=API_BASE_URL=$api_base_url"
+  "--dart-define=API_BASE_URL=$api_base_url" \
+  "${firebase_args[@]}"

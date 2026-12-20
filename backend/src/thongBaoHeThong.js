@@ -1,4 +1,5 @@
 const { SU_KIEN } = require('./thongBaoCatalog');
+const { baoThayDoiHopThu } = require('./hopThuRealtime');
 
 function ungDungTheoVaiTro(vaiTro) {
   return vaiTro === 'QUAN_LY' ? 'ADMIN' : 'CLIENT';
@@ -31,7 +32,7 @@ async function taoOutbox(client, {
     data,
   });
   const outboxKey = `outbox:${loaiNguon}:${nguonId}:${nguoiNhanId}:${loaiSuKien}`;
-  return client.query(`
+  const kq = await client.query(`
     INSERT INTO thong_bao_outbox (
       thong_bao_loai, thong_bao_id, nguoi_nhan_id, ung_dung,
       khoa_chong_trung, payload
@@ -46,6 +47,8 @@ async function taoOutbox(client, {
     khoaChongTrung ?? outboxKey,
     payload,
   ]);
+  if (kq.rows?.[0]) baoThayDoiHopThu(client, [nguoiNhanId]);
+  return kq;
 }
 
 async function taoOutboxTuThongBaoCu(client, {

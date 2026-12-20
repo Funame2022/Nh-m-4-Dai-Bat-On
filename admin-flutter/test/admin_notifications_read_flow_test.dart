@@ -82,4 +82,90 @@ void main() {
       expect(tester.takeException(), isNull);
     }, () => client);
   });
+
+  testWidgets('danh sách tự cập nhật thông báo mới khi không nhấn refresh', (
+    tester,
+  ) async {
+    var listRequests = 0;
+    final client = MockClient((request) async {
+      if (request.method == 'GET' && request.url.path == '/api/thong-bao') {
+        listRequests++;
+        return _json({
+          'notifications': listRequests == 1
+              ? []
+              : [
+                  {
+                    'id': 52,
+                    'tieu_de': 'Có đơn báo nghỉ mới',
+                    'noi_dung': 'Phụ huynh vừa gửi đơn báo nghỉ.',
+                    'tao_luc': '2026-12-20T03:00:00.000Z',
+                    'da_doc_luc': null,
+                  },
+                ],
+          'unreadCount': listRequests == 1 ? 0 : 1,
+        });
+      }
+      return _json([]);
+    });
+    addTearDown(client.close);
+
+    await http.runWithClient(() async {
+      await tester.pumpWidget(
+        const MaterialApp(home: AdminNotificationsScreen()),
+      );
+      await tester.pumpAndSettle();
+      expect(listRequests, 1);
+      expect(find.text('Có đơn báo nghỉ mới'), findsNothing);
+
+      await tester.pump(const Duration(seconds: 16));
+      await tester.pumpAndSettle();
+
+      expect(listRequests, greaterThanOrEqualTo(2));
+      expect(find.text('Có đơn báo nghỉ mới'), findsOneWidget);
+      expect(find.text('Thông báo (1)'), findsOneWidget);
+    }, () => client);
+  });
+
+  testWidgets('đồng bộ thông báo ngay khi ứng dụng quay lại foreground', (
+    tester,
+  ) async {
+    var listRequests = 0;
+    final client = MockClient((request) async {
+      if (request.method == 'GET' && request.url.path == '/api/thong-bao') {
+        listRequests++;
+        return _json({
+          'notifications': listRequests == 1
+              ? []
+              : [
+                  {
+                    'id': 53,
+                    'tieu_de': 'Có đơn báo nghỉ mới',
+                    'noi_dung': 'Phụ huynh vừa gửi báo nghỉ.',
+                    'tao_luc': '2026-12-20T03:00:00.000Z',
+                    'da_doc_luc': null,
+                  },
+                ],
+          'unreadCount': listRequests == 1 ? 0 : 1,
+        });
+      }
+      return _json([]);
+    });
+    addTearDown(client.close);
+
+    await http.runWithClient(() async {
+      await tester.pumpWidget(
+        const MaterialApp(home: AdminNotificationsScreen()),
+      );
+      await tester.pumpAndSettle();
+      expect(listRequests, 1);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+
+      expect(listRequests, 2);
+      expect(find.text('Có đơn báo nghỉ mới'), findsOneWidget);
+      expect(find.text('Thông báo (1)'), findsOneWidget);
+    }, () => client);
+  });
 }

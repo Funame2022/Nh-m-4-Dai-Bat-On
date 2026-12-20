@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
@@ -12,32 +14,98 @@ class AdminNotificationsScreen extends StatefulWidget {
       _AdminNotificationsScreenState();
 }
 
-class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
+class _AdminNotificationsScreenState extends State<AdminNotificationsScreen>
+    with WidgetsBindingObserver {
   late Future<Map<String, dynamic>> _future;
   List<Map<String, dynamic>> _items = [];
   int _unreadCount = 0;
   bool _loaded = false;
+  bool _polling = false;
+  bool _pollAgain = false;
+  final Set<int> _knownNotificationIds = {};
+  late final Timer _pollTimer;
+  late final StreamSubscription<Map<String, dynamic>> _inboxSubscription;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _future = _load();
+    _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      _pollForUpdates();
+    });
+    _inboxSubscription = NotificationService.instance.inboxChanges.listen((_) {
+      _pollForUpdates();
+    });
   }
 
-  Future<Map<String, dynamic>> _load() async {
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _pollTimer.cancel();
+    unawaited(_inboxSubscription.cancel());
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _pollForUpdates();
+    }
+  }
+
+  Future<Map<String, dynamic>> _load({bool announceNew = false}) async {
     final data = await ApiService.notifications();
     if (!mounted) return data;
     final raw = (data['notifications'] as List?) ?? [];
+    final notifications = raw
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
+    final newNotifications = <Map<String, dynamic>>[];
+    for (final item in notifications) {
+      final id = int.tryParse(item['id']?.toString() ?? '');
+      if (id == null) continue;
+      if (announceNew && _loaded && !_knownNotificationIds.contains(id)) {
+        newNotifications.add(item);
+      }
+      _knownNotificationIds.add(id);
+    }
     setState(() {
-      _items = raw
-          .whereType<Map>()
-          .map((item) => Map<String, dynamic>.from(item))
-          .toList();
-      _unreadCount =
-          int.tryParse(data['unreadCount']?.toString() ?? '') ?? 0;
+      _items = notifications;
+      _unreadCount = int.tryParse(data['unreadCount']?.toString() ?? '') ?? 0;
       _loaded = true;
     });
+    for (final item in newNotifications) {
+      final id = int.tryParse(item['id']?.toString() ?? '');
+      if (id == null) continue;
+      await NotificationService.instance.showInboxNotification(
+        id: id,
+        title: textOf(item, 'tieu_de'),
+        body: textOf(item, 'noi_dung'),
+        data: Map<String, dynamic>.from(item),
+      );
+    }
     return data;
+  }
+
+  Future<void> _pollForUpdates() async {
+    if (_polling) {
+      _pollAgain = true;
+      return;
+    }
+    _polling = true;
+    try {
+      await _load(announceNew: true);
+    } catch (_) {
+      // Mạng tạm thời gián đoạn; lần poll tiếp theo sẽ thử lại.
+    } finally {
+      _polling = false;
+      if (_pollAgain && mounted) {
+        _pollAgain = false;
+        unawaited(_pollForUpdates());
+      }
+    }
   }
 
   Future<void> _reload() async {
@@ -139,8 +207,9 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
                   margin: const EdgeInsets.only(bottom: 10),
                   child: ListTile(
                     leading: CircleAvatar(
-                      backgroundColor:
-                          Theme.of(context).colorScheme.primaryContainer,
+                      backgroundColor: Theme.of(context)
+                          .colorScheme
+                          .primaryContainer,
                       child: Icon(
                         Icons.mail_outline_rounded,
                         color: Theme.of(context).colorScheme.onPrimaryContainer,
@@ -161,11 +230,7 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (!read)
-                          const Icon(
-                            Icons.circle,
-                            color: Colors.red,
-                            size: 10,
-                          ),
+                          const Icon(Icons.circle, color: Colors.red, size: 10),
                         const SizedBox(width: 6),
                         const Icon(Icons.chevron_right_rounded),
                       ],

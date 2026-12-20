@@ -87,6 +87,45 @@ if ! grep -Fxq -- "--dart-define=GOONG_MAPTILES_KEY=$dummy_key" "$args_file"; th
   exit 1
 fi
 
+firebase_args=(
+  FIREBASE_API_KEY=firebase-api-test
+  FIREBASE_APP_ID=1:123:android:app-test
+  FIREBASE_MESSAGING_SENDER_ID=123456789
+  FIREBASE_PROJECT_ID=buscare-test
+)
+if ! env GOONG_MAPTILES_KEY="$dummy_key" "${firebase_args[@]}" \
+  PATH="$tmp_dir/bin:$PATH" STUB_ARGS_FILE="$args_file" \
+  "$build_script" client debug >"$out_file" 2>"$err_file"; then
+  echo "FAIL: build có đủ Firebase config bị lỗi" >&2
+  cat "$err_file" >&2
+  exit 1
+fi
+for expected in \
+  "--dart-define=FIREBASE_API_KEY=firebase-api-test" \
+  "--dart-define=FIREBASE_APP_ID=1:123:android:app-test" \
+  "--dart-define=FIREBASE_MESSAGING_SENDER_ID=123456789" \
+  "--dart-define=FIREBASE_PROJECT_ID=buscare-test"; do
+  if ! grep -Fxq -- "$expected" "$args_file"; then
+    echo "FAIL: thiếu Firebase build define: $expected" >&2
+    exit 1
+  fi
+done
+
+rm -f "$args_file"
+if env -u FIREBASE_API_KEY -u FIREBASE_APP_ID \
+  -u FIREBASE_MESSAGING_SENDER_ID -u FIREBASE_PROJECT_ID \
+  GOONG_MAPTILES_KEY="$dummy_key" \
+  FIREBASE_API_KEY=firebase-api-test \
+  PATH="$tmp_dir/bin:$PATH" STUB_ARGS_FILE="$args_file" \
+  "$build_script" client debug >"$out_file" 2>"$err_file"; then
+  echo "FAIL: build chấp nhận Firebase config thiếu trường" >&2
+  exit 1
+fi
+if [[ -e "$args_file" ]]; then
+  echo "FAIL: script gọi Flutter khi Firebase config chưa đủ" >&2
+  exit 1
+fi
+
 rm -f "$repo/admin-flutter/assets/goong_secret.local.json"
 if ! env -u GOONG_MAPTILES_KEY PATH="$tmp_dir/bin:$PATH" STUB_ARGS_FILE="$args_file" \
   "$build_script" admin debug >"$out_file" 2>"$err_file"; then

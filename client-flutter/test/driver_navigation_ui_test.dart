@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:school_bus_client/screens/staff/staff_screens.dart';
 import 'package:school_bus_client/services/driver_location_access.dart';
+import 'package:school_bus_client/services/notification_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _headers = {'content-type': 'application/json; charset=utf-8'};
@@ -249,6 +250,68 @@ void main() {
           find.widgetWithText(FilledButton, 'Kết thúc chuyến'),
           findsNothing,
         );
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      }, () => client);
+    },
+  );
+
+  testWidgets(
+    'sự kiện hộp thư realtime làm mới danh sách chuyến dù không có thông báo mới',
+    (tester) async {
+      var tripRequests = 0;
+      var coChuyen = false;
+      final access = DriverLocationAccess(
+        checkPermission: () async => LocationPermission.whileInUse,
+        requestPermission: () async => LocationPermission.whileInUse,
+        isLocationServiceEnabled: () async => true,
+        getLocationAccuracy: () async => LocationAccuracyStatus.precise,
+      );
+      final client = MockClient((request) async {
+        if (request.url.path == '/api/van-hanh/chuyen-hom-nay') {
+          tripRequests++;
+          return _json(
+            coChuyen
+                ? [
+                    {
+                      'id': 9,
+                      'tuyen_id': 3,
+                      'ten_tuyen': 'Tuyến mới',
+                      'bien_so': '51A-99999',
+                      'chieu': 'DON_SANG',
+                      'trang_thai': 'CHUA_CHAY',
+                    },
+                  ]
+                : [],
+          );
+        }
+        if (request.url.path == '/api/van-hanh/thong-bao-nhan-vien') {
+          return _json([]);
+        }
+        return _json({});
+      });
+      addTearDown(client.close);
+
+      await http.runWithClient(() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: DriverHomeScreen(onLogout: () {}, locationAccess: access),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Hôm nay chưa có chuyến được phân công'),
+          findsOneWidget,
+        );
+        final truoc = tripRequests;
+
+        coChuyen = true;
+        NotificationService.instance.notifyInboxChanged();
+        await tester.pumpAndSettle();
+
+        expect(tripRequests, greaterThan(truoc));
+        expect(find.text('Tuyến mới'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox());
         await tester.pumpAndSettle();

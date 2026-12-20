@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -6,6 +8,7 @@ import 'screens/admin_shell.dart';
 import 'screens/login_screen.dart';
 import 'services/api_service.dart';
 import 'services/goong_map_config.dart';
+import 'services/inbox_realtime_socket.dart';
 import 'services/notification_service.dart';
 import 'services/user_preferences.dart';
 import 'theme/app_theme.dart';
@@ -15,9 +18,7 @@ void Function(Map<String, dynamic> data)? _notificationTapHandler;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-  ]);
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   await GoongMapConfig.load();
   await NotificationService.instance.init(
     ungDung: 'ADMIN',
@@ -44,6 +45,7 @@ class _BusCareAdminAppState extends State<BusCareAdminApp> {
   bool _loggedIn = false;
   bool _loadingPreferences = false;
   UserPreferences? _preferences;
+  InboxRealtimeSocket? _inboxSocket;
 
   @override
   void initState() {
@@ -55,6 +57,7 @@ class _BusCareAdminAppState extends State<BusCareAdminApp> {
 
   Future<void> _handleSessionExpired() async {
     await NotificationService.instance.unregisterDevice();
+    _stopRealtime();
     if (!mounted || !_loggedIn) return;
     setState(() {
       _loggedIn = false;
@@ -65,6 +68,7 @@ class _BusCareAdminAppState extends State<BusCareAdminApp> {
 
   @override
   void dispose() {
+    _stopRealtime();
     ApiService.onSessionExpired = null;
     if (_notificationTapHandler == _handleNotificationTap) {
       _notificationTapHandler = null;
@@ -73,11 +77,30 @@ class _BusCareAdminAppState extends State<BusCareAdminApp> {
   }
 
   Future<void> _setupPush() async {
-    if (!_loggedIn || !NotificationService.instance.isConfigured) return;
+    if (!_loggedIn) return;
     if (!await NotificationService.instance.areNotificationsEnabled()) {
-      await NotificationService.instance.requestPermission();
+      final granted = await NotificationService.instance.requestPermission();
+      if (!granted) return;
     }
+    if (!NotificationService.instance.isConfigured) return;
     await NotificationService.instance.syncDevice();
+  }
+
+  void _startRealtime() {
+    if (_inboxSocket != null) return;
+    final socket = InboxRealtimeSocket(
+      onChanged: NotificationService.instance.notifyInboxChanged,
+    );
+    _inboxSocket = socket;
+    socket.start();
+  }
+
+  void _stopRealtime() {
+    final socket = _inboxSocket;
+    _inboxSocket = null;
+    if (socket != null) {
+      unawaited(socket.dispose());
+    }
   }
 
   void _handleNotificationTap(Map<String, dynamic> data) {
@@ -134,7 +157,10 @@ class _BusCareAdminAppState extends State<BusCareAdminApp> {
       _themeMode = themeMode;
       _checking = false;
     });
-    if (loggedIn) await _setupPush();
+    if (loggedIn) {
+      _startRealtime();
+      await _setupPush();
+    }
   }
 
   Future<void> _handleLoginSuccess() async {
@@ -162,6 +188,7 @@ class _BusCareAdminAppState extends State<BusCareAdminApp> {
       // Không có cấu hình đã lưu thì giữ giao diện mặc định.
     } finally {
       if (mounted) setState(() => _loadingPreferences = false);
+      _startRealtime();
       await _setupPush();
     }
   }
@@ -194,6 +221,7 @@ class _BusCareAdminAppState extends State<BusCareAdminApp> {
                 preferences: _preferences,
                 onToggleTheme: _toggleTheme,
                 onLogout: () async {
+                  _stopRealtime();
                   await NotificationService.instance.unregisterDevice();
                   await ApiService.logout();
                   if (!mounted) return;

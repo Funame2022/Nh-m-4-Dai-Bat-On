@@ -53,6 +53,14 @@ function guiLoiTuException(res, error, loiMacDinh = 'Không thể xử lý yêu 
   if (error?.code === '23503') {
     return guiLoi(res, 409, 'XUNG_DOT_DU_LIEU', 'Dữ liệu đang được sử dụng và không thể thay đổi.');
   }
+  if (error?.code === '23514') {
+    return guiLoi(
+      res,
+      409,
+      'XUNG_DOT_DU_LIEU',
+      'Không thể thay đổi vì chuyến đã được chốt hoặc dữ liệu không còn hợp lệ.',
+    );
+  }
   if (error?.code === '22P02') {
     return guiLoi(res, 400, 'DU_LIEU_KHONG_HOP_LE', 'Dữ liệu gửi lên không hợp lệ.');
   }

@@ -50,6 +50,18 @@ function laToaDoHopLe(giaTri, nhoNhat, lonNhat) {
   return Number.isFinite(so) && so >= nhoNhat && so <= lonNhat;
 }
 
+function docCauHinhChot(chuyen) {
+  const cauHinh = chuyen?.cau_hinh_chot;
+  if (typeof cauHinh === 'string') {
+    try {
+      return JSON.parse(cauHinh);
+    } catch (_) {
+      return null;
+    }
+  }
+  return cauHinh && typeof cauHinh === 'object' ? cauHinh : null;
+}
+
 // Route: POST /api/van-hanh/nghi-phep, GET /api/van-hanh/nghi-phep/cua-toi
 router.post('/nghi-phep', async (req, res) => {
   if (!laNhanVienDieuHanh(req.nguoiDung.vaiTro)) {
@@ -205,19 +217,68 @@ router.get('/chuyen/:id', async (req, res) => {
     `, [req.params.id]);
     if (!cd.rows[0]) return res.status(404).json({ loi: 'Không tìm thấy chuyến đi' });
 
-    const diemDung = await truyVan('SELECT * FROM diem_dung WHERE tuyen_id = $1 ORDER BY thu_tu ASC', [cd.rows[0].tuyen_id]);
-    const hocSinh = await truyVan(`
-      SELECT hs.id, hs.ma_hs, hs.ho_ten, hs.anh_url, l.ten_lop, dk.diem_dung_id,
-        (SELECT ly_do FROM bao_nghi WHERE hoc_sinh_id = hs.id AND ngay = cd.ngay AND trang_thai <> 'REJECTED') AS ly_do_nghi,
-        EXISTS(SELECT 1 FROM diem_danh WHERE chuyen_di_id = cd.id AND hoc_sinh_id = hs.id AND su_kien = 'LEN_XE') AS da_len_xe,
-        EXISTS(SELECT 1 FROM diem_danh WHERE chuyen_di_id = cd.id AND hoc_sinh_id = hs.id AND su_kien = 'XUONG_XE') AS da_xuong_xe
-      FROM dang_ky_tuyen dk
-      JOIN hoc_sinh hs ON dk.hoc_sinh_id = hs.id
-      JOIN lop l ON hs.lop_id = l.id
-      JOIN chuyen_di cd ON cd.id = $1
-      WHERE dk.tuyen_id = cd.tuyen_id AND dk.chieu = cd.chieu
-      ORDER BY hs.ho_ten ASC
-    `, [req.params.id]);
+    const cauHinhChot = docCauHinhChot(cd.rows[0]);
+    const diemDung = cauHinhChot?.diemDung
+      ? { rows: cauHinhChot.diemDung }
+      : await truyVan(
+          'SELECT * FROM diem_dung WHERE tuyen_id = $1 ORDER BY thu_tu ASC',
+          [cd.rows[0].tuyen_id],
+        );
+    let hocSinh;
+    if (Array.isArray(cauHinhChot?.hocSinh)) {
+      const ids = cauHinhChot.hocSinh
+        .map((item) => Number(item.hoc_sinh_id))
+        .filter((id) => Number.isSafeInteger(id) && id > 0);
+      const [diemDanh, baoNghi] = ids.length === 0
+        ? [{ rows: [] }, { rows: [] }]
+        : await Promise.all([
+            truyVan(
+              'SELECT hoc_sinh_id, su_kien FROM diem_danh WHERE chuyen_di_id = $1 AND hoc_sinh_id = ANY($2::int[])',
+              [req.params.id, ids],
+            ),
+            truyVan(`
+              SELECT hoc_sinh_id, ly_do FROM bao_nghi
+              WHERE hoc_sinh_id = ANY($1::int[]) AND ngay = $2
+                AND trang_thai <> 'REJECTED'
+            `, [ids, cd.rows[0].ngay]),
+          ]);
+      const daDiemDanh = new Map();
+      for (const row of diemDanh.rows) {
+        const key = Number(row.hoc_sinh_id);
+        const events = daDiemDanh.get(key) || new Set();
+        events.add(row.su_kien);
+        daDiemDanh.set(key, events);
+      }
+      const lyDoNghi = new Map(
+        baoNghi.rows.map((row) => [Number(row.hoc_sinh_id), row.ly_do]),
+      );
+      hocSinh = {
+        rows: cauHinhChot.hocSinh.map((item) => {
+          const id = Number(item.hoc_sinh_id);
+          const events = daDiemDanh.get(id) || new Set();
+          return {
+            ...item,
+            id,
+            ly_do_nghi: lyDoNghi.get(id) ?? null,
+            da_len_xe: events.has('LEN_XE'),
+            da_xuong_xe: events.has('XUONG_XE'),
+          };
+        }),
+      };
+    } else {
+      hocSinh = await truyVan(`
+        SELECT hs.id, hs.ma_hs, hs.ho_ten, hs.anh_url, l.ten_lop, dk.diem_dung_id,
+          (SELECT ly_do FROM bao_nghi WHERE hoc_sinh_id = hs.id AND ngay = cd.ngay AND trang_thai <> 'REJECTED') AS ly_do_nghi,
+          EXISTS(SELECT 1 FROM diem_danh WHERE chuyen_di_id = cd.id AND hoc_sinh_id = hs.id AND su_kien = 'LEN_XE') AS da_len_xe,
+          EXISTS(SELECT 1 FROM diem_danh WHERE chuyen_di_id = cd.id AND hoc_sinh_id = hs.id AND su_kien = 'XUONG_XE') AS da_xuong_xe
+        FROM dang_ky_tuyen dk
+        JOIN hoc_sinh hs ON dk.hoc_sinh_id = hs.id
+        JOIN lop l ON hs.lop_id = l.id
+        JOIN chuyen_di cd ON cd.id = $1
+        WHERE dk.tuyen_id = cd.tuyen_id AND dk.chieu = cd.chieu
+        ORDER BY hs.ho_ten ASC
+      `, [req.params.id]);
+    }
     const laTra = cd.rows[0].chieu === 'TRA' || cd.rows[0].chieu === 'TRA_CHIEU';
     const diemDungHienTai = (await boSungToaDoDiemDung(diemDung.rows)).map(
       (diem) => ({
@@ -229,7 +290,17 @@ router.get('/chuyen/:id', async (req, res) => {
       }),
     );
 
-    res.json({ chuyenDi: cd.rows[0], diemDung: diemDungHienTai, hocSinh: hocSinh.rows });
+    const chuyenDi = cauHinhChot?.tuyen
+      ? {
+          ...cd.rows[0],
+          ten_tuyen: cauHinhChot.tuyen.ten_tuyen,
+          bien_so: cauHinhChot.tuyen.bien_so,
+          xe_id: cauHinhChot.tuyen.xe_id,
+          tai_xe_id: cauHinhChot.tuyen.tai_xe_id,
+          bao_mau_id: cauHinhChot.tuyen.bao_mau_id,
+        }
+      : cd.rows[0];
+    res.json({ chuyenDi, diemDung: diemDungHienTai, hocSinh: hocSinh.rows });
   } catch (e) {
     guiLoiTuException(res, e);
   }
@@ -256,20 +327,23 @@ router.get('/chuyen/:id/duong-di', async (req, res) => {
       return res.status(403).json({ loi: 'Bạn không được phân công trên chuyến đi này!' });
     }
     const chuyen = await truyVan(
-      'SELECT tuyen_id, chieu FROM chuyen_di WHERE id = $1',
+      'SELECT tuyen_id, chieu, cau_hinh_chot FROM chuyen_di WHERE id = $1',
       [req.params.id],
     );
     if (!chuyen.rows[0]) {
       return res.status(404).json({ loi: 'Không tìm thấy chuyến đi.' });
     }
 
-    const diemDung = await truyVan(`
-      SELECT id, thu_tu, ten, vi_do, kinh_do, gio_du_kien,
-        gio_du_kien_don_sang, gio_du_kien_tra_chieu
-      FROM diem_dung
-      WHERE tuyen_id = $1
-      ORDER BY thu_tu ASC
-    `, [chuyen.rows[0].tuyen_id]);
+    const cauHinhChot = docCauHinhChot(chuyen.rows[0]);
+    const diemDung = Array.isArray(cauHinhChot?.diemDung)
+      ? { rows: cauHinhChot.diemDung }
+      : await truyVan(`
+          SELECT id, thu_tu, ten, vi_do, kinh_do, gio_du_kien,
+            gio_du_kien_don_sang, gio_du_kien_tra_chieu
+          FROM diem_dung
+          WHERE tuyen_id = $1
+          ORDER BY thu_tu ASC
+        `, [chuyen.rows[0].tuyen_id]);
     if (diemDung.rows.length === 0) {
       return res.status(409).json({ loi: 'Tuyến chưa có điểm dừng để dẫn đường.' });
     }
@@ -330,6 +404,12 @@ router.post('/chuyen/:id/bat-dau', async (req, res) => {
       const chuyenHienTai = khoa.rows[0];
       if (!chuyenHienTai) return { trangThai: 404 };
       if (chuyenHienTai.trang_thai !== 'CHUA_CHAY') return { trangThai: 409 };
+      if (!chuyenHienTai.chot_luc || !docCauHinhChot(chuyenHienTai)) {
+        return {
+          trangThai: 409,
+          loi: 'Quản lý chốt chuyến và cấu hình tuyến trước khi tài xế bắt đầu.',
+        };
+      }
 
       const nhanSu = await client.query(`
         SELECT 1

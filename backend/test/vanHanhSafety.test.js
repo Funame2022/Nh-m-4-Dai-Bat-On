@@ -45,6 +45,9 @@ function datLaiDuLieu() {
     trang_thai: 'CHUA_CHAY',
     bat_dau_luc: null,
     ket_thuc_luc: null,
+    chot_luc: THOI_DIEM,
+    chot_boi: 1,
+    cau_hinh_chot: { phien_ban: 1 },
   });
 
   state.hocSinh.set(1, 'Học Sinh Một');
@@ -290,6 +293,19 @@ test('bắt đầu chuyến CHUA_CHAY chuyển sang DANG_CHAY', async () => {
   assert.equal(kq.status, 200);
   assert.equal(kq.body.trang_thai, 'DANG_CHAY');
   assert.equal(state.chuyen.get(7).trang_thai, 'DANG_CHAY');
+});
+
+test('bắt đầu chuyến chưa được quản lý chốt bị từ chối', async () => {
+  const chuyen = state.chuyen.get(7);
+  chuyen.chot_luc = null;
+  chuyen.chot_boi = null;
+  chuyen.cau_hinh_chot = null;
+
+  const kq = await goi('/api/van-hanh/chuyen/7/bat-dau');
+
+  assert.equal(kq.status, 409);
+  assert.match(kq.body.loi, /quản lý chốt chuyến/i);
+  assert.equal(chuyen.trang_thai, 'CHUA_CHAY');
 });
 
 test('kết thúc khi chuyến chưa bắt đầu bị từ chối 409', async () => {

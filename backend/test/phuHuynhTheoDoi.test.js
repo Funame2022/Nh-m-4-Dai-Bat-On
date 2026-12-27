@@ -2,6 +2,7 @@ const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const jwt = require('jsonwebtoken');
+const { bamTokenQr } = require('../src/studentQr');
 
 process.env.JWT_SECRET = 'khoa-thu-nghiem';
 
@@ -28,6 +29,7 @@ const token = jwt.sign({ id: 4, vaiTro: 'PHU_HUYNH' }, process.env.JWT_SECRET, {
 });
 let server;
 let baseUrl;
+let parentOwnsStudent = true;
 
 before(async () => {
   const app = express();
@@ -45,7 +47,16 @@ after(async () => {
 });
 
 beforeEach(() => {
+  parentOwnsStudent = true;
   hienTai.truyVan = async (sql) => {
+    if (sql.includes('INSERT INTO ma_qr_hoc_sinh')) {
+      return {
+        rows: parentOwnsStudent
+          ? [{ het_han_luc: '2026-12-27T14:20:00.000Z' }]
+          : [],
+      };
+    }
+    if (sql.includes('DELETE FROM ma_qr_hoc_sinh')) return { rows: [] };
     if (sql.includes('FROM phu_huynh_hoc_sinh')) return { rows: [{ '?column?': 1 }] };
     if (sql.includes('FROM dang_ky_tuyen dk')) {
       if (!sql.includes('LEFT JOIN chuyen_di cd')) return { rows: [] };
@@ -101,4 +112,65 @@ test('không trả tuyến của học sinh không thuộc phụ huynh', async (
   const response = await goiTheoDoi();
 
   assert.equal(response.status, 403);
+});
+
+test('cấp QR ngẫu nhiên, chỉ lưu hash và giới hạn thời gian sử dụng', async () => {
+  let hashDaLuu;
+  hienTai.truyVan = async (sql, params = []) => {
+    if (sql.includes('INSERT INTO ma_qr_hoc_sinh')) {
+      hashDaLuu = params[2];
+      assert.match(sql, /INTERVAL '20 minutes'/);
+      return { rows: [{ het_han_luc: '2026-12-27T14:20:00.000Z' }] };
+    }
+    return { rows: [] };
+  };
+
+  const response = await fetch(`${baseUrl}/api/phu-huynh/con/11/ma-qr`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store, private');
+  assert.match(body.token, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(hashDaLuu, bamTokenQr(body.token));
+  assert.notEqual(hashDaLuu, body.token);
+});
+
+test('không cấp QR cho học sinh không thuộc phụ huynh', async () => {
+  hienTai.truyVan = async (sql) => {
+    if (sql.includes('INSERT INTO ma_qr_hoc_sinh')) return { rows: [] };
+    return { rows: [] };
+  };
+
+  const response = await fetch(`${baseUrl}/api/phu-huynh/con/11/ma-qr`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  assert.equal(response.status, 403);
+});
+
+test('thu hồi các mã QR còn hiệu lực của học sinh thuộc phụ huynh', async () => {
+  let sqlThuHoi = '';
+  hienTai.truyVan = async (sql) => {
+    if (sql.includes('FROM phu_huynh_hoc_sinh')) {
+      return { rows: [{ '?column?': 1 }] };
+    }
+    if (sql.includes('UPDATE ma_qr_hoc_sinh')) {
+      sqlThuHoi = sql;
+      return { rows: [{ id: 1 }, { id: 2 }] };
+    }
+    return { rows: [] };
+  };
+
+  const response = await fetch(`${baseUrl}/api/phu-huynh/con/11/ma-qr`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.thuHoi, 2);
+  assert.match(sqlThuHoi, /thu_hoi_luc = NOW\(\)/);
+  assert.match(sqlThuHoi, /het_han_luc > NOW\(\)/);
 });

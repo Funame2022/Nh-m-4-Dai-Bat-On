@@ -16,6 +16,8 @@ const state = {
   baoNghi: [],
   hocSinh: new Map(),
   thongBao: [],
+  xacNhanQuetXe: [],
+  kiemTraXe: new Map(),
   queries: [],
   taiXeHoatDong: true,
   coBaoMau: true,
@@ -31,6 +33,8 @@ function datLaiDuLieu() {
   state.baoNghi = [];
   state.hocSinh.clear();
   state.thongBao = [];
+  state.xacNhanQuetXe = [];
+  state.kiemTraXe.clear();
   state.queries = [];
   state.taiXeHoatDong = true;
   state.coBaoMau = true;
@@ -70,6 +74,21 @@ function timDiemDanh(chuyenId, hocSinhId, suKien) {
   );
 }
 
+function danhDauChecklistDat(chuyenId = 7) {
+  state.kiemTraXe.set(Number(chuyenId), {
+    cac_muc: {
+      lop_xe: true,
+      den_xe: true,
+      phanh: true,
+      day_an_toan: true,
+      cua_xe: true,
+      thiet_bi_khan_cap: true,
+    },
+    ngoai_le_boi: null,
+    ly_do_ngoai_le: null,
+  });
+}
+
 function taoClient() {
   return {
     async query(sql, params = []) {
@@ -99,6 +118,77 @@ function taoClient() {
       if (lenh.startsWith('SELECT * FROM chuyen_di WHERE id = $1 FOR UPDATE')) {
         const chuyen = state.chuyen.get(Number(params[0]));
         return { rows: chuyen ? [{ ...chuyen }] : [] };
+      }
+
+      if (lenh.startsWith('SELECT trang_thai FROM chuyen_di WHERE id = $1 FOR UPDATE')) {
+        const chuyen = state.chuyen.get(Number(params[0]));
+        return { rows: chuyen ? [{ trang_thai: chuyen.trang_thai }] : [] };
+      }
+
+      if (lenh.includes('FROM kiem_tra_xe_chuyen') && lenh.includes('FOR UPDATE')) {
+        const inspection = state.kiemTraXe.get(Number(params[0]));
+        return { rows: inspection ? [{ ...inspection }] : [] };
+      }
+
+      if (lenh.startsWith('UPDATE kiem_tra_xe_chuyen')) {
+        const inspection = state.kiemTraXe.get(Number(params[0]));
+        if (!inspection) return { rows: [] };
+        inspection.ngoai_le_boi = Number(params[1]);
+        inspection.ly_do_ngoai_le = params[2];
+        return { rows: [{ ...inspection }] };
+      }
+
+      if (
+        lenh.includes('SELECT tx.nguoi_dung_id AS tai_xe_nguoi_dung_id') &&
+        lenh.includes('FROM chuyen_di cd')
+      ) {
+        return {
+          rows: [{
+            tai_xe_nguoi_dung_id: 10,
+            bao_mau_nguoi_dung_id: state.coBaoMau ? 20 : null,
+          }],
+        };
+      }
+
+      if (lenh.includes("SELECT 'TAI_XE' AS vai_tro") && lenh.includes('FROM chuyen_di cd')) {
+        return {
+          rows: [
+            { vai_tro: 'TAI_XE', nguoi_dung_id: 10 },
+            ...(state.coBaoMau
+              ? [{ vai_tro: 'BAO_MAU', nguoi_dung_id: 20 }]
+              : []),
+          ],
+        };
+      }
+
+      if (
+        lenh.includes('SELECT vai_tro, nguoi_dung_id') &&
+        lenh.includes('FROM xac_nhan_quet_xe')
+      ) {
+        return {
+          rows: state.xacNhanQuetXe
+            .filter((item) => item.chuyen_di_id === Number(params[0]))
+            .map((item) => ({ ...item })),
+        };
+      }
+
+      if (lenh.startsWith('INSERT INTO xac_nhan_quet_xe')) {
+        const [chuyenDiId, vaiTro, nguoiDungId, lyDoNgoaiLe] = params;
+        const existing = state.xacNhanQuetXe.find(
+          (item) =>
+            item.chuyen_di_id === Number(chuyenDiId) &&
+            item.vai_tro === vaiTro,
+        );
+        const row = {
+          chuyen_di_id: Number(chuyenDiId),
+          vai_tro: vaiTro,
+          nguoi_dung_id: Number(nguoiDungId),
+          xac_nhan_luc: THOI_DIEM,
+          ly_do_ngoai_le: lyDoNgoaiLe ?? null,
+        };
+        if (existing) Object.assign(existing, row);
+        else state.xacNhanQuetXe.push(row);
+        return { rows: [{ ...row }] };
       }
 
       if (lenh.startsWith('SELECT tuyen_id, chieu, trang_thai FROM chuyen_di WHERE id = $1 FOR UPDATE')) {
@@ -230,6 +320,10 @@ require.cache[duongDanDb] = {
       if (/SELECT vai_tro, dang_hoat_dong, auth_version\s+FROM nguoi_dung/.test(sql)) {
         return { rows: [{ vai_tro: params[1], dang_hoat_dong: true }] };
       }
+      if (/WHERE cd\.id = \$1 AND \(tx\.nguoi_dung_id = \$2 OR bm\.nguoi_dung_id = \$2\)/.test(sql)) {
+        const assigned = [10, ...(state.coBaoMau ? [20] : [])].includes(Number(params[1]));
+        return { rows: assigned ? [{ '?column?': 1 }] : [] };
+      }
       throw new Error('Khong mong doi truyVan ngoai giao dich');
     },
     trongGiaoDich: async (callback) => callback(taoClient()),
@@ -238,9 +332,6 @@ require.cache[duongDanDb] = {
 };
 
 const vanHanhRouter = require('../src/routes/vanHanh');
-const TOKEN = jwt.sign({ id: 1, vaiTro: 'QUAN_LY' }, process.env.JWT_SECRET, {
-  expiresIn: '1h',
-});
 
 let server;
 let baseUrl;
@@ -264,11 +355,11 @@ beforeEach(() => {
   datLaiDuLieu();
 });
 
-async function goi(duongDan, body) {
+async function goi(duongDan, body, { role = 'QUAN_LY', userId = 1 } = {}) {
   const tuyChon = {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${TOKEN}`,
+      Authorization: `Bearer ${jwt.sign({ id: userId, vaiTro: role }, process.env.JWT_SECRET, { expiresIn: '1h' })}`,
       'Content-Type': 'application/json',
     },
   };
@@ -288,11 +379,63 @@ test('bắt đầu chuyến đã hoàn thành bị từ chối 409 và giữ ngu
 });
 
 test('bắt đầu chuyến CHUA_CHAY chuyển sang DANG_CHAY', async () => {
+  danhDauChecklistDat();
   const kq = await goi('/api/van-hanh/chuyen/7/bat-dau');
 
   assert.equal(kq.status, 200);
   assert.equal(kq.body.trang_thai, 'DANG_CHAY');
   assert.equal(state.chuyen.get(7).trang_thai, 'DANG_CHAY');
+});
+
+test('bắt đầu chuyến bị chặn khi chưa có checklist xe', async () => {
+  const kq = await goi('/api/van-hanh/chuyen/7/bat-dau');
+
+  assert.equal(kq.status, 409);
+  assert.match(kq.body.loi, /checklist an toàn xe/i);
+  assert.equal(state.chuyen.get(7).trang_thai, 'CHUA_CHAY');
+});
+
+test('bắt đầu chuyến checklist chưa đạt phải có ngoại lệ được duyệt', async () => {
+  danhDauChecklistDat();
+  state.kiemTraXe.get(7).cac_muc.phanh = false;
+
+  const kq = await goi('/api/van-hanh/chuyen/7/bat-dau');
+
+  assert.equal(kq.status, 409);
+  assert.match(kq.body.loi, /quản lý duyệt ngoại lệ/i);
+  assert.equal(state.chuyen.get(7).trang_thai, 'CHUA_CHAY');
+});
+
+test('quản lý duyệt checklist không đạt với lý do được audit', async () => {
+  danhDauChecklistDat();
+  state.kiemTraXe.get(7).cac_muc.phanh = false;
+
+  const result = await goi(
+    '/api/van-hanh/chuyen/7/ngoai-le-kiem-tra-xe',
+    { lyDo: 'Đã đánh giá và cho phép chạy chuyến này.' },
+  );
+
+  assert.equal(result.status, 200);
+  assert.equal(state.kiemTraXe.get(7).ngoai_le_boi, 1);
+  assert.equal(
+    state.kiemTraXe.get(7).ly_do_ngoai_le,
+    'Đã đánh giá và cho phép chạy chuyến này.',
+  );
+});
+
+test('không thể duyệt ngoại lệ checklist sau khi chuyến đã bắt đầu', async () => {
+  danhDauChecklistDat();
+  state.kiemTraXe.get(7).cac_muc.phanh = false;
+  state.chuyen.get(7).trang_thai = 'DANG_CHAY';
+
+  const result = await goi(
+    '/api/van-hanh/chuyen/7/ngoai-le-kiem-tra-xe',
+    { lyDo: 'Đã đánh giá và cho phép chạy chuyến này.' },
+  );
+
+  assert.equal(result.status, 409);
+  assert.match(result.body.loi, /trước khi chuyến bắt đầu/i);
+  assert.equal(state.kiemTraXe.get(7).ngoai_le_boi, null);
 });
 
 test('bắt đầu chuyến chưa được quản lý chốt bị từ chối', async () => {
@@ -396,10 +539,133 @@ test('kết thúc thành công khi mọi học sinh đã lên-xuống hoặc có
   );
   state.baoNghi.push({ hoc_sinh_id: 2, ngay: NGAY, da_chap_nhan: true });
 
-  const kq = await goi('/api/van-hanh/chuyen/7/ket-thuc');
+  const withoutReason = await goi(
+    '/api/van-hanh/chuyen/7/ket-thuc',
+    undefined,
+  );
+  assert.equal(withoutReason.status, 409);
+  assert.equal(state.chuyen.get(7).trang_thai, 'DANG_CHAY');
+
+  const kq = await goi('/api/van-hanh/chuyen/7/ket-thuc', {
+    lyDoNgoaiLe: 'Quản lý xác nhận ngoại lệ kiểm tra xe.',
+  });
 
   assert.equal(kq.status, 200);
   assert.equal(kq.body.trang_thai, 'HOAN_THANH');
+  assert.equal(state.chuyen.get(7).trang_thai, 'HOAN_THANH');
+});
+
+test('không được xác nhận quét xe khi roster còn học sinh chưa đối soát', async () => {
+  state.chuyen.get(7).trang_thai = 'DANG_CHAY';
+
+  const result = await goi(
+    '/api/van-hanh/chuyen/7/xac-nhan-quet-xe',
+    {},
+    { role: 'TAI_XE', userId: 10 },
+  );
+
+  assert.equal(result.status, 409);
+  assert.match(result.body.loi, /đối soát điểm danh/i);
+  assert.equal(state.xacNhanQuetXe.length, 0);
+});
+
+test('từ chối kết thúc nếu thiếu xác nhận quét xe của nhân sự được phân công', async () => {
+  state.chuyen.get(7).trang_thai = 'DANG_CHAY';
+  state.diemDanh.push(
+    {
+      id: 1,
+      chuyen_di_id: 7,
+      hoc_sinh_id: 1,
+      diem_dung_id: 10,
+      su_kien: 'LEN_XE',
+      thoi_diem: THOI_DIEM,
+      nguoi_dung_id: 10,
+    },
+    {
+      id: 2,
+      chuyen_di_id: 7,
+      hoc_sinh_id: 1,
+      diem_dung_id: 11,
+      su_kien: 'XUONG_XE',
+      thoi_diem: THOI_DIEM,
+      nguoi_dung_id: 10,
+    },
+    {
+      id: 3,
+      chuyen_di_id: 7,
+      hoc_sinh_id: 2,
+      diem_dung_id: 11,
+      su_kien: 'LEN_XE',
+      thoi_diem: THOI_DIEM,
+      nguoi_dung_id: 10,
+    },
+    {
+      id: 4,
+      chuyen_di_id: 7,
+      hoc_sinh_id: 2,
+      diem_dung_id: 11,
+      su_kien: 'XUONG_XE',
+      thoi_diem: THOI_DIEM,
+      nguoi_dung_id: 10,
+    },
+  );
+
+  const result = await goi(
+    '/api/van-hanh/chuyen/7/ket-thuc',
+    undefined,
+    { role: 'TAI_XE', userId: 10 },
+  );
+
+  assert.equal(result.status, 409);
+  assert.deepEqual(result.body.xacNhanConThieu, ['TAI_XE', 'BAO_MAU']);
+  assert.equal(state.chuyen.get(7).trang_thai, 'DANG_CHAY');
+});
+
+test('chỉ nhân sự được phân công đúng vai trò mới xác nhận và đủ xác nhận mới kết thúc', async () => {
+  state.chuyen.get(7).trang_thai = 'DANG_CHAY';
+  state.diemDanh.push(
+    ...[1, 2].flatMap((hocSinhId, index) => [
+      {
+        id: index * 2 + 1,
+        chuyen_di_id: 7,
+        hoc_sinh_id: hocSinhId,
+        diem_dung_id: 10,
+        su_kien: 'LEN_XE',
+        thoi_diem: THOI_DIEM,
+        nguoi_dung_id: 10,
+      },
+      {
+        id: index * 2 + 2,
+        chuyen_di_id: 7,
+        hoc_sinh_id: hocSinhId,
+        diem_dung_id: 11,
+        su_kien: 'XUONG_XE',
+        thoi_diem: THOI_DIEM,
+        nguoi_dung_id: 10,
+      },
+    ]),
+  );
+
+  const driverConfirm = await goi(
+    '/api/van-hanh/chuyen/7/xac-nhan-quet-xe',
+    {},
+    { role: 'TAI_XE', userId: 10 },
+  );
+  const caregiverConfirm = await goi(
+    '/api/van-hanh/chuyen/7/xac-nhan-quet-xe',
+    {},
+    { role: 'BAO_MAU', userId: 20 },
+  );
+  const finish = await goi(
+    '/api/van-hanh/chuyen/7/ket-thuc',
+    undefined,
+    { role: 'TAI_XE', userId: 10 },
+  );
+
+  assert.equal(driverConfirm.status, 200);
+  assert.equal(caregiverConfirm.status, 200);
+  assert.equal(finish.status, 200);
+  assert.equal(state.xacNhanQuetXe.length, 2);
   assert.equal(state.chuyen.get(7).trang_thai, 'HOAN_THANH');
 });
 
@@ -484,6 +750,7 @@ test('điểm danh lặp lại giữ nguyên thời điểm và không phát l�
 });
 
 test('bắt đầu chuyến bị chặn khi tài xế của tuyến đã bị vô hiệu hóa', async () => {
+  danhDauChecklistDat();
   state.taiXeHoatDong = false;
 
   const kq = await goi('/api/van-hanh/chuyen/7/bat-dau');
@@ -494,6 +761,7 @@ test('bắt đầu chuyến bị chặn khi tài xế của tuyến đã bị v�
 });
 
 test('bắt đầu chuyến bị chặn khi bảo mẫu của tuyến đã bị vô hiệu hóa', async () => {
+  danhDauChecklistDat();
   state.baoMauHoatDong = false;
 
   const kq = await goi('/api/van-hanh/chuyen/7/bat-dau');
@@ -503,6 +771,7 @@ test('bắt đầu chuyến bị chặn khi bảo mẫu của tuyến đã bị 
 });
 
 test('bắt đầu chuyến vẫn hợp lệ khi tuyến không có bảo mẫu', async () => {
+  danhDauChecklistDat();
   state.coBaoMau = false;
 
   const kq = await goi('/api/van-hanh/chuyen/7/bat-dau');
@@ -512,6 +781,7 @@ test('bắt đầu chuyến vẫn hợp lệ khi tuyến không có bảo mẫu'
 });
 
 test('bắt đầu chuyến bị chặn khi nhân sự có nghỉ phép đã duyệt trong ngày', async () => {
+  danhDauChecklistDat();
   state.nhanSuCoNghiPhep = true;
 
   const kq = await goi('/api/van-hanh/chuyen/7/bat-dau');

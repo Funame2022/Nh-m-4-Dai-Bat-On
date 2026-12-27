@@ -1,4 +1,5 @@
 const { taoOutboxTuThongBaoCu } = require('./thongBaoHeThong');
+const { baoThayDoiHopThu } = require('./hopThuRealtime');
 
 const CAC_LOAI = Object.freeze({
   TRIP_STARTED: {
@@ -13,14 +14,14 @@ const CAC_LOAI = Object.freeze({
     title: 'Học sinh đã xuống xe',
     body: (name, route) => `${name} đã xuống xe buýt tuyến ${route}.`,
   },
-  TRIP_DELAYED: {
-    title: 'Xe buýt đang đến trễ',
-    body: (name, route, detail) =>
-      `Xe tuyến ${route} dự kiến đến điểm ${detail.tenDiemDung} lúc ${detail.gioDen}, trễ khoảng ${detail.trePhut} phút.`,
-  },
   TRIP_COMPLETED: {
     title: 'Chuyến xe đã hoàn tất',
     body: (name, route) => `Chuyến xe tuyến ${route} đã hoàn tất.`,
+  },
+  BUS_NEAR_STOP: {
+    title: 'Xe sắp đến điểm dừng',
+    body: (name, route, stop, distance) =>
+      `Xe tuyến ${route} còn khoảng ${Math.round(distance)} m tới điểm dừng ${stop}.`,
   },
 });
 
@@ -34,28 +35,31 @@ async function taoThongBaoChoChuyen(db, {
   chuyenId,
   loai,
   hocSinhId = null,
-  chiTiet = {},
+  diemDungId = null,
+  khoangCachM = null,
 }) {
   const mau = CAC_LOAI[loai];
   if (!mau) throw new TypeError('Loại thông báo không hợp lệ');
 
   const nguoiNhan = await db.query(`
     SELECT DISTINCT phhs.phu_huynh_id, hs.id AS hoc_sinh_id,
-      hs.ho_ten, t.ten_tuyen
+      hs.ho_ten, t.ten_tuyen, dd.ten AS ten_diem_dung,
+      NOT EXISTS (
+        SELECT 1 FROM thong_bao_cai_dat tc
+        WHERE tc.nguoi_dung_id = phhs.phu_huynh_id
+          AND tc.loai_su_kien = $3 AND tc.bat = FALSE
+      ) AS push_enabled
     FROM chuyen_di cd
     JOIN dang_ky_tuyen dk ON dk.tuyen_id = cd.tuyen_id AND dk.chieu = cd.chieu
     JOIN hoc_sinh hs ON hs.id = dk.hoc_sinh_id
     JOIN phu_huynh_hoc_sinh phhs ON phhs.hoc_sinh_id = hs.id
     JOIN tuyen t ON t.id = cd.tuyen_id
+    LEFT JOIN diem_dung dd ON dd.id = dk.diem_dung_id
     WHERE cd.id = $1
       AND ($2::INTEGER IS NULL OR hs.id = $2)
-      AND NOT EXISTS (
-        SELECT 1 FROM thong_bao_cai_dat tc
-        WHERE tc.nguoi_dung_id = phhs.phu_huynh_id
-          AND tc.loai_su_kien = $3 AND tc.bat = FALSE
-      )
+      AND ($4::INTEGER IS NULL OR dk.diem_dung_id = $4)
       AND (
-        $3 <> 'TRIP_STARTED' OR NOT EXISTS (
+        $3 NOT IN ('TRIP_STARTED', 'BUS_NEAR_STOP') OR NOT EXISTS (
           SELECT 1 FROM bao_nghi bn
           WHERE bn.hoc_sinh_id = hs.id AND bn.ngay = cd.ngay
             AND bn.trang_thai <> 'REJECTED'
@@ -69,7 +73,7 @@ async function taoThongBaoChoChuyen(db, {
             AND dd.su_kien = 'XUONG_XE'
         )
       )
-  `, [chuyenId, hocSinhId, loai]);
+  `, [chuyenId, hocSinhId, loai, diemDungId]);
 
   for (const nguoi of nguoiNhan.rows) {
     const kq = await db.query(`
@@ -85,11 +89,18 @@ async function taoThongBaoChoChuyen(db, {
       chuyenId,
       loai,
       mau.title,
-      mau.body(nguoi.ho_ten, nguoi.ten_tuyen, chiTiet),
-      `${nguoi.phu_huynh_id}:${chuyenId}:${nguoi.hoc_sinh_id}:${loai}`,
+      mau.body(
+        nguoi.ho_ten,
+        nguoi.ten_tuyen,
+        nguoi.ten_diem_dung,
+        khoangCachM,
+      ),
+      `${nguoi.phu_huynh_id}:${chuyenId}:${nguoi.hoc_sinh_id}:${loai}${diemDungId == null ? '' : `:${diemDungId}`}`,
     ]);
     const daChen = kq.rows?.[0];
     if (daChen?.id) {
+      baoThayDoiHopThu(db, [nguoi.phu_huynh_id]);
+      if (nguoi.push_enabled === false) continue;
       await taoOutboxTuThongBaoCu(db, {
         loaiNguon: 'PHU_HUYNH',
         nguonId: daChen.id,
@@ -97,13 +108,19 @@ async function taoThongBaoChoChuyen(db, {
         vaiTro: 'PHU_HUYNH',
         loaiSuKien: loai,
         tieuDe: mau.title,
-        noiDung: mau.body(nguoi.ho_ten, nguoi.ten_tuyen, chiTiet),
+        noiDung: mau.body(
+          nguoi.ho_ten,
+          nguoi.ten_tuyen,
+          nguoi.ten_diem_dung,
+          khoangCachM,
+        ),
         duLieu: {
           manHinh: 'hocSinh',
           hocSinhId: nguoi.hoc_sinh_id,
           chuyenDiId: chuyenId,
-          ...chiTiet,
+          ...(diemDungId == null ? {} : { diemDungId }),
         },
+        thongBaoHopThu: false,
       });
     }
   }

@@ -3,10 +3,8 @@ const { guiThongBao } = require('./firebaseMessaging');
 const LOI_FID_VINH_VIEN = new Set([
   'messaging/registration-token-not-registered',
   'messaging/invalid-registration-token',
-  'messaging/invalid-argument',
   'messaging/invalid-recipient',
   'UNREGISTERED',
-  'INVALID_ARGUMENT',
 ]);
 
 function laLoiVinhVien(error) {
@@ -143,6 +141,12 @@ function taoOutboxWorker({
             ) THEN CASE
               WHEN EXISTS (
                 SELECT 1 FROM thong_bao_gui g WHERE g.outbox_id = o.id AND g.trang_thai = 'SENT'
+              ) AND EXISTS (
+                SELECT 1 FROM thong_bao_gui g
+                WHERE g.outbox_id = o.id AND g.trang_thai = 'FAILED'
+              ) THEN 'PARTIAL'
+              WHEN EXISTS (
+                SELECT 1 FROM thong_bao_gui g WHERE g.outbox_id = o.id AND g.trang_thai = 'SENT'
               ) THEN 'SENT'
               WHEN NOT EXISTS (
                 SELECT 1 FROM thong_bao_gui g WHERE g.outbox_id = o.id
@@ -151,6 +155,13 @@ function taoOutboxWorker({
             END
             ELSE 'DISPATCHED'
           END,
+          loi_cuoi = (
+            SELECT LEFT(string_agg(DISTINCT g.loi_cuoi, '; '), 500)
+            FROM thong_bao_gui g
+            WHERE g.outbox_id = o.id
+              AND g.trang_thai = 'FAILED'
+              AND g.loi_cuoi IS NOT NULL
+          ),
           gui_luc = CASE
             WHEN NOT EXISTS (
               SELECT 1 FROM thong_bao_gui g

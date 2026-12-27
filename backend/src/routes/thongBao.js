@@ -129,6 +129,24 @@ router.patch('/thong-bao/:id/doc', async (req, res) => {
   }
 });
 
+router.get('/thong-bao/:id', async (req, res) => {
+  if (!laIdDuong(req.params.id)) {
+    return res.status(400).json({ loi: 'Mã thông báo không hợp lệ' });
+  }
+  try {
+    const kq = await truyVan(`
+      SELECT id, hoc_sinh_id, chuyen_di_id, loai_su_kien,
+        tieu_de, noi_dung, tao_luc, da_doc_luc
+      FROM thong_bao
+      WHERE id = $1 AND nguoi_nhan_id = $2 AND xoa_luc IS NULL
+    `, [req.params.id, req.nguoiDung.id]);
+    if (!kq.rows[0]) return res.status(404).json({ loi: 'Không tìm thấy thông báo' });
+    res.json(kq.rows[0]);
+  } catch (error) {
+    res.status(500).json({ loi: 'Không thể tải thông báo' });
+  }
+});
+
 router.delete('/thong-bao/:id', async (req, res) => {
   if (!laIdDuong(req.params.id)) {
     return res.status(400).json({ loi: 'Mã thông báo không hợp lệ' });

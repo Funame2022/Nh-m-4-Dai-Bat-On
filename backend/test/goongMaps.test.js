@@ -230,3 +230,42 @@ test('layChiDuong khong goi mang neu toa do diem dung khong hop le', async () =>
     (error) => error.trangThai === 400,
   );
 });
+
+test('layChiDuongChiTiet doc cac buoc chi duong va loai bo HTML', async () => {
+  global.fetch = async (url) => {
+    daGoi.push({ url });
+    const index = daGoi.length;
+    return traJson({
+      routes: [{
+        overview_polyline: { points: `encoded-${index}` },
+        legs: [{
+          distance: { value: 400 },
+          duration: { value: 90 },
+          steps: [{
+            html_instructions: 'Rẽ <b>phải</b> vào đường A',
+            maneuver: 'turn-right',
+            distance: { value: 120 },
+            duration: { value: 20 },
+            start_location: { lat: 10.77, lng: 106.7 },
+            end_location: { lat: 10.78, lng: 106.71 },
+            polyline: { points: `step-${index}` },
+          }],
+        }],
+      }],
+    });
+  };
+
+  const ketQua = await goongMaps.layChiDuongChiTiet(
+    { viDo: 10.77, kinhDo: 106.7 },
+    [{ viDo: 10.78, kinhDo: 106.71 }],
+  );
+
+  assert.equal(ketQua.segments.length, 1);
+  assert.equal(ketQua.steps.length, 1);
+  assert.equal(ketQua.steps[0].huongDan, 'Rẽ phải vào đường A');
+  assert.equal(ketQua.steps[0].chiDan, 'turn-right');
+  assert.equal(ketQua.steps[0].legIndex, 0);
+  assert.equal(ketQua.steps[0].khoangCachM, 120);
+  assert.equal(ketQua.steps[0].viDo, 10.77);
+  assert.equal(ketQua.legs[0].steps.length, 1);
+});

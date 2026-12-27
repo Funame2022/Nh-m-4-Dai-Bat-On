@@ -17,6 +17,11 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   const migrationPhanCong = [];
   const migrationPlaceId = [];
   const migrationGoong = [];
+  const migrationTripLock = [];
+  const migrationRouteGuidance = [];
+  const migrationParentNotes = [];
+  const migrationPartialDelivery = [];
+  const migrationVehicleSweep = [];
   const client = {
     async query(sql, params = []) {
       if (sql.includes('pg_advisory_lock')) cacKhoa.push(`lock:${params[0]}`);
@@ -36,6 +41,19 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
       if (sql.includes('CREATE TABLE IF NOT EXISTS thong_bao_nhan_vien')) migrationPhanCong.push(sql);
       if (sql.includes('ADD COLUMN IF NOT EXISTS google_place_id VARCHAR(512)')) migrationPlaceId.push(sql);
       if (sql.includes('ADD COLUMN IF NOT EXISTS goong_place_id VARCHAR(512)')) migrationGoong.push(sql);
+      if (sql.includes('CREATE OR REPLACE FUNCTION chan_thay_doi_chuyen_da_chot')) {
+        migrationTripLock.push(sql);
+      }
+      if (sql.includes('CREATE TABLE IF NOT EXISTS phien_ban_tuyen')) {
+        migrationRouteGuidance.push(sql);
+      }
+      if (sql.includes('CREATE TABLE IF NOT EXISTS ghi_chu_phu_huynh')) {
+        migrationParentNotes.push(sql);
+      }
+      if (sql.includes("'PARTIAL'")) migrationPartialDelivery.push(sql);
+      if (sql.includes('CREATE TABLE IF NOT EXISTS xac_nhan_quet_xe')) {
+        migrationVehicleSweep.push(sql);
+      }
       if (sql.includes('INSERT INTO schema_migrations')) daApDung.add(params[0]);
       return { rows: [] };
     },
@@ -66,7 +84,7 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
     /FOREIGN KEY \(diem_dung_id, tuyen_id\)\s*REFERENCES diem_dung \(id, tuyen_id\)/,
   );
   assert.match(migrationAnToan[0], /ADD COLUMN IF NOT EXISTS dang_hoat_dong BOOLEAN NOT NULL DEFAULT TRUE/);
-  assert.equal(migrationRoster.length, 2);
+  assert.equal(migrationRoster.length, 3);
   assert.match(migrationRoster[0], /BEFORE INSERT OR UPDATE OR DELETE ON dang_ky_tuyen/);
   assert.match(migrationRoster[0], /ORDER BY id\s+FOR UPDATE/);
   assert.match(migrationRoster[0], /ARRAY\[tuyen_cu, tuyen_moi\]/);
@@ -76,6 +94,7 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   );
   assert.match(migrationRoster[0], /RAISE EXCEPTION[\s\S]*Hay ket thuc chuyen truoc/);
   assert.match(migrationRoster[1], /AND trang_thai = 'DANG_CHAY'/);
+  assert.match(migrationRoster[2], /chot_luc IS NOT NULL/);
   assert.equal(migrationNghiPhep.length, 1);
   assert.match(migrationNghiPhep[0], /trang_thai VARCHAR\(20\) NOT NULL DEFAULT 'PENDING'/);
   assert.match(migrationNghiPhep[0], /CHECK \(den_ngay >= tu_ngay\)/);
@@ -98,7 +117,34 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   assert.match(migrationGoong[0], /ADD COLUMN IF NOT EXISTS dia_chi TEXT/);
   assert.match(migrationGoong[0], /diem_dung_vi_tri_hop_le_check CHECK/);
   assert.match(migrationGoong[0], /diem_dung_goong_place_id_khac_rong_check/);
-  assert.equal(daApDung.size, 20);
+  assert.equal(migrationTripLock.length, 1);
+  assert.match(migrationTripLock[0], /ADD COLUMN IF NOT EXISTS chot_luc TIMESTAMP/);
+  assert.match(migrationTripLock[0], /ADD COLUMN IF NOT EXISTS cau_hinh_chot JSONB/);
+  assert.match(migrationTripLock[0], /BEFORE UPDATE OR DELETE ON chuyen_di/);
+  assert.match(migrationTripLock[0], /BEFORE INSERT OR UPDATE OR DELETE ON diem_dung/);
+  assert.match(migrationTripLock[0], /trang_thai IN \('CHUA_CHAY', 'DANG_CHAY'\)/);
+  assert.match(migrationTripLock[0], /Quan ly phai chot cau hinh truoc khi bat dau chuyen/);
+  assert.equal(migrationRouteGuidance.length, 1);
+  assert.match(migrationRouteGuidance[0], /CREATE TABLE IF NOT EXISTS phien_ban_tuyen/);
+  assert.match(migrationRouteGuidance[0], /CREATE TABLE IF NOT EXISTS su_vu_lech_tuyen/);
+  assert.match(migrationRouteGuidance[0], /CREATE TABLE IF NOT EXISTS yeu_cau_tuyen_thay_the/);
+  assert.match(migrationRouteGuidance[0], /CREATE TABLE IF NOT EXISTS nhat_ky_kiem_toan/);
+  assert.match(migrationRouteGuidance[0], /uq_yeu_cau_tuyen_cho_duyet/);
+  assert.equal(migrationParentNotes.length, 1);
+  assert.match(migrationParentNotes[0], /UNIQUE \(phu_huynh_id, ma_yeu_cau\)/);
+  assert.match(migrationParentNotes[0], /'PARENT_NOTE_CREATED'/);
+  assert.equal(migrationPartialDelivery.length, 1);
+  assert.match(
+    migrationPartialDelivery[0],
+    /DROP CONSTRAINT IF EXISTS thong_bao_outbox_trang_thai_check/,
+  );
+  assert.equal(migrationVehicleSweep.length, 1);
+  assert.match(migrationVehicleSweep[0], /UNIQUE \(chuyen_di_id, vai_tro\)/);
+  assert.match(migrationVehicleSweep[0], /vai_tro <> 'QUAN_LY'.*ly_do_ngoai_le IS NULL/s);
+  const migrationFiles = fs
+    .readdirSync(path.resolve(__dirname, '../migrations'))
+    .filter((file) => /^\d+_.*\.sql$/.test(file));
+  assert.equal(daApDung.size, migrationFiles.length);
   assert.equal(cacKhoa.length, 4);
   assert.equal(cacKhoa[0], 'lock:731082145');
   assert.equal(cacKhoa[3], 'unlock:731082145');
@@ -135,14 +181,23 @@ test('schema.sql dong bo rang buoc composite va trigger bao ve diem danh', () =>
     schema,
     /CREATE TRIGGER trg_chan_thay_doi_dang_ky_khi_chuyen_chua_ket_thuc/,
   );
+  assert.match(schema, /chot_luc TIMESTAMP/);
+  assert.match(schema, /cau_hinh_chot JSONB/);
+  assert.match(schema, /CREATE TRIGGER trg_chan_thay_doi_chuyen_da_chot/);
+  assert.match(schema, /CREATE TRIGGER trg_chan_sua_diem_dung_khi_chuyen_da_chot/);
   assert.match(schema, /ORDER BY id\s+FOR UPDATE/);
-  assert.match(schema, /AND trang_thai = 'DANG_CHAY'/);
+  assert.match(schema, /chot_luc IS NOT NULL/);
+  assert.match(schema, /trang_thai IN \('CHUA_CHAY', 'DANG_CHAY'\)/);
   assert.match(schema, /CREATE TABLE IF NOT EXISTS don_nghi/);
   assert.match(schema, /trang_thai VARCHAR\(20\) NOT NULL DEFAULT 'PENDING'/);
   assert.match(schema, /CHECK \(den_ngay >= tu_ngay\)/);
   assert.match(schema, /phien_ban_phan_cong INT NOT NULL DEFAULT 1/);
   assert.match(schema, /CREATE TABLE IF NOT EXISTS thong_bao_nhan_vien/);
   assert.match(schema, /'ASSIGNMENT_CREATED', 'ASSIGNMENT_CHANGED'/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS phien_ban_tuyen/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS su_vu_lech_tuyen/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS quyet_dinh_tuyen/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS nhat_ky_kiem_toan/);
 });
 
 test('migration chặn email trùng sau khi chuẩn hóa và tạo unique index không phân biệt hoa thường', () => {
@@ -173,14 +228,4 @@ test('migration chặn học sinh có nhiều phụ huynh và thêm metadata GPS
   );
   assert.match(migration, /ADD COLUMN IF NOT EXISTS do_chinh_xac DOUBLE PRECISION/);
   assert.match(migration, /ADD COLUMN IF NOT EXISTS thoi_diem_do TIMESTAMP/);
-});
-
-test('migration cho phép cấu hình cảnh báo trễ và mất GPS theo vai trò', () => {
-  const migration = fs.readFileSync(
-    path.resolve(__dirname, '../migrations/020_trip_delay_and_gps_alerts.sql'),
-    'utf8',
-  );
-
-  assert.match(migration, /'TRIP_DELAYED', 'GPS_STALE'/);
-  assert.match(migration, /'ABSENCE_APPROVED', 'ABSENCE_REJECTED', 'TRIP_DELAYED'/);
 });

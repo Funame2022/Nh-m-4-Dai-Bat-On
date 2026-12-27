@@ -164,6 +164,20 @@ function ganKenhGiamSat(server) {
     phatCapNhatGps(viTri) {
       return _phatCapNhatGps(viTri, webSocketServer, ketNoiPhuHuynh, ketNoiHopThu);
     },
+    phatSuKienAdmin(type, data) {
+      if (!kenhDangHoatDong) return;
+      const thongDiep = JSON.stringify({ type, data });
+      for (const client of webSocketServer.clients) {
+        if (
+          client.readyState !== WebSocket.OPEN ||
+          ketNoiPhuHuynh.has(client) ||
+          ketNoiHopThu.has(client)
+        ) continue;
+        client.send(thongDiep, (error) => {
+          if (error) client.terminate();
+        });
+      }
+    },
     phatThayDoi(nguoiNhanIds) {
       if (!kenhDangHoatDong) return;
       const nhan = new Set(nguoiNhanIds.map(Number));
@@ -252,7 +266,13 @@ function phatCapNhatGpsHienTai(viTri) {
   return kenhDangHoatDong.phatCapNhatGps(viTri);
 }
 
+function phatSuKienAdminHienTai(type, data) {
+  if (!kenhDangHoatDong) return;
+  kenhDangHoatDong.phatSuKienAdmin(type, data);
+}
+
 module.exports = {
   ganKenhGiamSat,
   phatCapNhatGps: phatCapNhatGpsHienTai,
+  phatSuKienAdmin: phatSuKienAdminHienTai,
 };

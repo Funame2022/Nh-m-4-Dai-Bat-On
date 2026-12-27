@@ -3,11 +3,21 @@ const assert = require('node:assert/strict');
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const { taoOutboxWorker, tinhThoiGianCho, laLoiVinhVien } = require('../src/outboxWorker');
-const { taoMessageGui, docCauHinhFirebase } = require('../src/firebaseMessaging');
+const {
+  taoMessageGui,
+  docCauHinhFirebase,
+  khoiTaoFirebase,
+  datLaiChoTest,
+} = require('../src/firebaseMessaging');
 
 process.env.JWT_SECRET = 'khoa-thu-nghiem';
 
-const hienTai = { truyVan: async () => ({ rows: [], rowCount: 0 }) };
+const hienTai = {
+  truyVan: async () => ({ rows: [], rowCount: 0 }),
+  trongGiaoDich: async (callback) => callback({
+    query: (...args) => hienTai.truyVan(...args),
+  }),
+};
 const duongDanDb = require.resolve('../src/db');
 require.cache[duongDanDb] = {
   id: duongDanDb,
@@ -20,6 +30,7 @@ require.cache[duongDanDb] = {
       }
       return hienTai.truyVan(sql, params);
     },
+    trongGiaoDich: (callback) => hienTai.trongGiaoDich(callback),
     pool: { end: async () => {} },
   },
 };
@@ -45,6 +56,9 @@ after(async () => {
 
 beforeEach(() => {
   hienTai.truyVan = async () => ({ rows: [], rowCount: 0 });
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: (...args) => hienTai.truyVan(...args),
+  });
 });
 
 function token(id, vaiTro) {
@@ -105,6 +119,11 @@ test('đăng ký thiết bị theo ứng dụng và từ chối vai trò không 
 
 test('cài đặt sự kiện chỉ nhận loại thuộc vai trò', async () => {
   const cacLenh = [];
+  let soGiaoDich = 0;
+  hienTai.trongGiaoDich = async (callback) => {
+    soGiaoDich += 1;
+    return callback({ query: (...args) => hienTai.truyVan(...args) });
+  };
   hienTai.truyVan = async (sql, params) => {
     cacLenh.push({ sql, params });
     if (/SELECT loai_su_kien, bat FROM thong_bao_cai_dat/.test(sql)) {
@@ -122,11 +141,10 @@ test('cài đặt sự kiện chỉ nhận loại thuộc vai trò', async () =>
     STUDENT_BOARDED: true,
     STUDENT_DROPPED_OFF: true,
     TRIP_COMPLETED: true,
-    TRIP_DELAYED: true,
-    GPS_STALE: true,
     ABSENCE_APPROVED: false,
     ABSENCE_REJECTED: true,
   });
+  assert.equal(soGiaoDich, 1);
   assert.ok(cacLenh.some(({ sql }) => /INSERT INTO thong_bao_cai_dat/.test(sql)));
 
   const khongHopLe = await goi('/api/thong-bao/cai-dat', {
@@ -136,34 +154,56 @@ test('cài đặt sự kiện chỉ nhận loại thuộc vai trò', async () =>
   assert.equal(khongHopLe.status, 400);
 });
 
-test('cài đặt cho phép phụ huynh nhận cảnh báo trễ và quản lý nhận cảnh báo GPS', async () => {
-  const cacLenh = [];
-  hienTai.truyVan = async (sql, params) => {
-    cacLenh.push({ sql, params });
-    return { rows: [], rowCount: 0 };
+test('báo cáo delivery chỉ cho quản lý và trả thống kê lỗi theo thiết bị', async () => {
+  hienTai.truyVan = async (sql) => {
+    if (/GROUP BY trang_thai/.test(sql)) {
+      return { rows: [{ trang_thai: 'PARTIAL', so_luong: 2 }] };
+    }
+    if (/FROM thong_bao_outbox o/.test(sql)) {
+      return {
+        rows: [{
+          id: 12,
+          trang_thai: 'PARTIAL',
+          tong_thiet_bi: 2,
+          da_gui: 1,
+          that_bai: 1,
+          loi_cuoi: 'messaging/internal-error',
+        }],
+      };
+    }
+    return { rows: [] };
   };
+  const report = await goi('/api/thong-bao/van-hanh', { vaiTro: 'QUAN_LY' });
+  assert.equal(report.status, 200);
+  assert.equal(report.body.summary[0].trang_thai, 'PARTIAL');
+  assert.equal(report.body.failures[0].that_bai, 1);
 
-  const tre = await goi('/api/thong-bao/cai-dat', {
-    method: 'PUT',
+  const forbidden = await goi('/api/thong-bao/van-hanh', {
     vaiTro: 'PHU_HUYNH',
-    body: { preferences: { TRIP_DELAYED: false, GPS_STALE: false } },
   });
-  const gps = await goi('/api/thong-bao/cai-dat', {
-    method: 'PUT',
+  assert.equal(forbidden.status, 403);
+});
+
+test('đọc thông báo theo mã chỉ trả về mục thuộc đúng tài khoản', async () => {
+  hienTai.truyVan = async (sql, params) => {
+    if (/FROM thong_bao_he_thong\s+WHERE id = \$1 AND nguoi_nhan_id = \$2/.test(sql)) {
+      return {
+        rows: params[0] === '12' && params[1] === 10
+          ? [{ id: 12, nguoi_nhan_id: 10, tieu_de: 'Thông báo cũ' }]
+          : [],
+      };
+    }
+    return { rows: [] };
+  };
+  const target = await goi('/api/thong-bao/12', { vaiTro: 'QUAN_LY' });
+  assert.equal(target.status, 200);
+  assert.equal(target.body.tieu_de, 'Thông báo cũ');
+
+  const forbidden = await goi('/api/thong-bao/12', {
     vaiTro: 'QUAN_LY',
-    body: { preferences: { GPS_STALE: false } },
+    id: 11,
   });
-  const saiVaiTro = await goi('/api/thong-bao/cai-dat', {
-    method: 'PUT',
-    vaiTro: 'PHU_HUYNH',
-    body: { preferences: { ABSENCE_REPORT_CREATED: false } },
-  });
-
-  assert.equal(tre.status, 200);
-  assert.equal(gps.status, 200);
-  assert.equal(saiVaiTro.status, 400);
-  assert.ok(cacLenh.some(({ params }) => params?.[1] === 'TRIP_DELAYED'));
-  assert.ok(cacLenh.some(({ params }) => params?.[1] === 'GPS_STALE'));
+  assert.equal(forbidden.status, 404);
 });
 
 test('payload FCM dùng FID, kênh âm thanh BusCare và dữ liệu dạng chuỗi', () => {
@@ -195,11 +235,41 @@ test('cấu hình Firebase chỉ bật khi có service account hoặc ADC', () =
   assert.ok(cfg.serviceAccount);
 });
 
+test('khởi tạo Firebase Admin với service account theo API firebase-admin mới', async () => {
+  const { generateKeyPairSync } = require('node:crypto');
+  const { getApp, getApps, deleteApp } = require('firebase-admin/app');
+  const { privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  });
+  datLaiChoTest();
+  try {
+    const messaging = khoiTaoFirebase({
+      FIREBASE_SERVICE_ACCOUNT: JSON.stringify({
+        project_id: 'buscare-demo',
+        client_email: 'firebase-adminsdk@buscare-demo.iam.gserviceaccount.com',
+        private_key: privateKey,
+      }),
+    });
+    assert.equal(typeof messaging?.send, 'function');
+    assert.equal(getApps().length, 1);
+    assert.equal(getApp().options.projectId, 'buscare-demo');
+  } finally {
+    datLaiChoTest();
+    for (const app of getApps()) {
+      await deleteApp(app);
+    }
+  }
+});
+
 test('thời gian chờ và phân loại lỗi FID', () => {
   assert.equal(tinhThoiGianCho(1), 60);
   assert.equal(tinhThoiGianCho(2), 120);
   assert.equal(tinhThoiGianCho(10), 3600);
   assert.equal(laLoiVinhVien({ code: 'messaging/registration-token-not-registered' }), true);
+  assert.equal(laLoiVinhVien({ code: 'messaging/invalid-argument' }), false);
+  assert.equal(laLoiVinhVien({ code: 'INVALID_ARGUMENT' }), false);
   assert.equal(laLoiVinhVien({ code: 'messaging/internal-error' }), false);
 });
 
@@ -240,6 +310,10 @@ test('outbox fanout tới thiết bị, gửi thành công và chốt trạng th
   assert.ok(cacLenh.some(({ sql, params }) =>
     /SET trang_thai = 'SENT', gui_luc = NOW\(\)/.test(sql) && params[0] === 5));
   assert.ok(cacLenh.some(({ sql }) => /g\.trang_thai = 'SENT'/.test(sql)));
+  const aggregate = cacLenh.find(({ sql }) =>
+    /UPDATE thong_bao_outbox o\s+SET trang_thai = CASE/.test(sql));
+  assert.match(aggregate.sql, /g\.trang_thai = 'FAILED'[\s\S]*THEN 'PARTIAL'/);
+  assert.match(aggregate.sql, /LEFT\(string_agg\(DISTINCT g\.loi_cuoi/);
 });
 
 test('lỗi FID vĩnh viễn đánh dấu FAILED và vô hiệu hóa thiết bị; lỗi tạm thời lên lịch thử lại', async () => {

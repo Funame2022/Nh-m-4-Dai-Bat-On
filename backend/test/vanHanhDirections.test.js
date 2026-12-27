@@ -76,8 +76,8 @@ beforeEach(() => {
     if (/SELECT 1 FROM chuyen_di cd/.test(sql)) {
       return { rows: [{ id: 7 }] };
     }
-    if (/SELECT tuyen_id(?:, chieu)? FROM chuyen_di/.test(sql)) {
-      return { rows: [{ tuyen_id: 4, chieu: 'DON_SANG' }] };
+    if (/SELECT tuyen_id, chieu, cau_hinh_chot FROM chuyen_di/.test(sql)) {
+      return { rows: [{ tuyen_id: 4, chieu: 'DON_SANG', cau_hinh_chot: null }] };
     }
     if (/FROM diem_dung/.test(sql)) {
       return {

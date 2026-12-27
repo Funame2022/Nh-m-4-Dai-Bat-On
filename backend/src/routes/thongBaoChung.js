@@ -1,6 +1,7 @@
 const express = require('express');
-const { truyVan } = require('../db');
+const { truyVan, trongGiaoDich } = require('../db');
 const { xacThuc } = require('../middleware/auth');
+const { guiLoiTuException } = require('../apiErrors');
 const { loaiTheoVaiTro, taoTuyChonTheoVaiTro } = require('../thongBaoCatalog');
 
 const router = express.Router();
@@ -148,6 +149,46 @@ router.get('/cai-dat', async (req, res) => {
   }
 });
 
+router.get('/van-hanh', async (req, res) => {
+  if (req.nguoiDung.vaiTro !== 'QUAN_LY') {
+    return res.status(403).json({ loi: 'Chỉ quản lý được xem tình trạng gửi push' });
+  }
+  try {
+    const [summary, failures] = await Promise.all([
+      truyVan(`
+        SELECT trang_thai, COUNT(*)::INTEGER AS so_luong
+        FROM thong_bao_outbox
+        WHERE tao_luc >= NOW() - INTERVAL '7 days'
+        GROUP BY trang_thai
+        ORDER BY trang_thai
+      `),
+      truyVan(`
+        SELECT o.id, o.nguoi_nhan_id, nd.ho_ten AS ten_nguoi_nhan,
+          o.ung_dung, o.payload #>> '{data,loaiSuKien}' AS loai_su_kien,
+          o.trang_thai, o.tao_luc, o.cap_nhat_luc,
+          COUNT(g.id)::INTEGER AS tong_thiet_bi,
+          COUNT(g.id) FILTER (WHERE g.trang_thai = 'SENT')::INTEGER AS da_gui,
+          COUNT(g.id) FILTER (WHERE g.trang_thai = 'FAILED')::INTEGER AS that_bai,
+          o.loi_cuoi
+        FROM thong_bao_outbox o
+        JOIN nguoi_dung nd ON nd.id = o.nguoi_nhan_id
+        LEFT JOIN thong_bao_gui g ON g.outbox_id = o.id
+        WHERE o.trang_thai IN ('PARTIAL', 'FAILED')
+          AND o.tao_luc >= NOW() - INTERVAL '30 days'
+        GROUP BY o.id, nd.ho_ten
+        ORDER BY o.cap_nhat_luc DESC, o.id DESC
+        LIMIT 50
+      `),
+    ]);
+    res.json({
+      summary: summary.rows ?? [],
+      failures: failures.rows ?? [],
+    });
+  } catch (error) {
+    guiLoiTuException(res, error);
+  }
+});
+
 router.put('/cai-dat', async (req, res) => {
   const preferences = req.body?.preferences;
   const choPhep = new Set(loaiTheoVaiTro(req.nguoiDung.vaiTro));
@@ -160,23 +201,44 @@ router.put('/cai-dat', async (req, res) => {
     return res.status(400).json({ loi: 'Cài đặt thông báo không hợp lệ' });
   }
   try {
-    for (const [loai, bat] of Object.entries(preferences)) {
-      await truyVan(`
-        INSERT INTO thong_bao_cai_dat (nguoi_dung_id, loai_su_kien, bat)
-        VALUES ($1, $2, $3)
-        ON CONFLICT (nguoi_dung_id, loai_su_kien)
-        DO UPDATE SET bat = EXCLUDED.bat, cap_nhat_luc = NOW()
-      `, [req.nguoiDung.id, loai, bat]);
-    }
-    const kq = await truyVan(
-      'SELECT loai_su_kien, bat FROM thong_bao_cai_dat WHERE nguoi_dung_id = $1',
-      [req.nguoiDung.id],
-    );
+    const rows = await trongGiaoDich(async (client) => {
+      for (const [loai, bat] of Object.entries(preferences)) {
+        await client.query(`
+          INSERT INTO thong_bao_cai_dat (nguoi_dung_id, loai_su_kien, bat)
+          VALUES ($1, $2, $3)
+          ON CONFLICT (nguoi_dung_id, loai_su_kien)
+          DO UPDATE SET bat = EXCLUDED.bat, cap_nhat_luc = NOW()
+        `, [req.nguoiDung.id, loai, bat]);
+      }
+      const kq = await client.query(
+        'SELECT loai_su_kien, bat FROM thong_bao_cai_dat WHERE nguoi_dung_id = $1',
+        [req.nguoiDung.id],
+      );
+      return kq.rows ?? [];
+    });
     res.json({
-      preferences: taoTuyChonTheoVaiTro(req.nguoiDung.vaiTro, kq.rows ?? []),
+      preferences: taoTuyChonTheoVaiTro(req.nguoiDung.vaiTro, rows),
     });
   } catch (_) {
     res.status(500).json({ loi: 'Không thể lưu cài đặt thông báo' });
+  }
+});
+
+router.get('/:id', async (req, res) => {
+  if (!laIdDuong(req.params.id)) {
+    return res.status(400).json({ loi: 'Mã thông báo không hợp lệ' });
+  }
+  try {
+    const kq = await truyVan(`
+      SELECT id, nguoi_nhan_id, loai_su_kien, tieu_de, noi_dung,
+        du_lieu, tao_luc, da_doc_luc
+      FROM thong_bao_he_thong
+      WHERE id = $1 AND nguoi_nhan_id = $2
+    `, [req.params.id, req.nguoiDung.id]);
+    if (!kq.rows[0]) return res.status(404).json({ loi: 'Không tìm thấy thông báo' });
+    res.json(kq.rows[0]);
+  } catch (error) {
+    guiLoiTuException(res, error);
   }
 });
 

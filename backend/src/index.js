@@ -7,7 +7,7 @@ const { ganKenhGiamSat } = require('./giamSatSocket');
 const { apDungMigrations } = require('./migrations');
 const { ganMaLoiChoPhanHoi, guiLoi } = require('./apiErrors');
 const { batDauOutboxNeuCauHinh } = require('./outboxWorker');
-const { taoGpsMatWorker } = require('./canhBaoGps');
+const { batDauWorkerCanhBao } = require('./routeAlertWorker');
 
 const app = express();
 app.use(cors());
@@ -65,12 +65,10 @@ app.use((error, req, res, next) => {
 const PORT = process.env.PORT || 3000;
 const server = http.createServer(app);
 ganKenhGiamSat(server);
-const gpsMatWorker = taoGpsMatWorker({ dbPool: pool });
-server.on('close', () => gpsMatWorker.stop());
 apDungMigrations(pool)
   .then(() => {
     batDauOutboxNeuCauHinh(pool);
-    gpsMatWorker.start();
+    batDauWorkerCanhBao(pool);
     server.listen(PORT, () => console.log('Server dang chay tai cong ' + PORT));
   })
   .catch(async (error) => {

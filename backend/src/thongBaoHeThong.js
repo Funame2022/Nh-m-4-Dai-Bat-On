@@ -19,6 +19,7 @@ async function taoOutbox(client, {
   noiDung,
   duLieu = {},
   khoaChongTrung,
+  thongBaoHopThu = true,
 }) {
   const data = {
     loaiSuKien,
@@ -47,7 +48,9 @@ async function taoOutbox(client, {
     khoaChongTrung ?? outboxKey,
     payload,
   ]);
-  if (kq.rows?.[0]) baoThayDoiHopThu(client, [nguoiNhanId]);
+  if (kq.rows?.[0] && thongBaoHopThu) {
+    baoThayDoiHopThu(client, [nguoiNhanId]);
+  }
   return kq;
 }
 
@@ -60,6 +63,7 @@ async function taoOutboxTuThongBaoCu(client, {
   tieuDe,
   noiDung,
   duLieu = {},
+  thongBaoHopThu = true,
 }) {
   return taoOutbox(client, {
     loaiNguon,
@@ -70,6 +74,7 @@ async function taoOutboxTuThongBaoCu(client, {
     tieuDe,
     noiDung,
     duLieu,
+    thongBaoHopThu,
   });
 }
 
@@ -106,7 +111,6 @@ async function taoThongBaoHeThong(client, {
   const daTao = [];
   for (const nguoi of nguoiDung.rows) {
     const nguoiNhanId = Number(nguoi.id);
-    if (boQua.has(nguoiNhanId)) continue;
     const key = `${khoaChongTrung}:${nguoiNhanId}:${loaiSuKien}`;
     const kq = await client.query(`
       INSERT INTO thong_bao_he_thong (
@@ -125,6 +129,8 @@ async function taoThongBaoHeThong(client, {
     const daChen = kq.rows?.[0];
     if (!daChen) continue;
     daTao.push(daChen);
+    baoThayDoiHopThu(client, [nguoiNhanId]);
+    if (boQua.has(nguoiNhanId)) continue;
     await taoOutbox(client, {
       loaiNguon: 'HE_THONG',
       nguonId: daChen.id,
@@ -135,6 +141,7 @@ async function taoThongBaoHeThong(client, {
       noiDung,
       duLieu,
       khoaChongTrung: `outbox:${chuanHoaMaNguon('HE_THONG', daChen.id)}:${nguoiNhanId}`,
+      thongBaoHopThu: false,
     });
   }
   return daTao;

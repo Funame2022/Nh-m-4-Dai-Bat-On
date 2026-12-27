@@ -228,7 +228,33 @@ async function daoNguocToaDo(viDo, kinhDo) {
   return diaDiem;
 }
 
-async function layMotChangDuong(diemDau, diemCuoi) {
+function chuanHoaBuocChiDuong(step, index) {
+  const viDo = Number(step?.start_location?.lat);
+  const kinhDo = Number(step?.start_location?.lng);
+  const viDoCuoi = Number(step?.end_location?.lat);
+  const kinhDoCuoi = Number(step?.end_location?.lng);
+  const huongDan = typeof step?.html_instructions === 'string'
+    ? step.html_instructions.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+    : typeof step?.instruction === 'string'
+      ? step.instruction.trim()
+      : '';
+  return {
+    thu_tu: index + 1,
+    huongDan,
+    chiDan: step?.maneuver ?? step?.maneuver_type ?? null,
+    khoangCachM: Number.isFinite(step?.distance?.value) ? step.distance.value : null,
+    thoiGianS: Number.isFinite(step?.duration?.value) ? step.duration.value : null,
+    viDo: Number.isFinite(viDo) ? viDo : null,
+    kinhDo: Number.isFinite(kinhDo) ? kinhDo : null,
+    viDoCuoi: Number.isFinite(viDoCuoi) ? viDoCuoi : null,
+    kinhDoCuoi: Number.isFinite(kinhDoCuoi) ? kinhDoCuoi : null,
+    polyline: typeof step?.polyline?.points === 'string'
+      ? step.polyline.points
+      : null,
+  };
+}
+
+async function layMotChangDuong(diemDau, diemCuoi, { chiTiet = false } = {}) {
   const url = new URL(API_DIRECTIONS);
   url.searchParams.set('origin', `${diemDau.viDo},${diemDau.kinhDo}`);
   url.searchParams.set('destination', `${diemCuoi.viDo},${diemCuoi.kinhDo}`);
@@ -292,7 +318,7 @@ async function layMotChangDuong(diemDau, diemCuoi) {
     );
   }
   const leg = Array.isArray(route.legs) ? route.legs[0] : null;
-  return {
+  const ketQua = {
     encodedPolyline,
     distanceMeters: Number.isFinite(leg?.distance?.value)
       ? leg.distance.value
@@ -301,6 +327,12 @@ async function layMotChangDuong(diemDau, diemCuoi) {
       ? leg.duration.value
       : null,
   };
+  if (chiTiet) {
+    ketQua.steps = Array.isArray(leg?.steps)
+      ? leg.steps.map(chuanHoaBuocChiDuong)
+      : [];
+  }
+  return ketQua;
 }
 
 async function layChiDuong(diemXuatPhat, diemDung) {
@@ -349,10 +381,70 @@ async function layChiDuong(diemXuatPhat, diemDung) {
   };
 }
 
+async function layChiDuongChiTiet(diemXuatPhat, diemDung) {
+  const laToaDoHopLe = (diem) =>
+    diem &&
+    laToaDo(diem.viDo, -90, 90) &&
+    laToaDo(diem.kinhDo, -180, 180);
+  if (
+    !laToaDoHopLe(diemXuatPhat) ||
+    !Array.isArray(diemDung) ||
+    diemDung.length < 1 ||
+    diemDung.length > 25 ||
+    diemDung.some((diem) => !laToaDoHopLe(diem))
+  ) {
+    throw taoLoi(
+      400,
+      'DU_LIEU_KHONG_HOP_LE',
+      'Vị trí xuất phát hoặc điểm dừng không hợp lệ.',
+    );
+  }
+
+  const diemTheoThuTu = [diemXuatPhat, ...diemDung];
+  const cacChangDuong = [];
+  for (let index = 0; index < diemTheoThuTu.length - 1; index++) {
+    cacChangDuong.push(
+      await layMotChangDuong(
+        diemTheoThuTu[index],
+        diemTheoThuTu[index + 1],
+        { chiTiet: true },
+      ),
+    );
+  }
+
+  const tong = (key) => {
+    const cacGiaTri = cacChangDuong
+      .map((chang) => chang[key])
+      .filter(Number.isFinite);
+    return cacGiaTri.length === cacChangDuong.length
+      ? cacGiaTri.reduce((sum, value) => sum + value, 0)
+      : null;
+  };
+  const steps = [];
+  cacChangDuong.forEach((chang, legIndex) => {
+    for (const buoc of chang.steps || []) {
+      steps.push({ ...buoc, legIndex, thu_tu: steps.length + 1 });
+    }
+  });
+  return {
+    segments: cacChangDuong.map((chang) => chang.encodedPolyline),
+    legs: cacChangDuong.map((chang, legIndex) => ({
+      legIndex,
+      distanceMeters: chang.distanceMeters,
+      durationSeconds: chang.durationSeconds,
+      steps: chang.steps || [],
+    })),
+    steps,
+    distanceMeters: tong('distanceMeters'),
+    durationSeconds: tong('durationSeconds'),
+  };
+}
+
 module.exports = {
   timGoiY,
   layChiTietDiaDiem,
   daoNguocToaDo,
   layChiDuong,
+  layChiDuongChiTiet,
   laPlaceIdHopLe,
 };

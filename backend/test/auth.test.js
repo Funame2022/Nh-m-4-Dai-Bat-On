@@ -270,6 +270,49 @@ test('đăng nhập tài khoản bị khóa chỉ báo khóa sau khi mật khẩ
   assert.deepEqual(saiMatKhau.body, khongTonTai.body);
 });
 
+test('ứng dụng Admin nhận quản lý và nhân viên nhưng không nhận phụ huynh', async () => {
+  const rolesByEmail = {
+    'manager@example.com': 'QUAN_LY',
+    'driver@example.com': 'TAI_XE',
+    'caregiver@example.com': 'BAO_MAU',
+    'parent@example.com': 'PHU_HUYNH',
+  };
+  hienTai.truyVan = async (_sql, [email]) => ({
+    rows: rolesByEmail[email]
+      ? [{
+          id: 12,
+          email,
+          mat_khau_hash: hashCu,
+          ho_ten: email,
+          vai_tro: rolesByEmail[email],
+          dang_hoat_dong: true,
+        }]
+      : [],
+  });
+
+  async function dangNhap(email, ungDung) {
+    const response = await fetch(`${baseUrl}/api/auth/dang-nhap`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, matKhau: matKhauCu, ungDung }),
+    });
+    return { status: response.status, body: await response.json() };
+  }
+
+  for (const email of [
+    'manager@example.com',
+    'driver@example.com',
+    'caregiver@example.com',
+  ]) {
+    assert.equal((await dangNhap(email, 'ADMIN')).status, 200);
+  }
+  const parentInAdmin = await dangNhap('parent@example.com', 'ADMIN');
+  assert.equal(parentInAdmin.status, 403);
+  assert.equal(parentInAdmin.body.maLoi, 'SAI_UNG_DUNG');
+  assert.equal((await dangNhap('driver@example.com', 'CLIENT')).status, 200);
+  assert.equal((await dangNhap('manager@example.com', 'CLIENT')).status, 403);
+});
+
 test('đăng nhập cấp thời hạn JWT theo vai trò', async () => {
   const cu = {
     parent: process.env.JWT_PARENT_EXPIRES,

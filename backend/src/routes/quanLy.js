@@ -6,9 +6,12 @@ const { xacThuc, choPhep } = require('../middleware/auth');
 const { tuyenCoNhanSuNghiPhep } = require('../nghiPhep');
 const { SU_KIEN } = require('../thongBaoCatalog');
 const { taoOutboxTuThongBaoCu, taoThongBaoHeThong } = require('../thongBaoHeThong');
+const { baoThayDoiHopThu } = require('../hopThuRealtime');
 const { guiLoi, guiLoiTuException } = require('../apiErrors');
 const goongMaps = require('../goongMaps');
 const { boSungToaDoDiemDung } = require('../diemDungToaDo');
+const { phatSuKienAdmin } = require('../giamSatSocket');
+const { xuLyQuyetDinh } = require('../routeApproval');
 
 const router = express.Router();
 router.use(xacThuc, choPhep('QUAN_LY'));
@@ -289,6 +292,12 @@ async function taoThongBaoPhanCong(
     ]);
     const daChen = kq.rows?.[0];
     if (daChen?.id) {
+      baoThayDoiHopThu(client, [nguoiNhanId]);
+      const caiDat = await client.query(`
+        SELECT bat FROM thong_bao_cai_dat
+        WHERE nguoi_dung_id = $1 AND loai_su_kien = $2
+      `, [nguoiNhanId, loai]);
+      if (caiDat.rows?.[0]?.bat === false) continue;
       await taoOutboxTuThongBaoCu(client, {
         loaiNguon: 'NHAN_VIEN',
         nguonId: daChen.id,
@@ -298,6 +307,7 @@ async function taoThongBaoPhanCong(
         tieuDe,
         noiDung,
         duLieu: { manHinh: 'nhanVien', tuyenId },
+        thongBaoHopThu: false,
       });
     }
   }
@@ -940,6 +950,9 @@ router.get('/tuyen', async (req, res) => {
 
 router.get('/tuyen/:id/diem-dung', async (req, res) => {
   try {
+    if (!laIdDuong(req.params.id)) {
+      return res.status(400).json({ loi: 'Mã tuyến không hợp lệ.' });
+    }
     const kq = await truyVan('SELECT * FROM diem_dung WHERE tuyen_id = $1 ORDER BY thu_tu ASC', [req.params.id]);
     const chieu = req.query.chieu === 'TRA_CHIEU' ? 'TRA_CHIEU' : 'DON_SANG';
     const dsDiem = await boSungToaDoDiemDung(kq.rows);
@@ -1519,8 +1532,6 @@ async function taoThongBaoBaoNghi(client, baoNghi, daChapNhan) {
       SELECT 1 FROM thong_bao_cai_dat
       WHERE nguoi_dung_id = $1 AND loai_su_kien = $2 AND bat = FALSE
     `, [nguoiNhanId, loaiSuKien]);
-    if (daTat.rows?.length) continue;
-
     const kq = await client.query(`
       INSERT INTO thong_bao (
         nguoi_nhan_id, hoc_sinh_id, chuyen_di_id, loai_su_kien,
@@ -1538,6 +1549,8 @@ async function taoThongBaoBaoNghi(client, baoNghi, daChapNhan) {
     ]);
     const daChen = kq.rows?.[0];
     if (daChen?.id) {
+      baoThayDoiHopThu(client, [nguoiNhanId]);
+      if (daTat.rows?.length) continue;
       await taoOutboxTuThongBaoCu(client, {
         loaiNguon: 'PHU_HUYNH',
         nguonId: daChen.id,
@@ -1551,6 +1564,7 @@ async function taoThongBaoBaoNghi(client, baoNghi, daChapNhan) {
           hocSinhId: baoNghi.hoc_sinh_id,
           ngay: baoNghi.ngay,
         },
+        thongBaoHopThu: false,
       });
     }
   }
@@ -2088,7 +2102,12 @@ router.post('/chuyen-di', async (req, res) => {
 });
 
 router.get('/giam-sat', async (req, res) => {
-  const chuyen = await truyVan(`
+  const ngay = req.query.ngay;
+  if (ngay !== undefined && !laNgayIsoHopLe(ngay)) {
+    return res.status(400).json({ loi: 'Ngày phải theo định dạng YYYY-MM-DD hợp lệ.' });
+  }
+  try {
+    const chuyen = await truyVan(`
     SELECT cd.*, t.ten_tuyen, x.bien_so,
       vt.vi_do, vt.kinh_do, vt.thoi_diem AS vi_tri_cap_nhat_luc
     FROM chuyen_di cd
@@ -2101,10 +2120,390 @@ router.get('/giam-sat', async (req, res) => {
       ORDER BY thoi_diem DESC, id DESC
       LIMIT 1
     ) vt ON TRUE
-    WHERE cd.ngay = CURRENT_DATE
+    WHERE cd.ngay = COALESCE($1::date, CURRENT_DATE)
     ORDER BY cd.id DESC
-  `);
-  res.json(chuyen.rows);
+    `, [ngay || null]);
+    res.json(chuyen.rows);
+  } catch (error) {
+    guiLoiTuException(res, error, 'Không thể tải danh sách chuyến giám sát.');
+  }
+});
+
+router.get('/giam-sat/chuyen/:id/gps', async (req, res) => {
+  if (!laIdDuong(req.params.id)) {
+    return res.status(400).json({ loi: 'Mã chuyến không hợp lệ.' });
+  }
+  try {
+    const chuyen = await truyVan(
+      'SELECT id FROM chuyen_di WHERE id = $1',
+      [req.params.id],
+    );
+    if (!chuyen.rows[0]) {
+      return res.status(404).json({ loi: 'Không tìm thấy chuyến đi.' });
+    }
+    const kq = await truyVan(`
+      WITH points AS (
+        SELECT id, vi_do, kinh_do, do_chinh_xac,
+          COALESCE(thoi_diem_do, thoi_diem) AS thoi_diem,
+          progress_m, cross_track_m,
+          row_number() OVER (
+            ORDER BY COALESCE(thoi_diem_do, thoi_diem), id
+          ) AS seq,
+          count(*) OVER () AS total_points
+        FROM vi_tri_xe
+        WHERE chuyen_di_id = $1
+          AND chat_luong IS DISTINCT FROM 'GPS_KHONG_DU_TIN_CAY'
+          AND is_mocked IS DISTINCT FROM TRUE
+      )
+      SELECT id, vi_do, kinh_do, do_chinh_xac, thoi_diem,
+        progress_m, cross_track_m, seq, total_points
+      FROM points
+      WHERE seq = 1 OR seq = total_points OR
+        MOD(
+          seq - 1,
+          GREATEST(1, CEIL(total_points::numeric / $2)::bigint)
+        ) = 0
+      ORDER BY seq
+    `, [req.params.id, 5000]);
+    const totalPoints = Number(kq.rows[0]?.total_points ?? 0);
+    return res.json({
+      chuyenDiId: Number(req.params.id),
+      totalPoints,
+      sampled: totalPoints > kq.rows.length,
+      points: kq.rows.map((point) => ({
+        id: Number(point.id),
+        latitude: Number(point.vi_do),
+        longitude: Number(point.kinh_do),
+        accuracyMeters: point.do_chinh_xac == null
+          ? null
+          : Number(point.do_chinh_xac),
+        recordedAt: point.thoi_diem,
+        progressMeters: point.progress_m == null
+          ? null
+          : Number(point.progress_m),
+        crossTrackMeters: point.cross_track_m == null
+          ? null
+          : Number(point.cross_track_m),
+      })),
+    });
+  } catch (error) {
+    return guiLoiTuException(res, error, 'Không thể tải lịch sử GPS chuyến đi.');
+  }
+});
+
+// ================= 4.1. SỰ VỤ LỆCH TUYẾN & DUYỆT TUYẾN THAY THẾ =================
+router.get('/giam-sat/su-vu', async (req, res) => {
+  const { trangThai } = req.query;
+  if (trangThai && typeof trangThai !== 'string') {
+    return res.status(400).json({ loi: 'Bộ lọc trạng thái không hợp lệ.' });
+  }
+  try {
+    const kq = await truyVan(`
+      SELECT sv.*, cd.ngay, cd.chieu, cd.trang_thai AS chuyen_trang_thai,
+        t.id AS tuyen_id, t.ten_tuyen, x.bien_so, nd.ho_ten AS ten_tai_xe,
+        (
+          SELECT row_to_json(yc.*)
+          FROM yeu_cau_tuyen_thay_the yc
+          WHERE yc.su_vu_id = sv.id
+          ORDER BY yc.id DESC
+          LIMIT 1
+        ) AS yeu_cau
+      FROM su_vu_lech_tuyen sv
+      JOIN chuyen_di cd ON cd.id = sv.chuyen_di_id
+      JOIN tuyen t ON t.id = cd.tuyen_id
+      JOIN xe x ON x.id = t.xe_id
+      LEFT JOIN tai_xe tx ON tx.id = t.tai_xe_id
+      LEFT JOIN nguoi_dung nd ON nd.id = tx.nguoi_dung_id
+      WHERE ($1::text IS NULL OR sv.trang_thai = $1)
+      ORDER BY
+        CASE WHEN sv.trang_thai NOT IN ('DA_HET_LECH', 'DA_DONG') THEN 0 ELSE 1 END,
+        sv.id DESC
+      LIMIT 200
+    `, [trangThai ?? null]);
+    return res.json(kq.rows);
+  } catch (e) {
+    return guiLoiTuException(res, e, 'Không thể tải danh sách sự vụ lệch tuyến.');
+  }
+});
+
+router.get('/giam-sat/yeu-cau-tuyen', async (req, res) => {
+  const trangThai = req.query.trangThai ?? 'CHO_DUYET';
+  if (!['CHO_DUYET', 'DA_DUYET', 'TU_CHOI', 'DA_HUY', 'HET_HAN', 'TAT_CA'].includes(trangThai)) {
+    return res.status(400).json({ loi: 'Bộ lọc trạng thái yêu cầu không hợp lệ.' });
+  }
+  try {
+    const kq = await truyVan(`
+      SELECT yc.*, cd.ngay, cd.chieu, cd.trang_thai AS chuyen_trang_thai,
+        t.id AS tuyen_id, t.ten_tuyen, x.bien_so, nd.ho_ten AS ten_tai_xe,
+        pb.phien_ban AS phien_ban_de_xuat, pb.tong_khoang_cach_m,
+        pb.tong_thoi_gian_s, pb.segments AS tuyen_de_xuat_segments
+      FROM yeu_cau_tuyen_thay_the yc
+      JOIN chuyen_di cd ON cd.id = yc.chuyen_di_id
+      JOIN tuyen t ON t.id = cd.tuyen_id
+      JOIN xe x ON x.id = t.xe_id
+      LEFT JOIN tai_xe tx ON tx.id = t.tai_xe_id
+      LEFT JOIN nguoi_dung nd ON nd.id = tx.nguoi_dung_id
+      LEFT JOIN phien_ban_tuyen pb ON pb.id = yc.phien_ban_de_xuat_id
+      WHERE ($1::text = 'TAT_CA' OR yc.trang_thai = $1)
+      ORDER BY
+        CASE WHEN yc.trang_thai = 'CHO_DUYET' THEN 0 ELSE 1 END,
+        yc.id DESC
+      LIMIT 200
+    `, [trangThai]);
+    return res.json(kq.rows);
+  } catch (e) {
+    return guiLoiTuException(res, e, 'Không thể tải danh sách yêu cầu tuyến thay thế.');
+  }
+});
+
+async function layChiTietYeuCauTuyen(yeuCauId) {
+  const yeuCauKq = await truyVan(`
+    SELECT yc.*, cd.ngay, cd.chieu, cd.trang_thai AS chuyen_trang_thai,
+      t.id AS tuyen_id, t.ten_tuyen, x.bien_so, nd.ho_ten AS ten_tai_xe
+    FROM yeu_cau_tuyen_thay_the yc
+    JOIN chuyen_di cd ON cd.id = yc.chuyen_di_id
+    JOIN tuyen t ON t.id = cd.tuyen_id
+    JOIN xe x ON x.id = t.xe_id
+    LEFT JOIN tai_xe tx ON tx.id = t.tai_xe_id
+    LEFT JOIN nguoi_dung nd ON nd.id = tx.nguoi_dung_id
+    WHERE yc.id = $1
+  `, [yeuCauId]);
+  const yeuCau = yeuCauKq.rows?.[0];
+  if (!yeuCau) return null;
+  const deXuatKq = await truyVan(
+    'SELECT * FROM phien_ban_tuyen WHERE id = $1',
+    [yeuCau.phien_ban_de_xuat_id],
+  );
+  const hienTaiKq = await truyVan(
+    'SELECT * FROM phien_ban_tuyen WHERE id = $1',
+    [yeuCau.phien_ban_hien_tai_id],
+  );
+  const quyetDinhKq = await truyVan(`
+    SELECT qd.*, nd.ho_ten AS ten_admin
+    FROM quyet_dinh_tuyen qd
+    JOIN nguoi_dung nd ON nd.id = qd.admin_id
+    WHERE qd.yeu_cau_id = $1
+    ORDER BY qd.id ASC
+  `, [yeuCauId]);
+  const suVuKq = yeuCau.su_vu_id
+    ? await truyVan('SELECT * FROM su_vu_lech_tuyen WHERE id = $1', [yeuCau.su_vu_id])
+    : { rows: [] };
+  return {
+    yeuCau,
+    suVu: suVuKq.rows?.[0] ?? null,
+    phienBanHienTai: hienTaiKq.rows?.[0] ?? null,
+    phienBanDeXuat: deXuatKq.rows?.[0] ?? null,
+    quyetDinh: quyetDinhKq.rows || [],
+  };
+}
+
+router.get('/kiem-tra-xe/ngoai-le', async (_req, res) => {
+  try {
+    const inspections = await truyVan(`
+      SELECT cd.id AS chuyen_di_id, cd.ngay, cd.chieu,
+        cd.trang_thai AS trang_thai_chuyen, t.ten_tuyen, x.bien_so,
+        kx.cac_muc, kx.ghi_chu, kx.kiem_tra_luc,
+        nd.ho_ten AS ten_tai_xe
+      FROM kiem_tra_xe_chuyen kx
+      JOIN chuyen_di cd ON cd.id = kx.chuyen_di_id
+      JOIN tuyen t ON t.id = cd.tuyen_id
+      JOIN xe x ON x.id = t.xe_id
+      JOIN nguoi_dung nd ON nd.id = kx.nguoi_kiem_tra_id
+      WHERE cd.trang_thai = 'CHUA_CHAY'
+        AND kx.ngoai_le_boi IS NULL
+        AND EXISTS (
+          SELECT 1
+          FROM jsonb_each(kx.cac_muc) AS muc(ten, dat)
+          WHERE muc.dat = 'false'::jsonb
+        )
+      ORDER BY kx.kiem_tra_luc DESC
+      LIMIT 300
+    `);
+    return res.json(inspections.rows);
+  } catch (error) {
+    return guiLoiTuException(res, error, 'Không thể tải checklist xe cần duyệt.');
+  }
+});
+
+router.get('/bao-cao-van-hanh', async (req, res) => {
+  const trangThai = req.query.trangThai ?? 'TAT_CA';
+  if (!['TAT_CA', 'MOI', 'DANG_XU_LY', 'DA_GIAI_QUYET'].includes(trangThai)) {
+    return res.status(400).json({ loi: 'Trạng thái báo cáo không hợp lệ.' });
+  }
+  try {
+    const reports = await truyVan(`
+      SELECT bv.*, cd.ngay, cd.chieu, cd.trang_thai AS trang_thai_chuyen,
+        t.ten_tuyen, x.bien_so, nd.ho_ten AS ten_nguoi_bao_cao,
+        nd_xl.ho_ten AS ten_nguoi_xu_ly
+      FROM bao_cao_van_hanh bv
+      JOIN chuyen_di cd ON cd.id = bv.chuyen_di_id
+      JOIN tuyen t ON t.id = cd.tuyen_id
+      JOIN xe x ON x.id = t.xe_id
+      JOIN nguoi_dung nd ON nd.id = bv.nguoi_bao_cao_id
+      LEFT JOIN nguoi_dung nd_xl ON nd_xl.id = bv.xu_ly_boi
+      WHERE $1::text = 'TAT_CA' OR bv.trang_thai = $1
+      ORDER BY
+        CASE bv.muc_do WHEN 'KHAN_CAP' THEN 0 WHEN 'CAO' THEN 1 ELSE 2 END,
+        bv.id DESC
+      LIMIT 300
+    `, [trangThai]);
+    return res.json(reports.rows);
+  } catch (error) {
+    return guiLoiTuException(res, error, 'Không thể tải báo cáo vận hành.');
+  }
+});
+
+router.patch('/bao-cao-van-hanh/:id', async (req, res) => {
+  if (!laIdDuong(req.params.id)) {
+    return res.status(400).json({ loi: 'Mã báo cáo không hợp lệ.' });
+  }
+  const trangThai = req.body?.trangThai;
+  const ketQua = typeof req.body?.ketQua === 'string'
+    ? req.body.ketQua.trim()
+    : '';
+  if (
+    !['DANG_XU_LY', 'DA_GIAI_QUYET'].includes(trangThai) ||
+    (trangThai === 'DA_GIAI_QUYET' && (ketQua.length < 5 || ketQua.length > 1000)) ||
+    (trangThai === 'DANG_XU_LY' && ketQua.length > 1000)
+  ) {
+    return res.status(400).json({ loi: 'Trạng thái hoặc ghi chú xử lý không hợp lệ.' });
+  }
+  try {
+    const updated = await truyVan(`
+      UPDATE bao_cao_van_hanh
+      SET trang_thai = $2, ket_qua_xu_ly = NULLIF($3, ''),
+          xu_ly_boi = $4, cap_nhat_luc = NOW()
+      WHERE id = $1 AND trang_thai <> 'DA_GIAI_QUYET'
+      RETURNING *
+    `, [req.params.id, trangThai, ketQua, req.nguoiDung.id]);
+    if (!updated.rows[0]) {
+      return res.status(404).json({ loi: 'Không tìm thấy báo cáo chưa xử lý.' });
+    }
+    phatSuKienAdmin('bao_cao_van_hanh_cap_nhat', {
+      baoCao: updated.rows[0],
+    });
+    return res.json(updated.rows[0]);
+  } catch (error) {
+    return guiLoiTuException(res, error, 'Không thể cập nhật báo cáo vận hành.');
+  }
+});
+
+router.get('/giam-sat/yeu-cau-tuyen/:id', async (req, res) => {
+  if (!laIdDuong(req.params.id)) {
+    return res.status(400).json({ loi: 'Mã yêu cầu không hợp lệ.' });
+  }
+  try {
+    const data = await layChiTietYeuCauTuyen(req.params.id);
+    if (!data) return res.status(404).json({ loi: 'Không tìm thấy yêu cầu tuyến thay thế.' });
+    return res.json(data);
+  } catch (e) {
+    return guiLoiTuException(res, e, 'Không thể tải chi tiết yêu cầu tuyến thay thế.');
+  }
+});
+
+router.get('/giam-sat/su-vu/:id', async (req, res) => {
+  if (!laIdDuong(req.params.id)) {
+    return res.status(400).json({ loi: 'Mã sự vụ không hợp lệ.' });
+  }
+  try {
+    const suVuKq = await truyVan(`
+      SELECT sv.*, cd.ngay, cd.chieu, cd.trang_thai AS chuyen_trang_thai,
+        t.id AS tuyen_id, t.ten_tuyen, x.bien_so, nd.ho_ten AS ten_tai_xe
+      FROM su_vu_lech_tuyen sv
+      JOIN chuyen_di cd ON cd.id = sv.chuyen_di_id
+      JOIN tuyen t ON t.id = cd.tuyen_id
+      JOIN xe x ON x.id = t.xe_id
+      LEFT JOIN tai_xe tx ON tx.id = t.tai_xe_id
+      LEFT JOIN nguoi_dung nd ON nd.id = tx.nguoi_dung_id
+      WHERE sv.id = $1
+    `, [req.params.id]);
+    const suVu = suVuKq.rows?.[0];
+    if (!suVu) return res.status(404).json({ loi: 'Không tìm thấy sự vụ lệch tuyến.' });
+    const yeuCauKq = await truyVan(`
+      SELECT id FROM yeu_cau_tuyen_thay_the
+      WHERE su_vu_id = $1
+      ORDER BY id DESC
+      LIMIT 1
+    `, [req.params.id]);
+    const chiTietYeuCau = yeuCauKq.rows?.[0]
+      ? await layChiTietYeuCauTuyen(yeuCauKq.rows[0].id)
+      : null;
+    return res.json({
+      suVu,
+      yeuCau: chiTietYeuCau?.yeuCau ?? null,
+      phienBanHienTai: chiTietYeuCau?.phienBanHienTai ?? null,
+      phienBanDeXuat: chiTietYeuCau?.phienBanDeXuat ?? null,
+      quyetDinh: chiTietYeuCau?.quyetDinh ?? [],
+    });
+  } catch (e) {
+    return guiLoiTuException(res, e, 'Không thể tải chi tiết sự vụ lệch tuyến.');
+  }
+});
+
+router.post('/giam-sat/yeu-cau-tuyen/:id/da-xem', async (req, res) => {
+  if (!laIdDuong(req.params.id)) {
+    return res.status(400).json({ loi: 'Mã yêu cầu không hợp lệ.' });
+  }
+  try {
+    const ketQua = await trongGiaoDich((client) => xuLyQuyetDinh({
+      yeuCauId: req.params.id,
+      adminId: req.nguoiDung.id,
+      adminVaiTro: req.nguoiDung.vaiTro,
+      hanhDong: 'DA_XEM',
+      ip: req.ip,
+      db: client,
+    }));
+    phatSuKienAdmin('yeu_cau_da_xem', { yeuCau: ketQua.yeuCau, quyetDinh: ketQua.quyetDinh });
+    return res.json(ketQua);
+  } catch (e) {
+    return guiLoiTuException(res, e, 'Không thể đánh dấu đã xem yêu cầu.');
+  }
+});
+
+router.post('/giam-sat/yeu-cau-tuyen/:id/quyet-dinh', async (req, res) => {
+  if (!laIdDuong(req.params.id)) {
+    return res.status(400).json({ loi: 'Mã yêu cầu không hợp lệ.' });
+  }
+  const {
+    hanhDong,
+    phamVi,
+    hieuLucDen,
+    lyDo,
+    idempotencyKey,
+  } = req.body || {};
+  if (!['DUYET', 'TU_CHOI', 'YEU_CAU_GIAI_TRINH'].includes(hanhDong)) {
+    return res.status(400).json({ loi: 'Hành động quyết định không hợp lệ.' });
+  }
+  if (lyDo != null && (typeof lyDo !== 'string' || lyDo.length > 1000)) {
+    return res.status(400).json({ loi: 'Lý do tối đa 1000 ký tự.' });
+  }
+  if (idempotencyKey != null && (typeof idempotencyKey !== 'string' || idempotencyKey.length > 160)) {
+    return res.status(400).json({ loi: 'Idempotency key không hợp lệ.' });
+  }
+  try {
+    const ketQua = await trongGiaoDich((client) => xuLyQuyetDinh({
+      yeuCauId: req.params.id,
+      adminId: req.nguoiDung.id,
+      adminVaiTro: req.nguoiDung.vaiTro,
+      hanhDong,
+      phamVi: phamVi ?? null,
+      hieuLucDen: hieuLucDen ?? null,
+      lyDo: lyDo?.trim() || null,
+      idempotencyKey: idempotencyKey ?? null,
+      ip: req.ip,
+      db: client,
+    }));
+    if (!ketQua.idempotent) {
+      phatSuKienAdmin('yeu_cau_da_quyet_dinh', {
+        yeuCau: ketQua.yeuCau,
+        quyetDinh: ketQua.quyetDinh,
+        phienBan: ketQua.phienBan ?? null,
+      });
+    }
+    return res.json(ketQua);
+  } catch (e) {
+    return guiLoiTuException(res, e, 'Không thể ghi nhận quyết định tuyến thay thế.');
+  }
 });
 
 // ================= 5. BÁO CÁO THỐNG KÊ =================

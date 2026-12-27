@@ -156,6 +156,39 @@ test('GET /tuyen/:id/duong-di tu choi diem thieu toa do truoc khi goi Goong', as
   }
 });
 
+test('GET /kiem-tra-xe/ngoai-le tra checklist chua dat cho quan ly duyet', async () => {
+  const checklist = {
+    lop_xe: true,
+    den_xe: true,
+    phanh: false,
+    day_an_toan: true,
+    cua_xe: true,
+    thiet_bi_khan_cap: true,
+  };
+  hienTai.truyVan = async (sql) => {
+    assert.match(sql, /FROM kiem_tra_xe_chuyen kx/);
+    assert.match(sql, /cd\.trang_thai = 'CHUA_CHAY'/);
+    assert.match(sql, /kx\.ngoai_le_boi IS NULL/);
+    return {
+      rows: [
+        {
+          chuyen_di_id: 42,
+          ten_tuyen: 'Tuyến 01',
+          bien_so: '51A-12345',
+          cac_muc: checklist,
+        },
+      ],
+    };
+  };
+
+  const response = await goi('/api/quan-ly/kiem-tra-xe/ngoai-le');
+
+  assert.equal(response.status, 200);
+  assert.equal(response.body.length, 1);
+  assert.equal(response.body[0].chuyen_di_id, 42);
+  assert.deepEqual(response.body[0].cac_muc, checklist);
+});
+
 // ================= GET /dang-ky-tuyen =================
 
 test('GET /dang-ky-tuyen loc theo bo loc va tra ve cac cot join', async () => {
@@ -1247,15 +1280,31 @@ test('PATCH /bao-nghi/:id/chap-nhan danh dau ro rang de mo khoa ket thuc chuyen'
   assert.equal(rows[0].trang_thai, 'APPROVED');
 });
 
-function taoBangBaoNghiGiaLap(banDau) {
+function taoBangBaoNghiGiaLap(
+  banDau,
+  { parents = [], pushDisabled = false } = {},
+) {
   const rows = banDau.map((r) => ({ ...r }));
+  rows.notifications = [];
+  rows.outbox = [];
   const xuLy = async (sql, params = []) => {
     if (/FROM bao_nghi bn/.test(sql) && /FOR UPDATE/.test(sql)) {
       const row = rows.find((r) => String(r.id) === String(params[0]));
       return { rows: row ? [{ ...row }] : [] };
     }
-    if (/FROM phu_huynh_hoc_sinh/.test(sql)) return { rows: [] };
+    if (/FROM phu_huynh_hoc_sinh/.test(sql)) return { rows: parents };
     if (/SELECT ho_ten FROM hoc_sinh/.test(sql)) return { rows: [] };
+    if (/SELECT 1 FROM thong_bao_cai_dat/.test(sql)) {
+      return { rows: pushDisabled ? [{ '?column?': 1 }] : [] };
+    }
+    if (/INSERT INTO thong_bao \(/.test(sql)) {
+      rows.notifications.push({ params });
+      return { rows: [{ id: rows.notifications.length }] };
+    }
+    if (/INSERT INTO thong_bao_outbox/.test(sql)) {
+      rows.outbox.push({ params });
+      return { rows: [{ id: rows.outbox.length }] };
+    }
     if (/UPDATE bao_nghi\s+SET da_chap_nhan = \$1/.test(sql)) {
       const row = rows.find((r) => String(r.id) === String(params[params.length - 1]));
       if (!row) return { rows: [] };
@@ -1311,6 +1360,30 @@ test('PATCH /bao-nghi/:id/duyet từ chối lưu REJECTED và không cho chấp 
   assert.equal(rows[0].trang_thai, 'REJECTED');
 });
 
+test('tắt push báo nghỉ vẫn lưu lịch sử thông báo cho phụ huynh', async () => {
+  const rows = taoBangBaoNghiGiaLap(
+    [{
+      id: 9,
+      hoc_sinh_id: 7,
+      ngay: '2026-12-20',
+      ly_do: 'Ốm',
+      da_chap_nhan: false,
+      trang_thai: 'PENDING',
+    }],
+    { parents: [{ phu_huynh_id: 31 }], pushDisabled: true },
+  );
+
+  const response = await goi('/api/quan-ly/bao-nghi/9/duyet', {
+    method: 'PATCH',
+    body: JSON.stringify({ daChapNhan: false }),
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(rows.notifications.length, 1);
+  assert.equal(rows.notifications[0].params[0], 31);
+  assert.equal(rows.outbox.length, 0);
+});
+
 test('PATCH /bao-nghi/:id/chap-nhan không thể chấp nhận đơn đã bị từ chối', async () => {
   const rows = taoBangBaoNghiGiaLap([
     {
@@ -1352,7 +1425,7 @@ test('POST /tuyen tu choi tai xe da bi vo hieu hoa truoc khi tao tuyen', async (
   assert.ok(!cacLenh.some(({ sql }) => /INSERT INTO tuyen/.test(sql)));
 });
 
-test('POST /tuyen cho phep khong co bao mau nhung van kiem tra tai xe', async () => {
+test('phân công tắt push vẫn lưu thông báo cho nhân viên', async () => {
   const cacLenh = [];
   hienTai.trongGiaoDich = async (callback) => callback({
     query: async (sql, params) => {
@@ -1364,7 +1437,15 @@ test('POST /tuyen cho phep khong co bao mau nhung van kiem tra tai xe', async ()
       if (/INSERT INTO tuyen/.test(sql)) {
         return { rows: [{ id: 9, ten_tuyen: 'Tuyến mới', tai_xe_id: 2, bao_mau_id: null }] };
       }
-      if (/INSERT INTO thong_bao_nhan_vien/.test(sql)) return { rows: [] };
+      if (/INSERT INTO thong_bao_nhan_vien/.test(sql)) {
+        return { rows: [{ id: 44 }] };
+      }
+      if (/SELECT bat FROM thong_bao_cai_dat/.test(sql)) {
+        return { rows: [{ bat: false }] };
+      }
+      if (/INSERT INTO thong_bao_outbox/.test(sql)) {
+        return { rows: [{ id: 55 }] };
+      }
       throw new Error(`SQL khong mong doi: ${sql}`);
     },
   });
@@ -1380,6 +1461,7 @@ test('POST /tuyen cho phep khong co bao mau nhung van kiem tra tai xe', async ()
   const thongBao = cacLenh.filter(({ sql }) => /INSERT INTO thong_bao_nhan_vien/.test(sql));
   assert.equal(thongBao.length, 1);
   assert.match(thongBao[0].params[5], /^9:1:10:ASSIGNMENT_CREATED$/);
+  assert.ok(!cacLenh.some(({ sql }) => /INSERT INTO thong_bao_outbox/.test(sql)));
 });
 
 test('PUT /tuyen tu choi bao mau da bi vo hieu hoa truoc khi cap nhat', async () => {

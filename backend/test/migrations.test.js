@@ -200,6 +200,25 @@ test('schema.sql dong bo rang buoc composite va trigger bao ve diem danh', () =>
   assert.match(schema, /CREATE TABLE IF NOT EXISTS nhat_ky_kiem_toan/);
 });
 
+test('notification migrations retain legacy event types already stored in settings', () => {
+  for (const file of [
+    '023_parent_staff_notes.sql',
+    '026_near_stop_notifications.sql',
+    '029_staff_operations.sql',
+  ]) {
+    const migration = fs.readFileSync(
+      path.resolve(__dirname, '../migrations', file),
+      'utf8',
+    );
+    assert.match(migration, /'TRIP_DELAYED'/, file);
+    assert.match(migration, /'GPS_STALE'/, file);
+  }
+
+  const schema = fs.readFileSync(path.resolve(__dirname, '../schema.sql'), 'utf8');
+  assert.match(schema, /'TRIP_DELAYED'/);
+  assert.match(schema, /'GPS_STALE'/);
+});
+
 test('migration chặn email trùng sau khi chuẩn hóa và tạo unique index không phân biệt hoa thường', () => {
   const migration = fs.readFileSync(
     path.resolve(__dirname, '../migrations/010_case_insensitive_user_email.sql'),

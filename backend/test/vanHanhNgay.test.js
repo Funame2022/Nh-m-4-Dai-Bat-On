@@ -168,27 +168,18 @@ test('GET tra 503 neu truy van danh sach chuyen gap loi DB', async () => {
   assert.doesNotMatch(cacTruyVan[0].sql, /INSERT|UPDATE|DELETE/i);
 });
 
-test('GET chuyen-hom-nay tu tao chuyen hom nay cho tuyen duoc phan cong', async () => {
-  const chuyen = {
-    id: 41,
-    tuyen_id: 15,
-    ngay: new Date().toISOString().slice(0, 10),
-    chieu: 'DON_SANG',
-    trang_thai: 'CHUA_CHAY',
-  };
+test('GET chuyen-hom-nay khong tao lai chuyen bi xoa khi nhan vien refresh', async () => {
   hienTai.truyVan = async (sql, params) => {
     cacTruyVan.push({ sql, params });
-    if (/INSERT INTO chuyen_di/.test(sql)) return { rows: [] };
-    return { rows: [chuyen] };
+    return { rows: [] };
   };
 
   const response = await goi('/api/van-hanh/chuyen-hom-nay', 10, 'TAI_XE');
 
   assert.equal(response.status, 200);
-  assert.deepEqual(response.body, [chuyen]);
-  assert.equal(cacTruyVan.length, 2);
-  assert.match(cacTruyVan[0].sql, /INSERT INTO chuyen_di/);
-  assert.match(cacTruyVan[0].sql, /ON CONFLICT \(tuyen_id, ngay, chieu\) DO NOTHING/);
-  assert.deepEqual(cacTruyVan[0].params, [10]);
-  assert.match(cacTruyVan[1].sql, /SELECT cd\.\*/);
+  assert.deepEqual(response.body, []);
+  assert.equal(cacTruyVan.length, 1);
+  assert.match(cacTruyVan[0].sql, /SELECT cd\.\*/);
+  assert.doesNotMatch(cacTruyVan[0].sql, /INSERT|UPDATE|DELETE/i);
+  assert.deepEqual(cacTruyVan[0].params, [10, 'TAI_XE', null]);
 });

@@ -45,7 +45,8 @@ router.post('/dang-nhap', async (req, res) => {
       return guiLoi(res, 401, 'SAI_THONG_TIN_DANG_NHAP', 'Email hoặc mật khẩu không đúng.');
     }
     if (
-      (ungDung === 'ADMIN' && user.vai_tro !== 'QUAN_LY') ||
+      (ungDung === 'ADMIN' &&
+        !['QUAN_LY', 'TAI_XE', 'BAO_MAU'].includes(user.vai_tro)) ||
       (ungDung === 'CLIENT' && user.vai_tro === 'QUAN_LY')
     ) {
       return guiLoi(
@@ -53,7 +54,7 @@ router.post('/dang-nhap', async (req, res) => {
         403,
         'SAI_UNG_DUNG',
         ungDung === 'ADMIN'
-          ? 'Tài khoản này không phải quản lý. Vui lòng dùng ứng dụng Client.'
+          ? 'Tài khoản này không thuộc nhóm được phép dùng ứng dụng Admin.'
           : 'Tài khoản quản lý vui lòng dùng ứng dụng BusCare Admin.',
       );
     }

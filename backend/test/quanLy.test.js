@@ -80,6 +80,82 @@ function goiCapNhat(tuyenId = 2, diemDungId = 5, body = BODY_DIEM_DUNG) {
   });
 }
 
+test('GET /tuyen/:id/duong-di tra hinh hoc Goong theo thu tu diem dung', async () => {
+  const layChiDuongGoc = goongMaps.layChiDuong;
+  let dauVao;
+  goongMaps.layChiDuong = async (diemXuatPhat, diemDung) => {
+    dauVao = { diemXuatPhat, diemDung };
+    return {
+      segments: ['duong-1', 'duong-2'],
+      legs: [
+        { distanceMeters: 1200, durationSeconds: 180 },
+        { distanceMeters: 800, durationSeconds: 120 },
+      ],
+      distanceMeters: 2000,
+      durationSeconds: 300,
+    };
+  };
+  hienTai.truyVan = async (sql) => {
+    assert.match(sql, /FROM diem_dung/);
+    return {
+      rows: [
+        { id: 11, thu_tu: 1, ten: 'Cổng trường', vi_do: 10.77, kinh_do: 106.7 },
+        { id: 12, thu_tu: 2, ten: 'Ngã tư', vi_do: 10.78, kinh_do: 106.71 },
+        { id: 13, thu_tu: 3, ten: 'Điểm cuối', vi_do: 10.79, kinh_do: 106.72 },
+      ],
+    };
+  };
+
+  try {
+    const kq = await goi('/api/quan-ly/tuyen/2/duong-di');
+
+    assert.equal(kq.status, 200);
+    assert.deepEqual(kq.body, {
+      segments: ['duong-1', 'duong-2'],
+      legs: [
+        { distanceMeters: 1200, durationSeconds: 180 },
+        { distanceMeters: 800, durationSeconds: 120 },
+      ],
+      distanceMeters: 2000,
+      durationSeconds: 300,
+    });
+    assert.deepEqual(dauVao, {
+      diemXuatPhat: { viDo: 10.77, kinhDo: 106.7 },
+      diemDung: [
+        { viDo: 10.78, kinhDo: 106.71 },
+        { viDo: 10.79, kinhDo: 106.72 },
+      ],
+    });
+  } finally {
+    goongMaps.layChiDuong = layChiDuongGoc;
+  }
+});
+
+test('GET /tuyen/:id/duong-di tu choi diem thieu toa do truoc khi goi Goong', async () => {
+  const layChiDuongGoc = goongMaps.layChiDuong;
+  let soLanGoiGoong = 0;
+  goongMaps.layChiDuong = async () => {
+    soLanGoiGoong += 1;
+    return { segments: [], legs: [], distanceMeters: 0, durationSeconds: 0 };
+  };
+  hienTai.truyVan = async () => ({
+    rows: [
+      { id: 11, thu_tu: 1, ten: 'Cổng trường', vi_do: 10.77, kinh_do: 106.7 },
+      { id: 12, thu_tu: 2, ten: 'Điểm chưa có tọa độ', vi_do: null, kinh_do: null },
+    ],
+  });
+
+  try {
+    const kq = await goi('/api/quan-ly/tuyen/2/duong-di');
+
+    assert.equal(kq.status, 409);
+    assert.match(kq.body.loi, /chưa có tọa độ hợp lệ/);
+    assert.equal(soLanGoiGoong, 0);
+  } finally {
+    goongMaps.layChiDuong = layChiDuongGoc;
+  }
+});
+
 // ================= GET /dang-ky-tuyen =================
 
 test('GET /dang-ky-tuyen loc theo bo loc va tra ve cac cot join', async () => {

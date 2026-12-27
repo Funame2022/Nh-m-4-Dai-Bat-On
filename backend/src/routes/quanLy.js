@@ -949,6 +949,58 @@ router.get('/tuyen/:id/diem-dung', async (req, res) => {
   }
 });
 
+router.get('/tuyen/:id/duong-di', async (req, res) => {
+  if (!laIdDuong(req.params.id)) {
+    return res.status(400).json({ loi: 'Mã tuyến không hợp lệ.' });
+  }
+  try {
+    const ketQua = await truyVan(
+      `SELECT id, thu_tu, ten, vi_do, kinh_do, goong_place_id
+       FROM diem_dung
+       WHERE tuyen_id = $1
+       ORDER BY thu_tu ASC`,
+      [req.params.id],
+    );
+    if (ketQua.rows.length === 0) {
+      return res.status(409).json({ loi: 'Tuyến chưa có điểm dừng để vẽ đường đi.' });
+    }
+    const diemDung = await boSungToaDoDiemDung(ketQua.rows);
+    const diemThieuToaDo = diemDung.find(
+      (diem) =>
+        !laToaDo(diem.vi_do, -90, 90) ||
+        !laToaDo(diem.kinh_do, -180, 180),
+    );
+    if (diemThieuToaDo) {
+      return res.status(409).json({
+        loi: `Điểm dừng ${diemThieuToaDo.thu_tu}. ${diemThieuToaDo.ten} chưa có tọa độ hợp lệ.`,
+      });
+    }
+    if (diemDung.length === 1) {
+      return res.json({
+        segments: [],
+        legs: [],
+        distanceMeters: 0,
+        durationSeconds: 0,
+      });
+    }
+
+    const [diemXuatPhat, ...cacDiemDen] = diemDung;
+    const duongDi = await goongMaps.layChiDuong(
+      {
+        viDo: Number(diemXuatPhat.vi_do),
+        kinhDo: Number(diemXuatPhat.kinh_do),
+      },
+      cacDiemDen.map((diem) => ({
+        viDo: Number(diem.vi_do),
+        kinhDo: Number(diem.kinh_do),
+      })),
+    );
+    res.json(duongDi);
+  } catch (e) {
+    guiLoiTuException(res, e);
+  }
+});
+
 router.post('/tuyen', async (req, res) => {
   try {
     const { tenTuyen, xeId, taiXeId, baoMauId, danhSachDiemDung } = req.body;

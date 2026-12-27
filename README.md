@@ -168,6 +168,8 @@ Backend mặc định kết nối database bằng TLS và xác thực chứng ch
 
 Không commit `backend/.env` hoặc service-account JSON. Trên Render, đặt `DATABASE_URL`, `DATABASE_SSL=verify-full`, `JWT_SECRET`, `GOONG_API_KEY` và `FIREBASE_SERVICE_ACCOUNT` trong **Environment** của service. `backend/prod-ca-2021.crt` đi kèm repo để `sslrootcert=./prod-ca-2021.crt` hoạt động trên Render. Người chỉ tải dự án để dùng app không cần tạo `.env`: hai app Android mặc định gọi backend HTTPS đã triển khai.
 
+Các app chỉ truy cập dữ liệu qua backend; không dùng Supabase `anon`/`authenticated` để đọc trực tiếp bảng `public`. Migration bảo mật thu hồi quyền trên bảng, sequence và function của hai role này, bật RLS không policy trên các bảng `public`, và giữ quyền qua kết nối máy chủ. Migration mới tạo object bằng role `postgres`; nếu thêm client truy cập Supabase trực tiếp, phải thiết kế policy và cấp quyền riêng trước.
+
 ### 5.2. Goong Maptiles (áp dụng cả Admin và Client)
 
 Hai app có sẵn Goong **Maptiles Key** công khai trong `assets/goong_map_config.json`, nên clone mới chạy/build bản đồ không cần `.env` hay bước lưu key. Key này là cấu hình phía client và sẽ được đóng vào APK; không đặt `GOONG_API_KEY` hoặc credential backend vào hai file này. Có thể override bằng `--dart-define=GOONG_MAPTILES_KEY=...` hoặc file cục bộ `assets/goong_secret.local.json` (không commit).

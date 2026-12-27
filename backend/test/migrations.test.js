@@ -36,7 +36,9 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
       if (sql.includes('chuyen_di_tuyen_id_ngay_chieu_key')) migrationChuyen.push(sql);
       if (sql.includes('ALTER COLUMN gio_du_kien DROP NOT NULL')) migrationTuyChon.push(sql);
       if (sql.includes('dang_ky_tuyen_diem_dung_tuyen_fkey')) migrationAnToan.push(sql);
-      if (sql.includes('chan_thay_doi_dang_ky_khi_chuyen_chua_ket_thuc')) migrationRoster.push(sql);
+      if (sql.includes('CREATE OR REPLACE FUNCTION chan_thay_doi_dang_ky_khi_chuyen_chua_ket_thuc')) {
+        migrationRoster.push(sql);
+      }
       if (sql.includes('CREATE TABLE IF NOT EXISTS don_nghi')) migrationNghiPhep.push(sql);
       if (sql.includes('CREATE TABLE IF NOT EXISTS thong_bao_nhan_vien')) migrationPhanCong.push(sql);
       if (sql.includes('ADD COLUMN IF NOT EXISTS google_place_id VARCHAR(512)')) migrationPlaceId.push(sql);
@@ -217,6 +219,28 @@ test('notification migrations retain legacy event types already stored in settin
   const schema = fs.readFileSync(path.resolve(__dirname, '../schema.sql'), 'utf8');
   assert.match(schema, /'TRIP_DELAYED'/);
   assert.match(schema, /'GPS_STALE'/);
+});
+
+test('public API hardening revokes client grants, enables RLS, and pins trigger search paths', () => {
+  const migration = fs.readFileSync(
+    path.resolve(__dirname, '../migrations/030_lock_down_public_api.sql'),
+    'utf8',
+  );
+  const schema = fs.readFileSync(path.resolve(__dirname, '../schema.sql'), 'utf8');
+
+  for (const sql of [migration, schema]) {
+    assert.match(sql, /REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM anon, authenticated/);
+    assert.match(sql, /REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated/);
+    assert.match(sql, /REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anon, authenticated/);
+    assert.match(sql, /ALTER TABLE %I\.%I ENABLE ROW LEVEL SECURITY/);
+    assert.match(sql, /SET search_path = public, pg_temp/);
+  }
+
+  for (const sql of [migration, schema]) {
+    assert.match(sql, /ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public/);
+    assert.match(sql, /REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC/);
+  }
+  assert.doesNotMatch(migration, /FORCE ROW LEVEL SECURITY/);
 });
 
 test('migration chặn email trùng sau khi chuẩn hóa và tạo unique index không phân biệt hoa thường', () => {

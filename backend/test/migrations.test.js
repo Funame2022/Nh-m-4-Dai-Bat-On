@@ -43,7 +43,7 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
       if (sql.includes('CREATE TABLE IF NOT EXISTS thong_bao_nhan_vien')) migrationPhanCong.push(sql);
       if (sql.includes('ADD COLUMN IF NOT EXISTS google_place_id VARCHAR(512)')) migrationPlaceId.push(sql);
       if (sql.includes('ADD COLUMN IF NOT EXISTS goong_place_id VARCHAR(512)')) migrationGoong.push(sql);
-      if (sql.includes('CREATE OR REPLACE FUNCTION chan_thay_doi_chuyen_da_chot')) {
+      if (sql.includes('ADD COLUMN IF NOT EXISTS chot_luc TIMESTAMP')) {
         migrationTripLock.push(sql);
       }
       if (sql.includes('CREATE TABLE IF NOT EXISTS phien_ban_tuyen')) {
@@ -241,6 +241,24 @@ test('public API hardening revokes client grants, enables RLS, and pins trigger 
     assert.match(sql, /REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC/);
   }
   assert.doesNotMatch(migration, /FORCE ROW LEVEL SECURITY/);
+});
+
+test('finalized trips may be deleted while their updates remain protected', () => {
+  const migration = fs.readFileSync(
+    path.resolve(__dirname, '../migrations/031_allow_delete_completed_trips.sql'),
+    'utf8',
+  );
+  const schema = fs.readFileSync(path.resolve(__dirname, '../schema.sql'), 'utf8');
+
+  assert.match(
+    schema,
+    /IF TG_OP = 'DELETE' THEN\s+RETURN OLD;\s+END IF;/,
+  );
+  assert.match(migration, /IF TG_OP = 'DELETE' THEN\s+RETURN OLD;\s+END IF;/);
+  assert.match(migration, /OLD\.trang_thai = 'CHUA_CHAY' AND NEW\.trang_thai = 'DANG_CHAY'/);
+  assert.match(migration, /OLD\.trang_thai = 'DANG_CHAY' AND NEW\.trang_thai = 'HOAN_THANH'/);
+  assert.match(migration, /IF OLD\.chot_luc IS NOT NULL THEN/);
+  assert.match(migration, /Khong the sua cau hinh chuyen da duoc quan ly chot/);
 });
 
 test('migration chặn email trùng sau khi chuẩn hóa và tạo unique index không phân biệt hoa thường', () => {

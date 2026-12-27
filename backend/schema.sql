@@ -485,10 +485,6 @@ LANGUAGE plpgsql
 AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
-    IF OLD.chot_luc IS NOT NULL THEN
-      RAISE EXCEPTION 'Khong the xoa chuyen da duoc quan ly chot'
-        USING ERRCODE = '23514';
-    END IF;
     RETURN OLD;
   END IF;
 

@@ -170,6 +170,8 @@ Không commit `backend/.env` hoặc service-account JSON. Trên Render, đặt `
 
 Các app chỉ truy cập dữ liệu qua backend; không dùng Supabase `anon`/`authenticated` để đọc trực tiếp bảng `public`. Migration bảo mật thu hồi quyền trên bảng, sequence và function của hai role này, bật RLS không policy trên các bảng `public`, và giữ quyền qua kết nối máy chủ. Migration mới tạo object bằng role `postgres`; nếu thêm client truy cập Supabase trực tiếp, phải thiết kế policy và cấp quyền riêng trước.
 
+Chuyến đã chốt có thể xóa trực tiếp bằng SQL, kể cả chuyến chưa hoàn tất; Admin không cung cấp thao tác xóa. Xóa chuyến sẽ cascade các dữ liệu con tham chiếu chuyến bằng khóa ngoại, gồm điểm danh, GPS và dữ liệu vận hành liên quan. Để tránh xóa nhầm, trước tiên kiểm tra chuyến bằng `SELECT id, tuyen_id, ngay, chieu, trang_thai, chot_luc FROM chuyen_di WHERE id = <ID>;`, rồi chỉ xóa đúng ID đã xác nhận. Ghi chú/audit không ràng buộc khóa ngoại có thể vẫn còn.
+
 ### 5.2. Goong Maptiles (áp dụng cả Admin và Client)
 
 Hai app có sẵn Goong **Maptiles Key** công khai trong `assets/goong_map_config.json`, nên clone mới chạy/build bản đồ không cần `.env` hay bước lưu key. Key này là cấu hình phía client và sẽ được đóng vào APK; không đặt `GOONG_API_KEY` hoặc credential backend vào hai file này. Có thể override bằng `--dart-define=GOONG_MAPTILES_KEY=...` hoặc file cục bộ `assets/goong_secret.local.json` (không commit).

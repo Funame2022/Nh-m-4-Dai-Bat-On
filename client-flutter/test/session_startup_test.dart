@@ -8,8 +8,9 @@ import 'package:school_bus_client/main.dart';
 import 'package:school_bus_client/screens/login_screen.dart';
 
 void main() {
-  testWidgets('nhân sự vắng quá 10 phút bị đăng xuất khi khởi động lại',
-      (tester) async {
+  testWidgets('nhân sự vắng quá 10 phút bị đăng xuất khi khởi động lại', (
+    tester,
+  ) async {
     final now = DateTime.now().toUtc();
     SharedPreferences.setMockInitialValues({
       'nguoiDung': jsonEncode({
@@ -39,7 +40,7 @@ void main() {
         .widgetList<EditableText>(find.byType(EditableText))
         .toList();
     expect(fields[0].controller.text, 'taixe@xetruong.vn');
-    expect(fields[1].controller.text, '12345678');
+    expect(fields[1].controller.text, isEmpty);
 
     await tester.pumpWidget(const SizedBox());
   });

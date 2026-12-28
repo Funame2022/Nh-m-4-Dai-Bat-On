@@ -61,6 +61,13 @@ require.cache[duongDanDb] = {
   exports: fakeDb,
 };
 
+const socketCalls = { revokedSessionIds: [], revokedUserIds: [] };
+const giamSatSocket = require('../src/giamSatSocket');
+giamSatSocket.dongCacPhien = (sessionIds) =>
+  socketCalls.revokedSessionIds.push(...sessionIds);
+giamSatSocket.dongPhienNguoiDung = (userId) =>
+  socketCalls.revokedUserIds.push(Number(userId));
+
 const authRouter = require('../src/routes/auth');
 const TOKEN = jwt.sign({
   id: 4,
@@ -90,6 +97,8 @@ after(async () => {
 });
 
 beforeEach(() => {
+  socketCalls.revokedSessionIds.length = 0;
+  socketCalls.revokedUserIds.length = 0;
   gioiHanDangNhapGia.soLanThatBai = 0;
   gioiHanDangNhapGia.biChanDen = null;
   hienTai.truyVan = async () => ({ rows: [] });
@@ -169,7 +178,12 @@ test('PATCH /mat-khau kiểm tra mật khẩu mới và chỉ lưu hash sau khi 
       return { rows: [{ mat_khau_hash: hashCu }] };
     }
     if (/WITH doi_mat_khau AS/.test(sql)) {
-      return { rows: [{ nguoi_dung_id: 4, phien_ids: [] }] };
+      return {
+        rows: [{
+          nguoi_dung_id: 4,
+          phien_ids: [SESSION_ID, '22222222-2222-4222-8222-222222222222'],
+        }],
+      };
     }
     return { rows: [] };
   };
@@ -192,6 +206,14 @@ test('PATCH /mat-khau kiểm tra mật khẩu mới và chỉ lưu hash sau khi 
   assert.equal(cacLenh[1].params[1], 4);
   assert.notEqual(cacLenh[1].params[0], 'MatKhauMoi123!');
   assert.equal(await bcrypt.compare('MatKhauMoi123!', cacLenh[1].params[0]), true);
+  assert.match(cacLenh[1].sql, /auth_version = auth_version \+ 1/);
+  assert.match(cacLenh[1].sql, /UPDATE phien_dang_nhap/);
+  assert.deepEqual(socketCalls.revokedSessionIds, [
+    SESSION_ID,
+    '22222222-2222-4222-8222-222222222222',
+  ]);
+  assert.deepEqual(socketCalls.revokedUserIds, [4]);
+  assert.equal(ketQua.body.canDangNhapLai, true);
 });
 
 test('đăng nhập không tiết lộ tài khoản có tồn tại khi sai mật khẩu', async () => {

@@ -7,6 +7,8 @@ import '../../services/api_service.dart';
 import '../../services/driver_location_access.dart';
 import '../../services/gps_reporter.dart';
 import '../../services/notification_service.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/ui_effects.dart';
 import 'driver_navigation_screen.dart';
 
 String _text(Map<String, dynamic> map, String key, [String fallback = '']) =>
@@ -14,10 +16,14 @@ String _text(Map<String, dynamic> map, String key, [String fallback = '']) =>
 
 class DriverHomeScreen extends StatefulWidget {
   final VoidCallback onLogout;
+  final ThemeMode themeMode;
+  final Future<void> Function(ThemeMode)? onThemeModeChanged;
   final DriverLocationAccess? locationAccess;
   const DriverHomeScreen({
     super.key,
     required this.onLogout,
+    this.themeMode = ThemeMode.system,
+    this.onThemeModeChanged,
     this.locationAccess,
   });
 
@@ -78,6 +84,8 @@ class _DriverHomeScreenState extends State<DriverHomeScreen>
       return _StaffTripList(
         title: 'BusCare Tài xế',
         role: 'TAI_XE',
+        themeMode: widget.themeMode,
+        onThemeModeChanged: widget.onThemeModeChanged,
         onLogout: widget.onLogout,
       );
     }
@@ -184,11 +192,7 @@ class _DriverLocationBlocked extends StatelessWidget {
           ),
         ],
       ),
-      DriverLocationStatus.granted => (
-        '',
-        '',
-        const <Widget>[],
-      ),
+      DriverLocationStatus.granted => ('', '', const <Widget>[]),
     };
     return Scaffold(
       appBar: AppBar(
@@ -232,24 +236,37 @@ class _DriverLocationBlocked extends StatelessWidget {
 
 class CaregiverHomeScreen extends StatelessWidget {
   final VoidCallback onLogout;
-  const CaregiverHomeScreen({super.key, required this.onLogout});
+  final ThemeMode themeMode;
+  final Future<void> Function(ThemeMode)? onThemeModeChanged;
+  const CaregiverHomeScreen({
+    super.key,
+    required this.onLogout,
+    this.themeMode = ThemeMode.system,
+    this.onThemeModeChanged,
+  });
 
   @override
   Widget build(BuildContext context) => _StaffTripList(
-        title: 'BusCare Bảo mẫu',
-        role: 'BAO_MAU',
-        onLogout: onLogout,
-      );
+    title: 'BusCare Bảo mẫu',
+    role: 'BAO_MAU',
+    themeMode: themeMode,
+    onThemeModeChanged: onThemeModeChanged,
+    onLogout: onLogout,
+  );
 }
 
 class _StaffTripList extends StatefulWidget {
   final String title;
   final String role;
   final VoidCallback onLogout;
+  final ThemeMode themeMode;
+  final Future<void> Function(ThemeMode)? onThemeModeChanged;
   const _StaffTripList({
     required this.title,
     required this.role,
     required this.onLogout,
+    this.themeMode = ThemeMode.system,
+    this.onThemeModeChanged,
   });
 
   @override
@@ -347,6 +364,17 @@ class _StaffTripListState extends State<_StaffTripList>
     });
   }
 
+  Future<void> _openThemeSettings() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => ThemeModeSettingsScreen(
+        mode: widget.themeMode,
+        onChanged: (mode) async {
+          await widget.onThemeModeChanged?.call(mode);
+        },
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -355,15 +383,24 @@ class _StaffTripListState extends State<_StaffTripList>
         actions: [
           IconButton(
             tooltip: 'Đơn nghỉ phép',
-            onPressed: () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const StaffLeaveScreen())),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const StaffLeaveScreen()),
+            ),
             icon: const Icon(Icons.event_busy_outlined),
           ),
           IconButton(
             tooltip: 'Thông báo',
-            onPressed: () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const StaffInboxScreen())),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const StaffInboxScreen()),
+            ),
             icon: const Icon(Icons.notifications_outlined),
+          ),
+          IconButton(
+            tooltip: 'Giao diện',
+            onPressed: _openThemeSettings,
+            icon: const Icon(Icons.palette_outlined),
           ),
           IconButton(
             tooltip: 'Đăng xuất',
@@ -384,43 +421,110 @@ class _StaffTripListState extends State<_StaffTripList>
               return _ErrorRetry(error: snapshot.error!, onRetry: _reload);
             }
             final trips = snapshot.data!;
+            Widget tripCard(Map<String, dynamic> trip) => Card(
+              child: ListTile(
+                leading: Icon(
+                  trip['trang_thai'] == 'DANG_CHAY'
+                      ? Icons.play_circle
+                      : Icons.directions_bus,
+                  color: trip['trang_thai'] == 'DANG_CHAY'
+                      ? Theme.of(context).colorScheme.primary
+                      : Theme.of(context).colorScheme.tertiary,
+                ),
+                title: Text(_text(trip, 'ten_tuyen')),
+                subtitle: Text(
+                  '${_text(trip, 'bien_so')} • ${_text(trip, 'chieu')} • ${_text(trip, 'trang_thai')}',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => StaffTripDetailScreen(
+                      tripId: trip['id'] as int,
+                      role: widget.role,
+                    ),
+                  ),
+                ),
+              ),
+            );
             if (trips.isEmpty) {
-              return ListView(children: const [
-                SizedBox(height: 140),
-                Icon(Icons.event_available, size: 64),
-                Center(child: Text('Hôm nay chưa có chuyến được phân công')),
-              ]);
+              if (widget.role == 'BAO_MAU') {
+                return ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    const _CaregiverOverviewCard(),
+                    const SizedBox(height: 12),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(18),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(Icons.event_available_outlined),
+                                SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    'Chưa có ca được phân công',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            const Text(
+                              'Các lượt đón và trả sẽ xuất hiện ở đây sau khi quản lý cập nhật phân công. Thông báo và đơn nghỉ vẫn có thể mở từ thanh phía trên.',
+                            ),
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(
+                              onPressed: _reload,
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('Kiểm tra lại ca'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              }
+              return ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: const [
+                  SizedBox(height: 140),
+                  Icon(Icons.event_available, size: 64),
+                  Center(child: Text('Hôm nay chưa có chuyến được phân công')),
+                ],
+              );
+            }
+            if (widget.role == 'BAO_MAU') {
+              return ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(16),
+                children: [
+                  const _CaregiverOverviewCard(),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Ca được phân công',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  ...trips.map(
+                    (raw) => tripCard(Map<String, dynamic>.from(raw as Map)),
+                  ),
+                ],
+              );
             }
             return ListView.builder(
               padding: const EdgeInsets.all(12),
               itemCount: trips.length,
               itemBuilder: (context, index) {
                 final trip = trips[index] as Map<String, dynamic>;
-                return Card(
-                  child: ListTile(
-                    leading: Icon(
-                      trip['trang_thai'] == 'DANG_CHAY'
-                          ? Icons.play_circle
-                          : Icons.directions_bus,
-                      color: trip['trang_thai'] == 'DANG_CHAY'
-                          ? Colors.green
-                          : Colors.teal,
-                    ),
-                    title: Text(_text(trip, 'ten_tuyen')),
-                    subtitle: Text(
-                        '${_text(trip, 'bien_so')} • ${_text(trip, 'chieu')} • ${_text(trip, 'trang_thai')}'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => StaffTripDetailScreen(
-                          tripId: trip['id'] as int,
-                          role: widget.role,
-                        ),
-                      ),
-                    ),
-                  ),
-                );
+                return tripCard(trip);
               },
             );
           },
@@ -430,11 +534,60 @@ class _StaffTripListState extends State<_StaffTripList>
   }
 }
 
+class _CaregiverOverviewCard extends StatelessWidget {
+  const _CaregiverOverviewCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final accent = scheme.brightness == Brightness.light
+        ? AppTheme.caregiverAccent
+        : AppTheme.warmOrangeLight;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 25,
+            backgroundColor: accent.withValues(alpha: .12),
+            child: Icon(Icons.child_care_outlined, color: accent),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Chăm sóc học sinh',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  'Theo dõi an toàn từng lượt đón và trả.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class StaffTripDetailScreen extends StatefulWidget {
   final int tripId;
   final String role;
-  const StaffTripDetailScreen(
-      {super.key, required this.tripId, required this.role});
+  const StaffTripDetailScreen({
+    super.key,
+    required this.tripId,
+    required this.role,
+  });
 
   @override
   State<StaffTripDetailScreen> createState() => _StaffTripDetailScreenState();
@@ -444,11 +597,13 @@ class _StaffTripDetailScreenState extends State<StaffTripDetailScreen>
     with WidgetsBindingObserver {
   late Future<Map<String, dynamic>> _future;
   late final GpsStreamReporter _gps;
+  Timer? _heartbeatTimer;
   bool _busy = false;
   bool _isForeground = true;
   String _tripStatus = '';
   String? _tenTuyen;
   String? _bienSo;
+  int _gpsSequence = 0;
 
   @override
   void initState() {
@@ -456,13 +611,22 @@ class _StaffTripDetailScreenState extends State<StaffTripDetailScreen>
     _gps = GpsStreamReporter(
       openStream: _moDongViTri,
       getPosition: _layViTriHienTai,
-      send: (position) => ApiService.sendGps(
-        widget.tripId,
-        viDo: position.latitude,
-        kinhDo: position.longitude,
-        doChinhXac: position.accuracy,
-        thoiDiemDo: position.recordedAt,
-      ),
+      send: (position) {
+        _gpsSequence += 1;
+        return ApiService.sendGps(
+          widget.tripId,
+          viDo: position.latitude,
+          kinhDo: position.longitude,
+          doChinhXac: position.accuracy,
+          thoiDiemDo: position.recordedAt,
+          tocDo: position.speedMetersPerSecond == null
+              ? null
+              : position.speedMetersPerSecond! * 3.6,
+          huong: position.headingDegrees,
+          clientSeq: _gpsSequence,
+          isMocked: position.isMocked,
+        );
+      },
     );
     WidgetsBinding.instance.addObserver(this);
     _future = _loadDetail();
@@ -471,18 +635,47 @@ class _StaffTripDetailScreenState extends State<StaffTripDetailScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _heartbeatTimer?.cancel();
     _gps.dispose();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isForeground = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.resumed) {
-      _isForeground = true;
       if (widget.role == 'TAI_XE' && _tripStatus == 'DANG_CHAY') {
         _gps.restart();
       }
     }
+  }
+
+  void _capNhatHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+    if (widget.role != 'TAI_XE' || _tripStatus != 'DANG_CHAY') return;
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 15), (_) async {
+      if (!mounted) return;
+      try {
+        final permission = await Geolocator.checkPermission();
+        final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+        final permissionLabel = switch (permission) {
+          LocationPermission.denied => 'denied',
+          LocationPermission.deniedForever => 'deniedForever',
+          LocationPermission.whileInUse => 'whileInUse',
+          LocationPermission.always => 'always',
+          LocationPermission.unableToDetermine => 'unknown',
+        };
+        await ApiService.sendHeartbeat(
+          widget.tripId,
+          appState: _isForeground ? 'foreground' : 'background',
+          locationPermission: permissionLabel,
+          locationService: serviceEnabled,
+        );
+      } catch (_) {
+        // GPS reporter sẽ phản ánh lỗi kết nối; heartbeat không chặn UI.
+      }
+    });
   }
 
   Future<Map<String, dynamic>> _loadDetail() async {
@@ -496,8 +689,11 @@ class _StaffTripDetailScreenState extends State<StaffTripDetailScreen>
         _tripStatus == 'DANG_CHAY' &&
         _isForeground) {
       _gps.start();
+      _capNhatHeartbeat();
     } else {
       _gps.stop();
+      _heartbeatTimer?.cancel();
+      _heartbeatTimer = null;
     }
     return data;
   }
@@ -517,24 +713,23 @@ class _StaffTripDetailScreenState extends State<StaffTripDetailScreen>
     setState(() => _busy = true);
     try {
       await action();
-      if (stopGps) _gps.stop();
+      if (stopGps) {
+        _gps.stop();
+        _heartbeatTimer?.cancel();
+        _heartbeatTimer = null;
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(success), backgroundColor: Colors.green));
+        SnackBar(content: Text(success), backgroundColor: Colors.green),
+      );
       _reload();
       if (openNavigation) {
         await _openNavigation();
       }
     } on SessionExpiredException {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Phiên đăng nhập đã hết hạn')));
-      }
+      if (mounted) showAppError(context, const SessionExpiredException());
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('$e'), backgroundColor: Colors.redAccent));
-      }
+      if (mounted) showAppError(context, e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -575,6 +770,9 @@ class _StaffTripDetailScreenState extends State<StaffTripDetailScreen>
         position.longitude,
         accuracy: position.accuracy,
         recordedAt: position.timestamp.toUtc(),
+        speedMetersPerSecond: position.speed,
+        headingDegrees: position.heading,
+        isMocked: position.isMocked,
       );
     } on GpsPermissionDenied {
       rethrow;
@@ -603,6 +801,9 @@ class _StaffTripDetailScreenState extends State<StaffTripDetailScreen>
         position.longitude,
         accuracy: position.accuracy,
         recordedAt: position.timestamp.toUtc(),
+        speedMetersPerSecond: position.speed,
+        headingDegrees: position.heading,
+        isMocked: position.isMocked,
       ),
     );
   }
@@ -658,10 +859,14 @@ class _StaffTripDetailScreenState extends State<StaffTripDetailScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(_text(trip, 'ten_tuyen'),
-                            style: Theme.of(context).textTheme.titleLarge),
+                        Text(
+                          _text(trip, 'ten_tuyen'),
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
                         const SizedBox(height: 4),
-                        Text('${_text(trip, 'bien_so')} • ${_text(trip, 'chieu')} • $status'),
+                        Text(
+                          '${_text(trip, 'bien_so')} • ${_text(trip, 'chieu')} • $status',
+                        ),
                         const SizedBox(height: 10),
                         if (_busy) const LinearProgressIndicator(),
                         if (isDriver && status == 'CHUA_CHAY')
@@ -672,10 +877,12 @@ class _StaffTripDetailScreenState extends State<StaffTripDetailScreen>
                                   onPressed: _busy
                                       ? null
                                       : () => _run(
-                                            () => ApiService.startTrip(widget.tripId),
-                                            'Đã bắt đầu chuyến',
-                                            openNavigation: true,
+                                          () => ApiService.startTrip(
+                                            widget.tripId,
                                           ),
+                                          'Đã bắt đầu chuyến',
+                                          openNavigation: true,
+                                        ),
                                   icon: const Icon(Icons.play_arrow),
                                   label: const Text('Bắt đầu chuyến'),
                                 ),
@@ -694,10 +901,12 @@ class _StaffTripDetailScreenState extends State<StaffTripDetailScreen>
                                   onPressed: _busy
                                       ? null
                                       : () => _run(
-                                            () => ApiService.finishTrip(widget.tripId),
-                                            'Đã kết thúc chuyến',
-                                            stopGps: true,
+                                          () => ApiService.finishTrip(
+                                            widget.tripId,
                                           ),
+                                          'Đã kết thúc chuyến',
+                                          stopGps: true,
+                                        ),
                                   icon: const Icon(Icons.stop),
                                   label: const Text('Kết thúc chuyến'),
                                 ),
@@ -736,8 +945,10 @@ class _StaffTripDetailScreenState extends State<StaffTripDetailScreen>
                   ),
                 ),
                 const SizedBox(height: 8),
-                Text('Học sinh (${students.length})',
-                    style: Theme.of(context).textTheme.titleMedium),
+                Text(
+                  'Học sinh (${students.length})',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
                 ...students.map((e) {
                   final student = e as Map<String, dynamic>;
                   final boarded = student['da_len_xe'] == true;
@@ -749,17 +960,18 @@ class _StaffTripDetailScreenState extends State<StaffTripDetailScreen>
                         dropped
                             ? Icons.check_circle
                             : boarded
-                                ? Icons.directions_bus
-                                : Icons.person_outline,
+                            ? Icons.directions_bus
+                            : Icons.person_outline,
                         color: dropped
                             ? Colors.green
                             : boarded
-                                ? Colors.orange
-                                : null,
+                            ? Colors.orange
+                            : null,
                       ),
                       title: Text(_text(student, 'ho_ten')),
                       subtitle: Text(
-                          '${_text(student, 'ten_lop')} • ${boarded ? 'Đã lên' : 'Chưa lên'} • ${dropped ? 'Đã xuống' : 'Chưa xuống'}'),
+                        '${_text(student, 'ten_lop')} • ${boarded ? 'Đã lên' : 'Chưa lên'} • ${dropped ? 'Đã xuống' : 'Chưa xuống'}',
+                      ),
                       trailing: isDriver
                           ? null
                           : Row(
@@ -767,29 +979,38 @@ class _StaffTripDetailScreenState extends State<StaffTripDetailScreen>
                               children: [
                                 IconButton(
                                   tooltip: 'Lên xe',
-                                  onPressed: (!boarded && status == 'DANG_CHAY' && stopId is int)
+                                  onPressed:
+                                      (!boarded &&
+                                          status == 'DANG_CHAY' &&
+                                          stopId is int)
                                       ? () => _run(
                                           () => ApiService.submitAttendance(
-                                                widget.tripId,
-                                                hocSinhId: student['id'] as int,
-                                                diemDungId: stopId,
-                                                suKien: 'LEN_XE',
-                                              ),
-                                          'Đã điểm danh lên xe')
+                                            widget.tripId,
+                                            hocSinhId: student['id'] as int,
+                                            diemDungId: stopId,
+                                            suKien: 'LEN_XE',
+                                          ),
+                                          'Đã điểm danh lên xe',
+                                        )
                                       : null,
                                   icon: const Icon(Icons.login),
                                 ),
                                 IconButton(
                                   tooltip: 'Xuống xe',
-                                  onPressed: (boarded && !dropped && status == 'DANG_CHAY' && stopId is int)
+                                  onPressed:
+                                      (boarded &&
+                                          !dropped &&
+                                          status == 'DANG_CHAY' &&
+                                          stopId is int)
                                       ? () => _run(
                                           () => ApiService.submitAttendance(
-                                                widget.tripId,
-                                                hocSinhId: student['id'] as int,
-                                                diemDungId: stopId,
-                                                suKien: 'XUONG_XE',
-                                              ),
-                                          'Đã điểm danh xuống xe')
+                                            widget.tripId,
+                                            hocSinhId: student['id'] as int,
+                                            diemDungId: stopId,
+                                            suKien: 'XUONG_XE',
+                                          ),
+                                          'Đã điểm danh xuống xe',
+                                        )
                                       : null,
                                   icon: const Icon(Icons.logout),
                                 ),
@@ -838,12 +1059,14 @@ class _StaffLeaveScreenState extends State<StaffLeaveScreen> {
     setState(() => _busy = true);
     try {
       await ApiService.submitLeave(
-          tuNgay: _from.text.trim(),
-          denNgay: _to.text.trim(),
-          lyDo: _reason.text.trim().isEmpty ? null : _reason.text.trim());
+        tuNgay: _from.text.trim(),
+        denNgay: _to.text.trim(),
+        lyDo: _reason.text.trim().isEmpty ? null : _reason.text.trim(),
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Đã gửi đơn, trạng thái chờ duyệt')));
+        const SnackBar(content: Text('Đã gửi đơn, trạng thái chờ duyệt')),
+      );
       _from.clear();
       _to.clear();
       _reason.clear();
@@ -851,10 +1074,7 @@ class _StaffLeaveScreenState extends State<StaffLeaveScreen> {
         _future = ApiService.getMyLeaveRequests();
       });
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('$e'), backgroundColor: Colors.redAccent));
-      }
+      if (mounted) showAppError(context, e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -870,29 +1090,36 @@ class _StaffLeaveScreenState extends State<StaffLeaveScreen> {
           Card(
             child: Padding(
               padding: const EdgeInsets.all(12),
-              child: Column(children: [
-                TextField(
+              child: Column(
+                children: [
+                  TextField(
                     controller: _from,
                     decoration: const InputDecoration(
-                        labelText: 'Từ ngày (YYYY-MM-DD)')),
-                const SizedBox(height: 8),
-                TextField(
+                      labelText: 'Từ ngày (YYYY-MM-DD)',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
                     controller: _to,
                     decoration: const InputDecoration(
-                        labelText: 'Đến ngày (YYYY-MM-DD)')),
-                const SizedBox(height: 8),
-                TextField(
-                    controller: _reason,
-                    decoration: const InputDecoration(labelText: 'Lý do')),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: _busy ? null : _submit,
-                    child: Text(_busy ? 'Đang gửi...' : 'Gửi đơn'),
+                      labelText: 'Đến ngày (YYYY-MM-DD)',
+                    ),
                   ),
-                ),
-              ]),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _reason,
+                    decoration: const InputDecoration(labelText: 'Lý do'),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: _busy ? null : _submit,
+                      child: Text(_busy ? 'Đang gửi...' : 'Gửi đơn'),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 10),
@@ -904,9 +1131,10 @@ class _StaffLeaveScreenState extends State<StaffLeaveScreen> {
               }
               if (snapshot.hasError) {
                 return _ErrorRetry(
-                    error: snapshot.error!,
-                    onRetry: () => setState(
-                        () => _future = ApiService.getMyLeaveRequests()));
+                  error: snapshot.error!,
+                  onRetry: () =>
+                      setState(() => _future = ApiService.getMyLeaveRequests()),
+                );
               }
               final items = snapshot.data!;
               if (items.isEmpty) return const Text('Chưa có đơn nghỉ phép');
@@ -917,9 +1145,11 @@ class _StaffLeaveScreenState extends State<StaffLeaveScreen> {
                     child: ListTile(
                       leading: const Icon(Icons.event_busy),
                       title: Text(
-                          '${_text(item, 'tu_ngay')} → ${_text(item, 'den_ngay')}'),
+                        '${_text(item, 'tu_ngay')} → ${_text(item, 'den_ngay')}',
+                      ),
                       subtitle: Text(
-                          '${_text(item, 'trang_thai')} • ${_text(item, 'ly_do', 'Không lý do')}'),
+                        '${_text(item, 'trang_thai')} • ${_text(item, 'ly_do', 'Không lý do')}',
+                      ),
                     ),
                   );
                 }).toList(),
@@ -933,7 +1163,9 @@ class _StaffLeaveScreenState extends State<StaffLeaveScreen> {
 }
 
 class StaffInboxScreen extends StatefulWidget {
-  const StaffInboxScreen({super.key});
+  final int? initialNotificationId;
+
+  const StaffInboxScreen({super.key, this.initialNotificationId});
   @override
   State<StaffInboxScreen> createState() => _StaffInboxScreenState();
 }
@@ -945,6 +1177,7 @@ class _StaffInboxScreenState extends State<StaffInboxScreen>
   final Set<int> _knownNotificationIds = {};
   Timer? _pollTimer;
   bool _loaded = false;
+  bool _initialNotificationOpened = false;
   bool _polling = false;
   bool _pollAgain = false;
   StreamSubscription<Map<String, dynamic>>? _inboxSubscription;
@@ -997,6 +1230,7 @@ class _StaffInboxScreenState extends State<StaffInboxScreen>
       _items = items;
       _loaded = true;
     });
+    _openInitialNotificationIfAvailable();
     for (final item in newItems) {
       final id = int.tryParse(item['id']?.toString() ?? '');
       if (id == null) continue;
@@ -1007,6 +1241,19 @@ class _StaffInboxScreenState extends State<StaffInboxScreen>
         data: item,
       );
     }
+  }
+
+  void _openInitialNotificationIfAvailable() {
+    final targetId = widget.initialNotificationId;
+    if (_initialNotificationOpened || targetId == null) return;
+    final index = _items.indexWhere(
+      (item) => int.tryParse(item['id']?.toString() ?? '') == targetId,
+    );
+    if (index < 0) return;
+    _initialNotificationOpened = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_openDetail(index));
+    });
   }
 
   Future<void> _pollForUpdates() async {
@@ -1029,8 +1276,8 @@ class _StaffInboxScreenState extends State<StaffInboxScreen>
   }
 
   void _reload() => setState(() {
-        _future = _load();
-      });
+    _future = _load();
+  });
 
   Future<void> _openDetail(int index) async {
     final item = _items[index];
@@ -1049,8 +1296,7 @@ class _StaffInboxScreenState extends State<StaffInboxScreen>
         }
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text('$e')));
+          showAppError(context, e);
         }
       }
     }
@@ -1090,8 +1336,9 @@ class _StaffInboxScreenState extends State<StaffInboxScreen>
                 margin: const EdgeInsets.only(bottom: 10),
                 child: ListTile(
                   leading: CircleAvatar(
-                    backgroundColor:
-                        Theme.of(context).colorScheme.primaryContainer,
+                    backgroundColor: Theme.of(context)
+                        .colorScheme
+                        .primaryContainer,
                     child: Icon(
                       Icons.mail_outline_rounded,
                       color: Theme.of(context).colorScheme.onPrimaryContainer,
@@ -1221,17 +1468,21 @@ class _ErrorRetry extends StatelessWidget {
   const _ErrorRetry({required this.error, required this.onRetry});
   @override
   Widget build(BuildContext context) => Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.error_outline, size: 54, color: Colors.redAccent),
-          const SizedBox(height: 8),
-          Text('$error', textAlign: TextAlign.center),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Thử lại')),
-        ]),
-      );
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(Icons.error_outline, size: 54, color: Colors.redAccent),
+        const SizedBox(height: 8),
+        SelectableText(appErrorDescription(error), textAlign: TextAlign.center),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: onRetry,
+          icon: const Icon(Icons.refresh),
+          label: const Text('Thử lại'),
+        ),
+      ],
+    ),
+  );
 }
 
 class _MapButton extends StatelessWidget {
@@ -1240,8 +1491,8 @@ class _MapButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => IconButton.filledTonal(
-        tooltip: 'Mở bản đồ',
-        onPressed: onPressed,
-        icon: const Icon(Icons.map_outlined),
-      );
+    tooltip: 'Mở bản đồ',
+    onPressed: onPressed,
+    icon: const Icon(Icons.map_outlined),
+  );
 }

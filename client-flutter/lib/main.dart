@@ -17,6 +17,16 @@ import 'theme/app_theme.dart';
 
 final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
 void Function(Map<String, dynamic> data)? _notificationTapHandler;
+Map<String, dynamic>? _pendingNotificationBeforeApp;
+
+void _dispatchNotificationTap(Map<String, dynamic> data) {
+  final handler = _notificationTapHandler;
+  if (handler == null) {
+    _pendingNotificationBeforeApp = Map<String, dynamic>.from(data);
+    return;
+  }
+  handler(data);
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,7 +36,7 @@ Future<void> main() async {
     ungDung: 'CLIENT',
     register: ApiService.registerNotificationDevice,
     unregister: ApiService.removeNotificationDevice,
-    onOpen: (data) => _notificationTapHandler?.call(data),
+    onOpen: _dispatchNotificationTap,
   );
   runApp(const BusCareParentApp());
 }
@@ -40,13 +50,15 @@ class BusCareParentApp extends StatefulWidget {
 
 class _BusCareParentAppState extends State<BusCareParentApp>
     with WidgetsBindingObserver {
-  ThemeMode _themeMode = ThemeMode.light;
+  ThemeMode _themeMode = ThemeMode.system;
   bool _checkingSession = true;
   bool _loggedIn = false;
+  bool _handlingSessionExpired = false;
   String? _vaiTro;
   Timer? _heartbeat;
   bool _isForeground = true;
   InboxRealtimeSocket? _inboxSocket;
+  Map<String, dynamic>? _queuedNotificationData;
 
   @override
   void initState() {
@@ -54,6 +66,9 @@ class _BusCareParentAppState extends State<BusCareParentApp>
     WidgetsBinding.instance.addObserver(this);
     ApiService.onSessionExpired = _handleSessionExpired;
     _notificationTapHandler = _handleNotificationTap;
+    final pending = _pendingNotificationBeforeApp;
+    _pendingNotificationBeforeApp = null;
+    if (pending != null) _handleNotificationTap(pending);
     _heartbeat = Timer.periodic(const Duration(seconds: 30), (_) {
       if (_loggedIn && _isForeground) {
         SessionStore().markActive();
@@ -88,11 +103,20 @@ class _BusCareParentAppState extends State<BusCareParentApp>
   }
 
   Future<void> _handleSessionExpired() async {
-    _stopRealtime();
-    await NotificationService.instance.unregisterDevice();
-    await ApiService.logout(keepRemembered: true);
-    if (!mounted) return;
-    setState(() => _loggedIn = false);
+    if (_handlingSessionExpired) return;
+    _handlingSessionExpired = true;
+    try {
+      _stopRealtime();
+      await NotificationService.instance.unregisterDevice();
+      await ApiService.logout(keepRemembered: true);
+      if (!mounted) return;
+      setState(() {
+        _loggedIn = false;
+        _vaiTro = null;
+      });
+    } finally {
+      _handlingSessionExpired = false;
+    }
   }
 
   Future<void> _checkIdle() async {
@@ -113,7 +137,19 @@ class _BusCareParentAppState extends State<BusCareParentApp>
   }
 
   Future<void> _initApp() async {
-    final savedTheme = await ApiService.readThemeMode();
+    var savedTheme = ThemeMode.system;
+    try {
+      savedTheme = await ThemePreference.load();
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'BusCare theme settings',
+          context: ErrorDescription('while restoring the theme preference'),
+        ),
+      );
+    }
     final hasToken = await ApiService.hasToken();
     bool sessionValid = false;
     if (hasToken) {
@@ -153,12 +189,13 @@ class _BusCareParentAppState extends State<BusCareParentApp>
     }
     if (!mounted) return;
     setState(() {
-      if (savedTheme == 'dark') _themeMode = ThemeMode.dark;
+      _themeMode = savedTheme;
       _loggedIn = sessionValid;
       _checkingSession = false;
     });
     if (sessionValid) {
       _startRealtime();
+      _flushQueuedNotificationTap();
       await _setupPush();
     }
   }
@@ -180,12 +217,9 @@ class _BusCareParentAppState extends State<BusCareParentApp>
     }
   }
 
-  Future<void> _toggleTheme() async {
-    final next = _themeMode == ThemeMode.dark
-        ? ThemeMode.light
-        : ThemeMode.dark;
-    setState(() => _themeMode = next);
-    await ApiService.saveThemeMode(next == ThemeMode.dark ? 'dark' : 'light');
+  Future<void> _setThemeMode(ThemeMode next) async {
+    await ThemePreference.save(next);
+    if (mounted) setState(() => _themeMode = next);
   }
 
   Future<void> _setupPush() async {
@@ -199,23 +233,43 @@ class _BusCareParentAppState extends State<BusCareParentApp>
   }
 
   void _handleNotificationTap(Map<String, dynamic> data) {
-    if (!_loggedIn) return;
+    if (!_loggedIn) {
+      _queuedNotificationData = Map<String, dynamic>.from(data);
+      return;
+    }
     final navigator = _navigatorKey.currentState;
-    if (navigator == null) return;
+    if (navigator == null) {
+      _queuedNotificationData = Map<String, dynamic>.from(data);
+      return;
+    }
+    final notificationId = notificationIdFromData(data);
     if (_vaiTro == 'TAI_XE' || _vaiTro == 'BAO_MAU') {
       navigator.push(
-        MaterialPageRoute(builder: (_) => const StaffInboxScreen()),
+        MaterialPageRoute(
+          builder: (_) =>
+              StaffInboxScreen(initialNotificationId: notificationId),
+        ),
       );
     } else if (_vaiTro == 'PHU_HUYNH') {
       navigator.push(
         MaterialPageRoute(
           builder: (_) => NotificationsScreen(
             isActive: true,
+            initialNotificationId: notificationId,
             onSessionExpired: _handleSessionExpired,
           ),
         ),
       );
     }
+  }
+
+  void _flushQueuedNotificationTap() {
+    final data = _queuedNotificationData;
+    if (!_loggedIn || data == null) return;
+    _queuedNotificationData = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _handleNotificationTap(data);
+    });
   }
 
   Future<void> _logout() async {
@@ -277,6 +331,7 @@ class _BusCareParentAppState extends State<BusCareParentApp>
                     _loggedIn = true;
                   });
                   _startRealtime();
+                  _flushQueuedNotificationTap();
                   await _setupPush();
                 },
               ),
@@ -288,6 +343,8 @@ class _BusCareParentAppState extends State<BusCareParentApp>
     if (_vaiTro == 'TAI_XE') {
       return DriverHomeScreen(
         key: const ValueKey('driver'),
+        themeMode: _themeMode,
+        onThemeModeChanged: _setThemeMode,
         onLogout: () async {
           await _logout();
         },
@@ -296,6 +353,8 @@ class _BusCareParentAppState extends State<BusCareParentApp>
     if (_vaiTro == 'BAO_MAU') {
       return CaregiverHomeScreen(
         key: const ValueKey('caregiver'),
+        themeMode: _themeMode,
+        onThemeModeChanged: _setThemeMode,
         onLogout: () async {
           await _logout();
         },
@@ -303,8 +362,8 @@ class _BusCareParentAppState extends State<BusCareParentApp>
     }
     return HomeScreen(
       key: const ValueKey('home'),
-      isDark: _themeMode == ThemeMode.dark,
-      onToggleTheme: _toggleTheme,
+      themeMode: _themeMode,
+      onThemeModeChanged: _setThemeMode,
       onLogout: () => setState(() => _loggedIn = false),
     );
   }

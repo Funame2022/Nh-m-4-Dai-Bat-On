@@ -59,6 +59,10 @@ void main() {
         expect(find.text('ĐĂNG NHẬP'), findsOneWidget);
         expect(find.text('Đang đăng nhập…'), findsNothing);
         expect(find.text('Email hoặc mật khẩu không đúng.'), findsOneWidget);
+        expect(
+          find.text('HTTP 401 · Mã lỗi: SAI_THONG_TIN_DANG_NHAP'),
+          findsOneWidget,
+        );
 
         await tester.enterText(
           find.byType(TextFormField).at(0),

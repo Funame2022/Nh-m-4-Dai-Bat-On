@@ -47,7 +47,12 @@ beforeEach(() => {
 });
 
 function token(id, vaiTro) {
-  return jwt.sign({ id, vaiTro }, process.env.JWT_SECRET, { expiresIn: '1h' });
+  return jwt.sign({
+    id,
+    vaiTro,
+    authVersion: 0,
+    sid: '11111111-1111-4111-8111-111111111111',
+  }, process.env.JWT_SECRET, { expiresIn: '1h' });
 }
 
 async function goi(duongDan, { method = 'GET', id = 10, vaiTro = 'TAI_XE' } = {}) {

@@ -92,6 +92,12 @@ require.cache[duongDanDb] = {
       }
       cacTruyVan.push({ sql, params });
       if (/SELECT 1 FROM chuyen_di cd/.test(sql)) return Promise.resolve({ rows: [{ id: 7 }] });
+      if (/SELECT \* FROM chuyen_di WHERE id = \$1/.test(sql)) {
+        return Promise.resolve({ rows: [{ id: 7, tuyen_id: 2, cau_hinh_chot: null }] });
+      }
+      if (/SELECT 'TAI_XE' AS vai_tro/.test(sql)) {
+        return Promise.resolve({ rows: [{ vai_tro: 'TAI_XE', nguoi_dung_id: 10 }] });
+      }
       if (/FROM phien_ban_tuyen/.test(sql) && /trang_thai = 'HIEU_LUC'/.test(sql)) {
         return Promise.resolve({ rows: [{ ...activeVersion }] });
       }
@@ -135,7 +141,12 @@ beforeEach(() => {
 
 function token(vaiTro = 'TAI_XE') {
   return jwt.sign(
-    { id: 10, vaiTro, authVersion: 0 },
+    {
+      id: 10,
+      vaiTro,
+      authVersion: 0,
+      sid: '11111111-1111-4111-8111-111111111111',
+    },
     process.env.JWT_SECRET,
     { expiresIn: '1h' },
   );

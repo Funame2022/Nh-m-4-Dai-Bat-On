@@ -24,7 +24,12 @@ require.cache[duongDanDb] = {
 };
 
 const quanLyRouter = require('../src/routes/quanLy');
-const token = jwt.sign({ id: 1, vaiTro: 'QUAN_LY' }, process.env.JWT_SECRET, { expiresIn: '1h' });
+const token = jwt.sign({
+  id: 1,
+  vaiTro: 'QUAN_LY',
+  authVersion: 0,
+  sid: '11111111-1111-4111-8111-111111111111',
+}, process.env.JWT_SECRET, { expiresIn: '1h' });
 let server;
 let baseUrl;
 

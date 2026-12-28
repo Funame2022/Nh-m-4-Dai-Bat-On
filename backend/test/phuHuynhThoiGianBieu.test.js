@@ -57,7 +57,12 @@ require.cache[duongDanDb] = {
 };
 
 const phuHuynhRouter = require('../src/routes/phuHuynh');
-const token = jwt.sign({ id: 4, vaiTro: 'PHU_HUYNH' }, process.env.JWT_SECRET, {
+const token = jwt.sign({
+  id: 4,
+  vaiTro: 'PHU_HUYNH',
+  authVersion: 0,
+  sid: '11111111-1111-4111-8111-111111111111',
+}, process.env.JWT_SECRET, {
   expiresIn: '1h',
 });
 let server;

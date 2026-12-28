@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:buscare_admin/screens/login_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -68,6 +68,10 @@ void main() {
       await tester.pump();
 
       expect(find.text('Email hoặc mật khẩu không đúng.'), findsOneWidget);
+      expect(
+        find.text('HTTP 401 · Mã lỗi: SAI_THONG_TIN_DANG_NHAP'),
+        findsOneWidget,
+      );
       expect(find.text('Đang đăng nhập...'), findsNothing);
 
       await tester.enterText(

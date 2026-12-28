@@ -46,20 +46,22 @@ void main() {
     expect(jsonDecode(loginRequest.body)['ungDung'], 'CLIENT');
   });
 
-  test('login báo lỗi kết nối riêng, không nhầm thành lỗi thông tin đăng nhập',
-      () async {
-    final client = MockClient((_) async {
-      throw http.ClientException('offline');
-    });
-    addTearDown(client.close);
+  test(
+    'login báo lỗi kết nối riêng, không nhầm thành lỗi thông tin đăng nhập',
+    () async {
+      final client = MockClient((_) async {
+        throw http.ClientException('offline');
+      });
+      addTearDown(client.close);
 
-    final result = await http.runWithClient(
-      () => ApiService.login('staff@example.com', 'password123'),
-      () => client,
-    );
+      final result = await http.runWithClient(
+        () => ApiService.login('staff@example.com', 'password123'),
+        () => client,
+      );
 
-    expect(result['ok'], isFalse);
-    expect(result['maLoi'], 'KHONG_KET_NOI');
-    expect(result['loi'], contains('Không thể kết nối'));
-  });
+      expect(result['ok'], isFalse);
+      expect(result['maLoi'], 'KHONG_KET_NOI');
+      expect(result['loi'], contains('Không thể kết nối'));
+    },
+  );
 }

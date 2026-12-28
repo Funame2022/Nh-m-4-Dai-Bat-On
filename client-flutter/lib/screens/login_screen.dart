@@ -21,6 +21,7 @@ class _LoginScreenState extends State<LoginScreen>
   bool _isLoading = false;
   bool _obscurePassword = true;
   String? _loginError;
+  String? _loginErrorMetadata;
 
   late final AnimationController _busCtrl;
   late final AnimationController _entryCtrl;
@@ -46,9 +47,6 @@ class _LoginScreenState extends State<LoginScreen>
     if (_emailController.text.isEmpty) {
       _emailController.text = saved.email;
     }
-    if (_passwordController.text.isEmpty && saved.password.isNotEmpty) {
-      _passwordController.text = saved.password;
-    }
   }
 
   @override
@@ -68,6 +66,7 @@ class _LoginScreenState extends State<LoginScreen>
     setState(() {
       _isLoading = true;
       _loginError = null;
+      _loginErrorMetadata = null;
     });
 
     try {
@@ -81,12 +80,19 @@ class _LoginScreenState extends State<LoginScreen>
       } else {
         setState(() {
           _loginError = result['loi']?.toString() ?? 'Đăng nhập thất bại';
+          final metadata = <String>[
+            if (result['httpStatus'] != null) 'HTTP ${result['httpStatus']}',
+            if (result['maLoi']?.toString().trim().isNotEmpty == true)
+              'Mã lỗi: ${result['maLoi']}',
+          ];
+          _loginErrorMetadata = metadata.isEmpty ? null : metadata.join(' · ');
         });
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         setState(() {
           _loginError = 'Không thể đăng nhập lúc này. Vui lòng thử lại.';
+          _loginErrorMetadata = 'Loại lỗi: ${error.runtimeType}';
         });
       }
     } finally {
@@ -95,7 +101,12 @@ class _LoginScreenState extends State<LoginScreen>
   }
 
   void _clearLoginError() {
-    if (_loginError != null) setState(() => _loginError = null);
+    if (_loginError != null) {
+      setState(() {
+        _loginError = null;
+        _loginErrorMetadata = null;
+      });
+    }
   }
 
   void _showInfoDialog(String title, String body) {
@@ -165,12 +176,13 @@ class _LoginScreenState extends State<LoginScreen>
                       ),
                     ),
                     IconButton(
+                      tooltip: 'Thông tin ứng dụng',
                       onPressed: () => _showInfoDialog(
                         'BusCare Phụ Huynh',
                         'Hệ thống theo dõi xe đưa đón học sinh — Đề tài 07 (Nhóm 09).',
                       ),
                       icon: const Icon(
-                        Icons.notifications_none_rounded,
+                        Icons.info_outline_rounded,
                         color: Colors.white,
                       ),
                     ),
@@ -242,7 +254,7 @@ class _LoginScreenState extends State<LoginScreen>
                                         ),
                                       ),
                                       Text(
-                                        'Theo dõi hành trình an toàn cho bé',
+                                        'Theo dõi hành trình\nan toàn cho bé',
                                         style: TextStyle(
                                           color: Colors.white70,
                                           fontSize: 12,
@@ -289,7 +301,7 @@ class _LoginScreenState extends State<LoginScreen>
                                         color: Colors.black87,
                                       ),
                                       decoration: InputDecoration(
-                                        hintText: 'Nhập email phụ huynh',
+                                        hintText: 'Email phụ huynh',
                                         prefixIcon: const Icon(
                                           Icons.email_outlined,
                                           color: AppTheme.emerald,
@@ -386,13 +398,37 @@ class _LoginScreenState extends State<LoginScreen>
                                               ),
                                               const SizedBox(width: 8),
                                               Expanded(
-                                                child: Text(
-                                                  _loginError!,
-                                                  style: TextStyle(
-                                                    color: Theme.of(context)
-                                                        .colorScheme
-                                                        .onErrorContainer,
-                                                  ),
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      _loginError!,
+                                                      style: TextStyle(
+                                                        color: Theme.of(context)
+                                                            .colorScheme
+                                                            .onErrorContainer,
+                                                      ),
+                                                    ),
+                                                    if (_loginErrorMetadata
+                                                            ?.isNotEmpty ==
+                                                        true) ...[
+                                                      const SizedBox(height: 4),
+                                                      Text(
+                                                        _loginErrorMetadata!,
+                                                        style: TextStyle(
+                                                          color:
+                                                              Theme.of(context)
+                                                                  .colorScheme
+                                                                  .onErrorContainer
+                                                                  .withValues(
+                                                                    alpha: 0.8,
+                                                                  ),
+                                                          fontSize: 12,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ],
                                                 ),
                                               ),
                                             ],

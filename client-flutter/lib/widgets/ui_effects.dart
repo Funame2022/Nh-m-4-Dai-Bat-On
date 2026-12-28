@@ -1,6 +1,185 @@
 import 'package:flutter/material.dart';
 
+import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+
+OverlayEntry? _activeAppErrorEntry;
+
+void showAppError(BuildContext context, Object error, {String? title}) {
+  final overlay = Overlay.of(context, rootOverlay: true);
+  final previous = _activeAppErrorEntry;
+  if (previous != null) {
+    previous.remove();
+    previous.dispose();
+  }
+
+  final details = _appErrorDetails(error, title);
+  late final OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (_) => _AppErrorNotice(
+      title: details.title,
+      message: details.message,
+      metadata: details.metadata,
+      onDismiss: () {
+        if (!identical(_activeAppErrorEntry, entry)) return;
+        entry.remove();
+        entry.dispose();
+        _activeAppErrorEntry = null;
+      },
+    ),
+  );
+  _activeAppErrorEntry = entry;
+  overlay.insert(entry);
+}
+
+({String title, String message, List<String> metadata}) _appErrorDetails(
+  Object error,
+  String? titleOverride,
+) {
+  final title = switch (error) {
+    SessionExpiredException() => 'Phiên đăng nhập đã hết hạn',
+    ApiException(code: 'HET_THOI_GIAN') => 'Máy chủ phản hồi quá lâu',
+    ApiException(code: 'KHONG_KET_NOI') => 'Không thể kết nối máy chủ',
+    ApiException(code: 'PHAN_HOI_KHONG_HOP_LE') =>
+      'Phản hồi máy chủ không hợp lệ',
+    ApiException(code: 'LOI_CLIENT') => 'Không thể gửi yêu cầu',
+    ApiException(statusCode: 400) => 'Dữ liệu chưa hợp lệ',
+    ApiException(statusCode: 401) => 'Phiên đăng nhập không hợp lệ',
+    ApiException(statusCode: 403) => 'Không có quyền thực hiện',
+    ApiException(statusCode: 404) => 'Không tìm thấy dữ liệu',
+    ApiException(statusCode: 409) => 'Dữ liệu đang xung đột',
+    ApiException(statusCode: final status)
+        when status != null && status >= 500 =>
+      'Máy chủ gặp sự cố',
+    String() => 'Cần kiểm tra thông tin',
+    _ => 'Không thể hoàn thành thao tác',
+  };
+  final message = switch (error) {
+    ApiException(:final message) =>
+      message.trim().isEmpty
+          ? 'Đã xảy ra lỗi. Vui lòng thử lại.'
+          : message.trim(),
+    SessionExpiredException(:final message) => message,
+    _ =>
+      error.toString().trim().isEmpty
+          ? 'Vui lòng thử lại.'
+          : error.toString().trim(),
+  };
+  return (
+    title: titleOverride ?? title,
+    message: message,
+    metadata: [
+      if (error case ApiException(:final statusCode?)) 'HTTP $statusCode',
+      if (error case ApiException(:final code?) when code.trim().isNotEmpty)
+        'Mã lỗi: ${code.trim()}',
+      if (error is! String &&
+          error is! ApiException &&
+          error is! SessionExpiredException)
+        'Loại lỗi: ${error.runtimeType}',
+    ],
+  );
+}
+
+String appErrorDescription(Object error) {
+  final details = _appErrorDetails(error, null);
+  return [details.message, ...details.metadata].join('\n');
+}
+
+class _AppErrorNotice extends StatelessWidget {
+  final String title;
+  final String message;
+  final List<String> metadata;
+  final VoidCallback onDismiss;
+
+  const _AppErrorNotice({
+    required this.title,
+    required this.message,
+    required this.metadata,
+    required this.onDismiss,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.42;
+    return Positioned(
+      top: 0,
+      left: 12,
+      right: 12,
+      child: SafeArea(
+        bottom: false,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: 560, maxHeight: maxHeight),
+            child: Material(
+              key: const ValueKey('app-error-notice'),
+              elevation: 18,
+              color: scheme.errorContainer,
+              borderRadius: BorderRadius.circular(16),
+              child: Semantics(
+                liveRegion: true,
+                container: true,
+                label: '$title. $message ${metadata.join('. ')}',
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.error_outline_rounded,
+                        color: scheme.onErrorContainer,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              title,
+                              style: TextStyle(
+                                color: scheme.onErrorContainer,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            SelectableText(
+                              message,
+                              style: TextStyle(color: scheme.onErrorContainer),
+                            ),
+                            if (metadata.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                metadata.join(' · '),
+                                style: TextStyle(
+                                  color: scheme.onErrorContainer.withValues(
+                                    alpha: 0.8,
+                                  ),
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Đóng thông báo lỗi',
+                        onPressed: onDismiss,
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(Icons.close, color: scheme.onErrorContainer),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Hiệu ứng Shimmer Skeleton lấp lánh khi đang tải dữ liệu
 class ShimmerListPlaceholder extends StatefulWidget {

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../services/api_service.dart';
 import 'common.dart';
@@ -39,7 +39,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return RefreshIndicator(
       onRefresh: () {
         _reload();
-        return finishRefresh(_future);
+        return finishRefresh(context, _future);
       },
       child: FutureBuilder<List<dynamic>>(
         future: _future,
@@ -62,10 +62,51 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   : 2;
               final cardWidth =
                   (constraints.maxWidth - 32 - 10 * (columns - 1)) / columns;
+              final scheme = Theme.of(context).colorScheme;
               return ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(16),
                 children: [
+                  Card(
+                    color: scheme.primaryContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 25,
+                            backgroundColor: scheme.primary.withValues(
+                              alpha: .12,
+                            ),
+                            child: Icon(
+                              Icons.analytics_outlined,
+                              color: scheme.primary,
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Điều hành vận hành',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium,
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  'Tổng quan hoạt động trong ngày',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   Text(
                     'Tổng quan hôm nay',
                     style: Theme.of(context).textTheme.titleLarge,
@@ -186,7 +227,15 @@ class _StatCard extends StatelessWidget {
                   '${value ?? 0}',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
-                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(
+                  label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    height: 1.15,
+                  ),
+                ),
               ],
             ),
           ),

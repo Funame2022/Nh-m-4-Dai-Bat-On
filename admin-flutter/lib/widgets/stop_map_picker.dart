@@ -1,17 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../services/api_service.dart';
 import '../services/goong_map_config.dart';
 
 const LatLng hcmCenter = LatLng(10.7769, 106.7009);
-
-String _hexColor(Color color) {
-  final rgb = color.toARGB32() & 0xFFFFFF;
-  return '#${rgb.toRadixString(16).padLeft(6, '0').toUpperCase()}';
-}
 
 class StopMapSelection {
   final LatLng position;
@@ -335,6 +330,7 @@ class _StopMapPickerPageState extends State<_StopMapPickerPage> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final canConfirm = _selected != null && !_locating;
     final trangThaiViTri = _locating
         ? 'Đang xác định địa chỉ…'
@@ -401,35 +397,6 @@ class _StopMapPickerPageState extends State<_StopMapPickerPage> {
                   style: TextStyle(color: colors.error, fontSize: 12),
                 ),
               ),
-            if (_suggestions.isNotEmpty)
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 220),
-                child: Material(
-                  elevation: 2,
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: _suggestions.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final item = _suggestions[index];
-                      final text = item['text']?.toString() ?? '';
-                      final placeId = item['placeId']?.toString() ?? '';
-                      return ListTile(
-                        dense: true,
-                        leading: const Icon(Icons.place_outlined),
-                        title: Text(
-                          text,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        onTap: placeId.isEmpty
-                            ? null
-                            : () => _choosePlaceId(placeId),
-                      );
-                    },
-                  ),
-                ),
-              ),
             Expanded(
               child: Stack(
                 children: [
@@ -493,246 +460,101 @@ class _StopMapPickerPageState extends State<_StopMapPickerPage> {
                       ),
                     ),
                   ),
+                  if (_suggestions.isNotEmpty)
+                    Positioned(
+                      left: 12,
+                      right: 64,
+                      top: 12,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) => ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: constraints.maxHeight < 220
+                                ? constraints.maxHeight
+                                : 220,
+                          ),
+                          child: Material(
+                            elevation: 2,
+                            child: ListView.separated(
+                              shrinkWrap: true,
+                              itemCount: _suggestions.length,
+                              separatorBuilder: (_, _) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (context, index) {
+                                final item = _suggestions[index];
+                                final text = item['text']?.toString() ?? '';
+                                final placeId =
+                                    item['placeId']?.toString() ?? '';
+                                return ListTile(
+                                  dense: true,
+                                  leading: const Icon(Icons.place_outlined),
+                                  title: Text(
+                                    text,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  onTap: placeId.isEmpty
+                                      ? null
+                                      : () => _choosePlaceId(placeId),
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
-            Material(
-              elevation: 8,
-              color: colors.surface,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(Icons.location_on_outlined, color: colors.primary),
-                        const SizedBox(width: 8),
-                        Expanded(
+            if (!keyboardOpen)
+              Material(
+                elevation: 8,
+                color: colors.surface,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.location_on_outlined,
+                            color: colors.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              trangThaiViTri,
+                              key: const ValueKey('selected-stop-address'),
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: colors.onSurfaceVariant),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_locationError != null && _address != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4, left: 32),
                           child: Text(
-                            trangThaiViTri,
-                            key: const ValueKey('selected-stop-address'),
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: colors.onSurfaceVariant),
+                            _locationError!,
+                            style: TextStyle(color: colors.error, fontSize: 12),
                           ),
                         ),
-                      ],
-                    ),
-                    if (_locationError != null && _address != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4, left: 32),
-                        child: Text(
-                          _locationError!,
-                          style: TextStyle(color: colors.error, fontSize: 12),
-                        ),
-                      ),
-                    const SizedBox(height: 10),
-                    FilledButton.icon(
-                      onPressed: canConfirm ? _confirm : null,
-                      icon: const Icon(Icons.check),
-                      label: const Text('Dùng vị trí này'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-Future<void> showRouteStopsMap(BuildContext context, List<dynamic> stops) {
-  return showDialog<void>(
-    context: context,
-    builder: (_) => _RouteStopsMapDialog(stops: stops),
-  );
-}
-
-class _RouteStopsMapDialog extends StatefulWidget {
-  final List<dynamic> stops;
-  const _RouteStopsMapDialog({required this.stops});
-
-  @override
-  State<_RouteStopsMapDialog> createState() => _RouteStopsMapDialogState();
-}
-
-class _RouteStopsMapDialogState extends State<_RouteStopsMapDialog> {
-  MapLibreMapController? _controller;
-  final Map<String, String> _circleLabels = {};
-  String? _selectedStopName;
-  late final List<LatLng> _points;
-  late final List<String> _names;
-
-  @override
-  void initState() {
-    super.initState();
-    final points = <LatLng>[];
-    final names = <String>[];
-    for (var i = 0; i < widget.stops.length; i++) {
-      final raw = widget.stops[i];
-      if (raw is! Map) continue;
-      final item = Map<String, dynamic>.from(raw);
-      final lat = double.tryParse(item['vi_do']?.toString() ?? '');
-      final lng = double.tryParse(item['kinh_do']?.toString() ?? '');
-      if (lat == null || lng == null) continue;
-      points.add(LatLng(lat, lng));
-      names.add(
-        item['ten']?.toString().trim().isNotEmpty == true
-            ? item['ten'].toString().trim()
-            : 'Điểm ${points.length}',
-      );
-    }
-    _points = points;
-    _names = names;
-  }
-
-  Future<void> _drawStops() async {
-    final controller = _controller;
-    if (!mounted || controller == null) return;
-    try {
-      final color = _hexColor(Theme.of(context).colorScheme.primary);
-      if (_points.length > 1) {
-        await controller.addLine(
-          LineOptions(
-            geometry: _points,
-            lineColor: color,
-            lineWidth: 4,
-            lineJoin: 'round',
-          ),
-        );
-      }
-      for (var i = 0; i < _points.length; i++) {
-        final circle = await controller.addCircle(
-          CircleOptions(
-            geometry: _points[i],
-            circleRadius: 9,
-            circleColor: color,
-            circleStrokeColor: '#FFFFFF',
-            circleStrokeWidth: 2,
-          ),
-        );
-        _circleLabels[circle.id] = _names[i];
-      }
-    } catch (_) {
-      // Bản đồ có thể đã đóng hoặc style chưa sẵn sàng.
-    }
-  }
-
-  Future<void> _zoomBy(double delta) async {
-    final controller = _controller;
-    if (controller == null) return;
-    await controller.animateCamera(CameraUpdate.zoomBy(delta));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final center = _points.isEmpty ? hcmCenter : _points.first;
-    return AlertDialog(
-      title: const Text('Bản đồ tuyến'),
-      content: SizedBox(
-        width: 420,
-        height: 400,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: Stack(
-            children: [
-              if (GoongMapConfig.isConfigured)
-                MapLibreMap(
-                  styleString: GoongMapConfig.styleUrl,
-                  initialCameraPosition: CameraPosition(
-                    target: center,
-                    zoom: 13,
-                  ),
-                  onMapCreated: (controller) {
-                    _controller = controller;
-                    controller.onCircleTapped.add((circle) {
-                      final name = _circleLabels[circle.id];
-                      if (name != null && mounted) {
-                        setState(() => _selectedStopName = name);
-                      }
-                    });
-                  },
-                  onStyleLoadedCallback: _drawStops,
-                  zoomGesturesEnabled: true,
-                  scrollGesturesEnabled: true,
-                  rotateGesturesEnabled: true,
-                  tiltGesturesEnabled: true,
-                  compassEnabled: true,
-                  myLocationEnabled: false,
-                )
-              else
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      'Chưa cấu hình Goong Maptiles Key để hiển thị bản đồ.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: colors.onSurfaceVariant),
-                    ),
-                  ),
-                ),
-              if (_selectedStopName != null)
-                Positioned(
-                  left: 8,
-                  right: 8,
-                  top: 8,
-                  child: Material(
-                    elevation: 3,
-                    borderRadius: BorderRadius.circular(8),
-                    color: colors.surface,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      child: Text(
-                        _selectedStopName!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                ),
-              Positioned(
-                right: 10,
-                top: 10,
-                child: Material(
-                  elevation: 3,
-                  borderRadius: BorderRadius.circular(8),
-                  color: colors.surface,
-                  child: Column(
-                    children: [
-                      IconButton(
-                        tooltip: 'Phóng to bản đồ',
-                        onPressed: () => _zoomBy(1),
-                        icon: const Icon(Icons.add),
-                      ),
-                      const Divider(height: 1),
-                      IconButton(
-                        tooltip: 'Thu nhỏ bản đồ',
-                        onPressed: () => _zoomBy(-1),
-                        icon: const Icon(Icons.remove),
+                      const SizedBox(height: 10),
+                      FilledButton.icon(
+                        onPressed: canConfirm ? _confirm : null,
+                        icon: const Icon(Icons.check),
+                        label: const Text('Dùng vị trí này'),
                       ),
                     ],
                   ),
                 ),
               ),
-            ],
-          ),
+          ],
         ),
       ),
-      actions: [
-        FilledButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Đóng'),
-        ),
-      ],
     );
   }
 }

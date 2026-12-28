@@ -5,21 +5,27 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../services/api_service.dart';
+import 'login_history_screen.dart';
 import '../theme/app_theme.dart';
 import '../widgets/city_bus_banner.dart';
+import '../widgets/ui_effects.dart';
 
 /// Màn hình Tài khoản — Tối ưu cache ảnh avatar + sửa lỗi crash đổi tên/mật khẩu
 class ProfileScreen extends StatefulWidget {
-  final bool isDark;
-  final Future<void> Function() onToggleTheme;
+  final ThemeMode themeMode;
+  final Future<void> Function(ThemeMode)? onThemeModeChanged;
+  final bool? isDark;
+  final Future<void> Function()? onToggleTheme;
   final VoidCallback onLogout;
   final Future<void> Function() onSessionExpired;
   final VoidCallback? onProfileChanged;
 
   const ProfileScreen({
     super.key,
-    required this.isDark,
-    required this.onToggleTheme,
+    this.themeMode = ThemeMode.system,
+    this.onThemeModeChanged,
+    this.isDark,
+    this.onToggleTheme,
     required this.onLogout,
     required this.onSessionExpired,
     this.onProfileChanged,
@@ -80,14 +86,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Không thể chọn ảnh trên thiết bị này'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      showAppError(context, error, title: 'Không thể cập nhật ảnh đại diện');
     }
   }
 
@@ -165,6 +166,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  Future<void> _openThemeSettings() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => ThemeModeSettingsScreen(
+        mode: widget.themeMode,
+        onChanged: (mode) async {
+          final onChanged = widget.onThemeModeChanged;
+          if (onChanged != null) {
+            await onChanged(mode);
+            return;
+          }
+          final toggleTheme = widget.onToggleTheme;
+          if (mode != ThemeMode.system &&
+              toggleTheme != null &&
+              ((mode == ThemeMode.dark) != (widget.isDark ?? false))) {
+            await toggleTheme();
+          }
+        },
+      ),
+    ),
+  );
+
   Future<void> _showEditNameDialog() async {
     final newName = await showDialog<String>(
       context: context,
@@ -199,15 +221,39 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
 
     if (changed == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Đã đổi mật khẩu thành công'),
-          backgroundColor: AppTheme.emerald,
-          behavior: SnackBarBehavior.floating,
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => AlertDialog(
+          title: const Text('Đổi mật khẩu thành công'),
+          content: const Text(
+            'Vì lý do bảo mật, các phiên đăng nhập trên mọi thiết bị đã kết thúc. '
+            'Hãy đăng nhập lại bằng mật khẩu mới.',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Về đăng nhập'),
+            ),
+          ],
         ),
       );
+      await ApiService.logout();
+      if (mounted) widget.onLogout();
     }
   }
+
+  Future<void> _openLoginHistory() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => LoginHistoryScreen(
+        onLogout: () async {
+          await ApiService.logout();
+          widget.onLogout();
+        },
+        onSessionExpired: widget.onSessionExpired,
+      ),
+    ),
+  );
 
   Future<void> _logout() async {
     final confirmed = await showDialog<bool>(
@@ -413,14 +459,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         onTap: _showChangePasswordDialog,
                       ),
                       const Divider(height: 1),
-                      SwitchListTile(
-                        secondary: Icon(
-                          Icons.dark_mode_outlined,
+                      ListTile(
+                        leading: const Icon(
+                          Icons.devices_rounded,
+                          color: AppTheme.emerald,
+                        ),
+                        title: const Text('Lịch sử đăng nhập và thiết bị'),
+                        subtitle: const Text(
+                          'Xem hoạt động gần đây hoặc đăng xuất mọi thiết bị',
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: _openLoginHistory,
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: Icon(
+                          Icons.palette_outlined,
                           color: scheme.primary,
                         ),
-                        title: const Text('Giao diện tối (Dark Mode)'),
-                        value: widget.isDark,
-                        onChanged: (_) => widget.onToggleTheme(),
+                        title: const Text('Giao diện'),
+                        subtitle: Text(themeModeLabel(widget.themeMode)),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: _openThemeSettings,
                       ),
                     ],
                   ),
@@ -509,7 +569,7 @@ class _EditNameDialogState extends State<_EditNameDialog> {
       } else {
         setState(() {
           _saving = false;
-          _error = err;
+          _error = appErrorDescription(err);
         });
       }
     } on SessionExpiredException {
@@ -612,7 +672,7 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
       } else {
         setState(() {
           _saving = false;
-          _error = err;
+          _error = appErrorDescription(err);
         });
       }
     } on SessionExpiredException {

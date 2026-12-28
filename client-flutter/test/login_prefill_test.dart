@@ -14,8 +14,9 @@ void main() {
     });
   });
 
-  testWidgets('màn hình đăng nhập điền lại email và mật khẩu đã che',
-      (tester) async {
+  testWidgets('màn hình đăng nhập chỉ điền lại email, không điền mật khẩu', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       MaterialApp(home: LoginScreen(onLoginSuccess: () {})),
     );
@@ -27,7 +28,11 @@ void main() {
         .toList();
     expect(fields, hasLength(2));
     expect(fields[0].controller.text, 'taixe@xetruong.vn');
-    expect(fields[1].controller.text, '12345678');
+    expect(fields[1].controller.text, isEmpty);
     expect(fields[1].obscureText, isTrue);
+    expect(
+      await const FlutterSecureStorage().read(key: 'remembered_password'),
+      isNull,
+    );
   });
 }

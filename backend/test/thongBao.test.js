@@ -109,7 +109,7 @@ beforeEach(() => {
       trangThai.outbox.push({ params });
       return { rows: [{ id: trangThai.outbox.length }] };
     }
-    if (/SELECT \* FROM chuyen_di WHERE id = \$1 FOR UPDATE/.test(sql)) {
+    if (/SELECT \* FROM chuyen_di WHERE id = \$1(\s+FOR UPDATE)?\s*$/.test(sql)) {
       const id = Number(params[0]);
       const trangThaiChuyen = trangThai.trips.get(id);
       return {
@@ -270,7 +270,12 @@ beforeEach(() => {
 });
 
 function token(id, role) {
-  return jwt.sign({ id, vaiTro: role }, process.env.JWT_SECRET, { expiresIn: '1h' });
+  return jwt.sign({
+    id,
+    vaiTro: role,
+    authVersion: 0,
+    sid: '11111111-1111-4111-8111-111111111111',
+  }, process.env.JWT_SECRET, { expiresIn: '1h' });
 }
 
 async function call(path, { method = 'GET', role = 'PHU_HUYNH', userId = 3, body } = {}) {

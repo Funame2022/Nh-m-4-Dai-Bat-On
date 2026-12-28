@@ -17,8 +17,8 @@ Toàn bộ mã nguồn được tổ chức theo mô hình Monorepo trên kho l�
 
 | Thư mục | Nội dung | Công nghệ |
 |---|---|---|
-| [`admin-flutter/`](admin-flutter/) | Ứng dụng riêng cho **Quản trị viên** | Flutter, Dart, `flutter_secure_storage` |
-| [`client-flutter/`](client-flutter/) | Ứng dụng cho **Phụ huynh**, **Tài xế** và **Bảo mẫu** (phân nhánh theo vai trò sau đăng nhập) | Flutter, Dart, `flutter_secure_storage` |
+| [`admin-flutter/`](admin-flutter/) | Ứng dụng cho **Quản trị viên**, **Tài xế** và **Bảo mẫu** (phân nhánh theo vai trò sau đăng nhập) | Flutter, Dart, `flutter_secure_storage`, `geolocator` |
+| [`client-flutter/`](client-flutter/) | Ứng dụng dành cho **Phụ huynh**; luồng nhân viên cũ còn duy trì tạm thời trong giai đoạn chuyển đổi | Flutter, Dart, `flutter_secure_storage` |
 | [`backend/`](https://github.com/Funame2022/Nh-m-4-Dai-Bat-On/tree/main/backend) | REST API dùng chung cho các ứng dụng | Node.js + Express, PostgreSQL (`pg`), JWT, deploy Render |
 | [`designs/`](https://github.com/Funame2022/Nh-m-4-Dai-Bat-On/tree/main/designs) | Sơ đồ thiết kế Use Case, ERD và tài liệu phân tích | Draw.io / PNG / DOCX |
 
@@ -54,8 +54,9 @@ Dữ liệu mẫu chỉ dùng cho môi trường phát triển cục bộ, đư�
 | Tác nhân | Ứng dụng sử dụng | Vai trò & Quyền hạn |
 | :--- | :--- | :--- |
 | **Phụ huynh** (`PHU_HUYNH`) | App Client (Flutter) | Đăng nhập & lưu phiên, xem lộ trình & điểm dừng, theo dõi vị trí xe (GPS), nhận thông báo lên/xuống xe, báo nghỉ cho con, xem lịch sử chuyến đi |
-| **Tài xế / Bảo mẫu** (`TAI_XE` / `BAO_MAU`) | App Client (Flutter) – chế độ nhân sự theo vai trò | Đăng nhập phân quyền, bắt đầu/kết thúc chuyến (tài xế), điểm danh `LEN_XE`/`XUONG_XE` (bảo mẫu), gửi GPS khi chuyến đang chạy, xem đơn nghỉ và hộp thư phân công |
-| **Quản trị viên** (`QUAN_LY`) | App Admin (Flutter) | Quản lý xe & hạn đăng kiểm, quản lý tuyến & điểm dừng, xếp học sinh vào tuyến/xe, duyệt nghỉ phép/báo nghỉ, giám sát chuyến đi, xem báo cáo thống kê |
+| **Tài xế** (`TAI_XE`) | App Admin (Flutter) – chế độ tài xế | Xem chuyến được giao, bắt đầu/kết thúc chuyến, dẫn đường, gửi GPS và xem hộp thư/đơn nghỉ |
+| **Bảo mẫu** (`BAO_MAU`) | App Admin (Flutter) – chế độ bảo mẫu | Xem chuyến được giao, điểm danh `LEN_XE`/`XUONG_XE`, xem hộp thư/đơn nghỉ |
+| **Quản trị viên** (`QUAN_LY`) | App Admin (Flutter) – chế độ quản lý | Quản lý xe & hạn đăng kiểm, tuyến & điểm dừng, học sinh, duyệt nghỉ phép/báo nghỉ, giám sát chuyến đi và xem báo cáo |
 
 Mọi quy tắc nghiệp vụ (xác thực JWT, phân quyền vai trò, kiểm tra ràng buộc kết thúc chuyến) do **máy chủ** quyết định tập trung.
 
@@ -86,6 +87,7 @@ Mọi quy tắc nghiệp vụ (xác thực JWT, phân quyền vai trò, kiểm t
   2. Tạo tuyến đường, thiết lập danh sách điểm dừng theo thứ tự (`thu_tu`, tọa độ, giờ dự kiến).
   3. Xếp học sinh vào tuyến và điểm dừng tương ứng theo chiều đón/trả; tạo chuyến đi theo ngày.
 - **API:** `GET /api/quan-ly/tong-quan`, `GET / POST /api/quan-ly/tuyen`, `GET / POST /api/quan-ly/hoc-sinh`, `POST /api/quan-ly/chuyen-di`
+- **Lập chuyến trên Admin:** chọn ngày bằng lịch hoặc nhập `DD/MM/YYYY` (tự chèn dấu `/` và có Date Picker), chọn Đón sáng/Trả chiều, xem trước tình trạng nhân sự/điểm dừng/học sinh qua `GET /api/quan-ly/tuyen/:id/chuyen-di/kiem-tra?ngay=YYYY-MM-DD&chieu=...` trước khi tạo. Backend vẫn kiểm tra lại và trả `409` kèm chuyến hiện có nếu bị trùng.
 </details>
 
 <details>
@@ -93,10 +95,12 @@ Mọi quy tắc nghiệp vụ (xác thực JWT, phân quyền vai trò, kiểm t
 
 - **Tiền điều kiện:** Tài xế có chuyến đi ở trạng thái `CHUA_CHAY`.
 - **Luồng chính:**
-  1. Tài xế chọn ca xe hôm nay và bấm **Bắt đầu chuyến** → máy chủ cập nhật `trang_thai` thành `DANG_CHAY`.
-  2. Ứng dụng kích hoạt dịch vụ GPS Live Tracking, định kỳ gửi tọa độ (`vi_do`, `kinh_do`) lên máy chủ.
-  3. Khi hoàn tất hành trình, tài xế bấm **Kết thúc chuyến** để chốt ca xe sang `HOAN_THANH` và tắt phát GPS.
-- **API:** `GET /api/van-hanh/chuyen-hom-nay`, `PATCH /api/van-hanh/chuyen-di/:id/trang-thai`, `POST /api/van-hanh/vi-tri`
+  1. Quản lý chốt cấu hình chuyến; chỉ tài xế được phân công mới có thể bấm **Bắt đầu chuyến**.
+  2. Máy chủ chặn bắt đầu nếu nhân sự có đơn nghỉ đang chờ/đã duyệt hoặc báo vắng bảo mẫu chưa được quản lý xử lý.
+  3. Nếu thiếu bảo mẫu, quản lý ghi nhận thay bảo mẫu hoặc duyệt chế độ tài xế tự vận hành cho riêng chuyến đó; quyết định được lưu vết.
+  4. Ứng dụng kích hoạt dịch vụ GPS Live Tracking, định kỳ gửi tọa độ (`vi_do`, `kinh_do`) lên máy chủ.
+  5. Khi hoàn tất hành trình, tài xế bấm **Kết thúc chuyến** để chốt ca xe sang `HOAN_THANH` và tắt phát GPS.
+- **API:** `GET /api/van-hanh/chuyen-hom-nay`, `POST /api/van-hanh/chuyen/:id/bat-dau`, `POST /api/van-hanh/chuyen/:id/ket-thuc`; báo vắng: `POST /api/van-hanh/chuyen/:id/bao-vang-bao-mau`; quyết định quản lý: `POST /api/quan-ly/chuyen-di/:id/xu-ly-nhan-su`.
 </details>
 
 <details>
@@ -104,11 +108,11 @@ Mọi quy tắc nghiệp vụ (xác thực JWT, phân quyền vai trò, kiểm t
 
 - **Tiền điều kiện:** Chuyến đi đang ở trạng thái `DANG_CHAY`.
 - **Luồng chính:**
-  1. Nhân viên xem danh sách học sinh theo từng điểm dừng (tự động khóa thao tác với học sinh đã có đơn báo nghỉ hợp lệ).
-  2. Bấm **LÊN XE** (`LEN_XE`) khi đón học sinh lên xe; bấm **XUỐNG XE** (`XUONG_XE`) khi trả học sinh tại trường hoặc trạm trả.
+  1. Nhân viên được phân công xem danh sách học sinh theo từng điểm dừng (tự động khóa thao tác với học sinh đã có đơn báo nghỉ hợp lệ).
+  2. Bấm **LÊN XE** (`LEN_XE`) khi đón học sinh lên xe; bấm **XUỐNG XE** (`XUONG_XE`) khi trả học sinh tại trường hoặc trạm trả. Trong chế độ tài xế tự vận hành đã được quản lý duyệt, tài xế cũng được điểm danh và quét QR bàn giao.
   3. Khi bấm **Kết thúc chuyến**, máy chủ kiểm tra số lượng học sinh đã `LEN_XE` so với `XUONG_XE`.
 - **Luồng ngoại lệ (Safety Gate):** Còn học sinh chưa điểm danh xuống xe → máy chủ từ chối kết thúc và trả về HTTP `409 Conflict` kèm danh sách học sinh còn trên xe; ứng dụng bung hộp thoại **Cảnh báo an toàn trẻ em** yêu cầu kiểm tra lại các hàng ghế.
-- **API:** `POST /api/van-hanh/diem-danh`, `PATCH /api/van-hanh/chuyen-di/:id/trang-thai`
+- **API:** `POST /api/van-hanh/chuyen/:id/diem-danh`, `POST /api/van-hanh/chuyen/:id/ban-giao`
 </details>
 
 <details>
@@ -120,6 +124,15 @@ Mọi quy tắc nghiệp vụ (xác thực JWT, phân quyền vai trò, kiểm t
   2. Trường hợp con nghỉ học, phụ huynh gửi đơn báo nghỉ kèm ngày nghỉ và lý do để hệ thống đồng bộ sang danh sách điểm danh của Tài xế/Bảo mẫu.
 - **API:** `GET /api/phu-huynh/theo-doi`
 </details>
+
+### Điểm danh QR, cảnh báo xe gần điểm dừng và phát lại GPS
+
+- **Điểm danh QR:** Phụ huynh mở mã QR có hạn 20 phút trong thẻ học sinh; nhân viên quét mã từ App Admin. Máy chủ chỉ lưu hash, kiểm tra học sinh có được phân công trên chuyến hay không và tự suy ra điểm dừng. Phụ huynh có thể thu hồi mã khi khóa QR.
+- **Cảnh báo gần điểm dừng:** Khi GPS hợp lệ đưa xe xuống dưới 500 m tới điểm dừng kế tiếp, phụ huynh của học sinh được phân công tại điểm đó nhận thông báo. Thông báo trong hộp thư và hàng đợi push được ghi cùng giao dịch, chống tạo trùng theo chuyến/học sinh/điểm dừng.
+- **Phát lại hành trình:** Quản lý chọn ngày và chuyến đã hoàn tất trong màn hình giám sát để xem đường GPS, điểm đầu/cuối và phát/tua theo thời gian. Dữ liệu giả lập hoặc không đáng tin cậy bị loại; lịch sử dài được lấy mẫu tối đa khoảng 5.000 điểm.
+- **Điểm danh QR:** Mã có hiệu lực 2 phút; khi cấp mã mới cho cùng phụ huynh–học sinh, máy chủ thu hồi mã chưa hết hạn trước đó. QR bàn giao vẫn là mã riêng, dùng một lần và có hạn 5 phút.
+- **Thiếu bảo mẫu:** Tài xế gửi báo vắng trong chi tiết chuyến. Quản lý xử lý từ màn hình tuyến/chuyến, chọn bảo mẫu thay thế hoặc duyệt tài xế tự vận hành; yêu cầu đang chờ quyết định sẽ chặn bắt đầu chuyến. Khi chạy chế độ tự vận hành ở chuyến trả, phải xác nhận bàn giao QR cho các học sinh đã xuống xe trước khi kết thúc.
+- **Triển khai cơ sở dữ liệu:** Backend tự áp dụng migration theo thứ tự khi khởi động. Cần xác nhận `backend/migrations/033_trip_staffing_and_short_qr.sql` đã áp dụng thành công sau migration `032` trước khi phát hành app có quy trình nhân sự/QR mới.
 
 ## 4. Thiết kế cơ sở dữ liệu
 
@@ -187,6 +200,8 @@ Giới hạn quota và quyền sử dụng của Maptiles Key tại Goong; key p
 
 ### 5.3. App Admin (`admin-flutter/`)
 
+Đăng nhập bằng tài khoản `QUAN_LY`, `TAI_XE` hoặc `BAO_MAU`. Ứng dụng mở đúng chế độ theo vai trò; quyền thao tác vẫn được backend kiểm tra. Tài khoản nhân viên giữ thời hạn JWT 12 giờ và tự hết phiên sau 10 phút không hoạt động. Khi chạy chuyến, cần cấp quyền vị trí chính xác; Android hiển thị thông báo foreground khi gửi GPS trong nền. Tài khoản `PHU_HUYNH` tiếp tục dùng App Client.
+
 Chạy app từ thư mục app; không cần `.env` hay `--dart-define`:
 
 ```bash
@@ -227,11 +242,11 @@ API_BASE_URL=https://<api-domain-cua-ban> bash scripts/build-flutter-apk.sh clie
 
 Thiết bị thật dùng lệnh sau từ thư mục `client-flutter/`: `flutter run --dart-define=API_BASE_URL=http://<IP-LAN-máy-chạy-backend>:3000`. Bản đồ dùng Maptiles Key mặc định đi kèm app; bản release cần endpoint HTTPS riêng. Không commit credential backend.
 
-### 5.5. Thông báo realtime và đẩy (Android)
+### 5.5. Thông báo realtime và đẩy
 
-Hộp thư PostgreSQL là nguồn sự thật. Khi app đang mở, Admin, Phụ huynh và Nhân viên nhận sự kiện tức thời qua WebSocket có xác thực; nếu kết nối gián đoạn thì tự kết nối lại và tải bù. Polling 15 giây là phương án dự phòng. Thông báo mới cập nhật danh sách/chấm chưa đọc và phát banner + âm thanh cục bộ nếu đã cấp quyền. FCM đẩy khi app ở nền/đóng; khi app mở, `flutter_local_notifications` dùng kênh `buscare_alerts_v1` và âm `res/raw/buscare_alert.wav`. Nếu app cài từ bản cũ mà không có tiếng, bật âm/kênh BusCare trong Android Settings → Apps → BusCare → Notifications. Kênh Android đã tạo có thể giữ thiết lập cũ; đổi âm cần tạo ID kênh mới.
+Hộp thư PostgreSQL là nguồn sự thật. Khi app đang mở, Admin, Phụ huynh và Nhân viên nhận sự kiện tức thời qua WebSocket có xác thực; nếu kết nối gián đoạn thì tự kết nối lại và tải bù. Polling 15 giây là phương án dự phòng. Thông báo mới cập nhật danh sách/chấm chưa đọc và phát banner + âm thanh cục bộ nếu đã cấp quyền. FCM đẩy khi app ở nền/đóng; khi app mở, Android dùng kênh `buscare_alerts_v1` và âm `res/raw/buscare_alert.wav`, iOS dùng thông báo Darwin với âm thanh mặc định của hệ thống. Nếu app Android cài từ bản cũ mà không có tiếng, bật âm/kênh BusCare trong Android Settings → Apps → BusCare → Notifications. Kênh Android đã tạo có thể giữ thiết lập cũ; đổi âm cần tạo ID kênh mới.
 
-Repo đã kèm cấu hình Firebase client Android (`lib/services/firebase_options.dart` và `android/app/google-services.json`), nên clone mới build/run app là bật FCM push nền mà không cần `.env`. Backend chỉ cần service account/ADC trên Render hoặc môi trường chạy server:
+Repo đã kèm cấu hình Firebase client Android (`lib/services/firebase_options.dart` và `android/app/google-services.json`), nên clone mới build/run Android là bật FCM push nền mà không cần `.env`. Client iOS cần đăng ký Bundle ID `com.int4211.nhom07.schoolBusClient` trong Firebase, cấu hình APNs key/capability cho signing profile và truyền App ID iOS khi build bằng `--dart-define=FIREBASE_IOS_APP_ID=...`. Không truyền Android App ID cho iOS. App Admin hiện chưa có thư mục iOS nên chỉ hỗ trợ Android. Backend chỉ cần service account/ADC trên Render hoặc môi trường chạy server:
 
 ```bash
 # Backend (Render/local): đặt JSON service account Firebase hoặc dùng ADC
@@ -246,7 +261,11 @@ export FIREBASE_PROJECT_ID=...
 bash scripts/build-flutter-apk.sh client debug
 ```
 
-Có thể override cấu hình Firebase client khi build bằng bốn biến `FIREBASE_API_KEY`, `FIREBASE_APP_ID`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_PROJECT_ID`. Nếu backend chưa có service account/ADC thì app vẫn tự cập nhật khi đang mở (độ trễ tối đa khoảng 15 giây) nhưng không nhận push khi app ở nền hoặc đã đóng. Sau đăng nhập, app xin quyền `POST_NOTIFICATIONS` (Android 13+) và đăng ký thiết bị với backend; outbox retry khi lỗi tạm thời.
+Với iOS, thông tin API key/project/sender ID có thể dùng chung Firebase project; đặt `FIREBASE_IOS_APP_ID` thành App ID của ứng dụng iOS. Bật Push Notifications và Background Modes → Remote notifications trong Xcode, cấu hình APNs key trong Firebase Console và provisioning profile tương ứng. Nếu thiếu App ID iOS, màn cài đặt báo rõ Firebase iOS chưa được cấu hình thay vì khởi tạo nhầm bằng Android App ID.
+
+Có thể override cấu hình Android khi build bằng bốn biến `FIREBASE_API_KEY`, `FIREBASE_APP_ID`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_PROJECT_ID`. Trên iOS, chỉ định thêm App ID riêng bằng `FIREBASE_IOS_APP_ID`; cấu hình API key, sender ID và project ID dùng chung Firebase project. Nếu backend chưa có service account/ADC thì app vẫn tự cập nhật khi đang mở (độ trễ tối đa khoảng 15 giây) nhưng không nhận push khi app ở nền hoặc đã đóng. Sau đăng nhập, app xin quyền thông báo và đăng ký thiết bị với backend; outbox retry khi lỗi tạm thời.
+
+Các công tắc loại thông báo chỉ điều khiển push; thông báo vẫn được ghi vào hộp thư. Admin có thể mở mục **Tình trạng gửi push** trong màn hình Thông báo để xem số lượng đã gửi, gửi một phần hoặc thất bại trong 7 ngày và chi tiết lỗi thiết bị trong 30 ngày. Ghi chú cho bảo mẫu được lưu cục bộ với mã yêu cầu chống trùng, tự thử lại khi màn ghi chú được mở hoặc ứng dụng quay lại foreground; máy chủ gửi thông báo tới bảo mẫu đang được phân công trên tuyến đầu tiên của học sinh. Khi chưa có bảo mẫu hoạt động, ghi chú vẫn nằm trong hàng đợi và hiển thị lý do chưa đồng bộ. Việc retry nền sau khi đóng app chưa được cấu hình.
 
 ## 6. Kế hoạch thực hiện theo tuần
 

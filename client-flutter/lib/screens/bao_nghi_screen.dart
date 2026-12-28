@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
+import '../widgets/ui_effects.dart';
 
 /// Màn hình Đăng ký báo nghỉ học — điều hướng riêng & trả kết quả về màn hình trước (tiêu chí C.2.2 & C.2.4)
 class BaoNghiScreen extends StatefulWidget {
@@ -71,24 +72,18 @@ class _BaoNghiScreenState extends State<BaoNghiScreen> {
         // Trả kết quả true về màn hình trước (tiêu chí C.2.2)
         Navigator.pop(context, true);
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Không gửi được đơn báo nghỉ. Vui lòng thử lại.'),
-            backgroundColor: Colors.redAccent,
-            behavior: SnackBarBehavior.floating,
+        showAppError(
+          context,
+          const ApiException(
+            'Máy chủ chưa xác nhận đã nhận đơn báo nghỉ. Kiểm tra kết nối rồi thử lại.',
+            code: 'GUI_BAO_NGHI_THAT_BAI',
           ),
         );
       }
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Lỗi: $e'),
-          backgroundColor: Colors.redAccent,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      showAppError(context, e);
     }
   }
 

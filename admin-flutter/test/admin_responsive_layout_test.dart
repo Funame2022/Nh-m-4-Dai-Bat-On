@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:buscare_admin/screens/admin_shell.dart';
 import 'package:buscare_admin/screens/dashboard_screen.dart';
 import 'package:buscare_admin/services/user_preferences.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -333,8 +333,8 @@ Future<void> _pumpShell(
   await tester.pumpWidget(
     MaterialApp(
       home: AdminShell(
-        isDark: false,
-        onToggleTheme: () {},
+        themeMode: ThemeMode.system,
+        onThemeModeChanged: (_) async {},
         onLogout: () async {},
         preferences: preferences,
       ),

@@ -76,6 +76,12 @@ beforeEach(() => {
     if (/SELECT 1 FROM chuyen_di cd/.test(sql)) {
       return { rows: [{ id: 7 }] };
     }
+    if (/SELECT \* FROM chuyen_di WHERE id = \$1/.test(sql)) {
+      return { rows: [{ id: 7, tuyen_id: 4, cau_hinh_chot: null }] };
+    }
+    if (/SELECT 'TAI_XE' AS vai_tro/.test(sql)) {
+      return { rows: [{ vai_tro: 'TAI_XE', nguoi_dung_id: 10 }] };
+    }
     if (/SELECT tuyen_id, chieu, cau_hinh_chot FROM chuyen_di/.test(sql)) {
       return { rows: [{ tuyen_id: 4, chieu: 'DON_SANG', cau_hinh_chot: null }] };
     }
@@ -93,7 +99,12 @@ beforeEach(() => {
 
 function token(vaiTro = 'TAI_XE') {
   return jwt.sign(
-    { id: 10, vaiTro, authVersion: 0 },
+    {
+      id: 10,
+      vaiTro,
+      authVersion: 0,
+      sid: '11111111-1111-4111-8111-111111111111',
+    },
     process.env.JWT_SECRET,
     { expiresIn: '1h' },
   );

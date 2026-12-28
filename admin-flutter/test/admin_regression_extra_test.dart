@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:buscare_admin/screens/dashboard_screen.dart';
 import 'package:buscare_admin/screens/login_screen.dart';
 import 'package:buscare_admin/screens/people_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -147,6 +147,7 @@ void main() {
         'email': 'admin@example.com',
         'matKhau': 'MatKhau123',
         'ungDung': 'ADMIN',
+        'nenTang': 'android',
       });
       expect(tester.takeException(), isNull);
     }, () => client);

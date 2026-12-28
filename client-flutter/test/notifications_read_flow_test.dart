@@ -143,6 +143,73 @@ void main() {
     }, () => client);
   });
 
+  testWidgets('deep link tải thông báo cũ không nằm trong 50 mục gần nhất', (
+    tester,
+  ) async {
+    var directRequestCount = 0;
+    var markReadCount = 0;
+    final client = MockClient((request) async {
+      if (request.method == 'GET' &&
+          request.url.path == '/api/phu-huynh/thong-bao') {
+        return _json({
+          'notifications': [
+            {
+              'id': 51,
+              'hoc_sinh_id': 5,
+              'loai_su_kien': 'STUDENT_DROPPED_OFF',
+              'tieu_de': 'Thông báo gần đây',
+              'noi_dung': 'Nội dung mới.',
+              'tao_luc': '2026-12-16T03:00:00.000Z',
+              'da_doc_luc': '2026-12-16T03:10:00.000Z',
+            },
+          ],
+          'unreadCount': 1,
+        });
+      }
+      if (request.method == 'GET' &&
+          request.url.path == '/api/phu-huynh/thong-bao/1') {
+        directRequestCount++;
+        return _json({
+          'id': 1,
+          'hoc_sinh_id': 5,
+          'loai_su_kien': 'STUDENT_DROPPED_OFF',
+          'tieu_de': 'Thông báo cũ',
+          'noi_dung': 'Bé đã xuống xe tại điểm dừng.',
+          'tao_luc': '2026-12-01T03:00:00.000Z',
+          'da_doc_luc': null,
+        });
+      }
+      if (request.method == 'PATCH' &&
+          request.url.path == '/api/phu-huynh/thong-bao/1/doc') {
+        markReadCount++;
+        return _json({'id': 1, 'da_doc_luc': '2026-12-16T03:10:00.000Z'});
+      }
+      if (request.method == 'GET' &&
+          request.url.path == '/api/phu-huynh/con-cua-toi') {
+        return _json([]);
+      }
+      return _json([]);
+    });
+    addTearDown(client.close);
+
+    await http.runWithClient(() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: NotificationsScreen(
+            isActive: true,
+            initialNotificationId: 1,
+            onSessionExpired: () async {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(directRequestCount, 1);
+      expect(markReadCount, 1);
+      expect(tester.takeException(), isNull);
+    }, () => client);
+  });
+
   testWidgets('danh sách tự cập nhật khi có thông báo mới, không refresh tay', (
     tester,
   ) async {

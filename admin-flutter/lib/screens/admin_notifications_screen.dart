@@ -1,13 +1,16 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../services/api_service.dart';
 import '../services/notification_service.dart';
 import 'common.dart';
+import 'notification_delivery_screen.dart';
 
 class AdminNotificationsScreen extends StatefulWidget {
-  const AdminNotificationsScreen({super.key});
+  final int? initialNotificationId;
+
+  const AdminNotificationsScreen({super.key, this.initialNotificationId});
 
   @override
   State<AdminNotificationsScreen> createState() =>
@@ -20,6 +23,7 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen>
   List<Map<String, dynamic>> _items = [];
   int _unreadCount = 0;
   bool _loaded = false;
+  bool _initialNotificationOpened = false;
   bool _polling = false;
   bool _pollAgain = false;
   final Set<int> _knownNotificationIds = {};
@@ -76,6 +80,7 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen>
       _unreadCount = int.tryParse(data['unreadCount']?.toString() ?? '') ?? 0;
       _loaded = true;
     });
+    _openInitialNotificationIfAvailable();
     for (final item in newNotifications) {
       final id = int.tryParse(item['id']?.toString() ?? '');
       if (id == null) continue;
@@ -87,6 +92,35 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen>
       );
     }
     return data;
+  }
+
+  void _openInitialNotificationIfAvailable() {
+    final targetId = widget.initialNotificationId;
+    if (_initialNotificationOpened || targetId == null) return;
+    final index = _items.indexWhere(
+      (item) => int.tryParse(item['id']?.toString() ?? '') == targetId,
+    );
+    _initialNotificationOpened = true;
+    if (index < 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_loadAndOpenNotification(targetId));
+      });
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_openDetail(index));
+    });
+  }
+
+  Future<void> _loadAndOpenNotification(int id) async {
+    try {
+      final item = await ApiService.notificationById(id);
+      if (!mounted) return;
+      setState(() => _items = [item, ..._items]);
+      await _openDetail(0);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
   }
 
   Future<void> _pollForUpdates() async {
@@ -159,6 +193,13 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen>
     );
   }
 
+  Future<void> _openDeliveryReport() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const NotificationDeliveryScreen()),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -167,6 +208,11 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen>
           _unreadCount > 0 ? 'Thông báo ($_unreadCount)' : 'Thông báo',
         ),
         actions: [
+          IconButton(
+            tooltip: 'Tình trạng gửi push',
+            onPressed: _openDeliveryReport,
+            icon: const Icon(Icons.monitor_heart_outlined),
+          ),
           IconButton(
             tooltip: 'Cài đặt thông báo',
             onPressed: _openSettings,
@@ -351,6 +397,7 @@ class _AdminNotificationSettingsSheetState
 
   bool _loading = true;
   bool _permissionEnabled = false;
+  String? _error;
   Map<String, bool> _prefs = {
     'LEAVE_REQUEST_CREATED': true,
     'ABSENCE_REPORT_CREATED': true,
@@ -369,21 +416,33 @@ class _AdminNotificationSettingsSheetState
     try {
       final remote = await ApiService.notificationSettings();
       if (remote.isNotEmpty) prefs = remote;
-    } catch (_) {}
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error is ApiException ? error.message : error.toString();
+        _loading = false;
+      });
+      return;
+    }
     if (!mounted) return;
     setState(() {
       _permissionEnabled = enabled;
       _prefs = prefs;
+      _error = null;
       _loading = false;
     });
   }
 
   Future<void> _toggle(String key, bool value) async {
-    setState(() => _prefs = {..._prefs, key: value});
+    final previous = _prefs;
+    final updated = {..._prefs, key: value};
+    setState(() => _prefs = updated);
     try {
-      await ApiService.updateNotificationSettings(_prefs);
+      await ApiService.updateNotificationSettings(updated);
     } catch (e) {
-      if (mounted) showError(context, e);
+      if (!mounted) return;
+      setState(() => _prefs = previous);
+      showError(context, e);
     }
   }
 
@@ -416,40 +475,54 @@ class _AdminNotificationSettingsSheetState
                     'Cài đặt thông báo',
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
-                  const SizedBox(height: 8),
-                  Card(
-                    child: ListTile(
-                      leading: Icon(
-                        _permissionEnabled
-                            ? Icons.notifications_active_rounded
-                            : Icons.notifications_off_outlined,
-                      ),
-                      title: const Text('Quyền thông báo trên thiết bị'),
-                      subtitle: Text(
-                        _permissionEnabled
-                            ? 'Đang bật băng rôn và âm thanh BusCare'
-                            : 'Đang tắt, ứng dụng chưa thể hiện thông báo',
-                      ),
-                      trailing: _permissionEnabled
-                          ? null
-                          : TextButton(
-                              onPressed: _enable,
-                              child: const Text('Bật'),
-                            ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 8),
+                    Text(_error!, style: const TextStyle(color: Colors.red)),
+                    const SizedBox(height: 8),
+                    OutlinedButton(
+                      onPressed: _load,
+                      child: const Text('Thử tải lại'),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  Card(
-                    child: Column(
-                      children: _labels.entries.map((entry) {
-                        return SwitchListTile(
-                          title: Text(entry.value),
-                          value: _prefs[entry.key] ?? true,
-                          onChanged: (value) => _toggle(entry.key, value),
-                        );
-                      }).toList(),
+                  ] else ...[
+                    const SizedBox(height: 8),
+                    Card(
+                      child: ListTile(
+                        leading: Icon(
+                          _permissionEnabled
+                              ? Icons.notifications_active_rounded
+                              : Icons.notifications_off_outlined,
+                        ),
+                        title: const Text('Quyền thông báo trên thiết bị'),
+                        subtitle: Text(
+                          _permissionEnabled
+                              ? 'Đang bật băng rôn và âm thanh BusCare'
+                              : 'Đang tắt, ứng dụng chưa thể hiện thông báo',
+                        ),
+                        trailing: _permissionEnabled
+                            ? null
+                            : TextButton(
+                                onPressed: _enable,
+                                child: const Text('Bật'),
+                              ),
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Tắt một loại chỉ tắt thông báo đẩy; lịch sử vẫn được lưu trong hộp thư.',
+                    ),
+                    const SizedBox(height: 8),
+                    Card(
+                      child: Column(
+                        children: _labels.entries.map((entry) {
+                          return SwitchListTile(
+                            title: Text(entry.value),
+                            value: _prefs[entry.key] ?? true,
+                            onChanged: (value) => _toggle(entry.key, value),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ],
                 ],
               ),
       ),

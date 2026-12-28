@@ -1,8 +1,45 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:buscare_admin/widgets/scheduled_time_field.dart';
 
 void main() {
+  testWidgets('nhãn giờ luôn nổi đầy đủ khi trường còn trống', (tester) async {
+    const morningLabel = 'Giờ đón sáng (HH:mm)';
+    const afternoonLabel = 'Giờ trả chiều (HH:mm)';
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 288,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ScheduledTimeField(label: morningLabel),
+                ScheduledTimeField(label: afternoonLabel),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final decorators = tester
+        .widgetList<InputDecorator>(find.byType(InputDecorator))
+        .where(
+          (decorator) =>
+              decorator.decoration.labelText == morningLabel ||
+              decorator.decoration.labelText == afternoonLabel,
+        );
+    expect(
+      decorators.map((decorator) => decorator.decoration.floatingLabelBehavior),
+      everyElement(FloatingLabelBehavior.always),
+    );
+    expect(find.text(morningLabel), findsOneWidget);
+    expect(find.text(afternoonLabel), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('nhập đủ bốn chữ số tạo TimeOfDay và dấu colon luôn hiển thị', (
     tester,
   ) async {
@@ -30,9 +67,7 @@ void main() {
 
   testWidgets('chặn giờ không hợp lệ ở từng ô', (tester) async {
     await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(body: ScheduledTimeField()),
-      ),
+      const MaterialApp(home: Scaffold(body: ScheduledTimeField())),
     );
 
     await tester.enterText(find.byType(TextField), '25');
@@ -42,7 +77,9 @@ void main() {
     expect(find.text('-'), findsNWidgets(3));
   });
 
-  testWidgets('backspace khôi phục dấu gạch tại vị trí đã nhập', (tester) async {
+  testWidgets('backspace khôi phục dấu gạch tại vị trí đã nhập', (
+    tester,
+  ) async {
     TimeOfDay? changed;
     await tester.pumpWidget(
       MaterialApp(

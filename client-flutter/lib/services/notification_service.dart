@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
@@ -10,6 +11,14 @@ import 'firebase_options.dart';
 
 const String buscareAlertChannelId = 'buscare_alerts_v1';
 const String buscareAlertSound = 'buscare_alert';
+
+int? notificationIdFromData(Map<String, dynamic> data) {
+  for (final key in ['id', 'nguonId']) {
+    final id = int.tryParse(data[key]?.toString() ?? '');
+    if (id != null && id > 0) return id;
+  }
+  return null;
+}
 
 class NotificationService {
   NotificationService._();
@@ -23,6 +32,8 @@ class NotificationService {
   static const String _projectId = String.fromEnvironment(
     'FIREBASE_PROJECT_ID',
   );
+  static const String _iosAppId = String.fromEnvironment('FIREBASE_IOS_APP_ID');
+  static const String _iosBundleId = 'com.int4211.nhom07.schoolBusClient';
 
   final FlutterLocalNotificationsPlugin _local =
       FlutterLocalNotificationsPlugin();
@@ -59,20 +70,35 @@ class NotificationService {
       _senderId.isNotEmpty &&
       _projectId.isNotEmpty;
 
-  FirebaseOptions get _options => _hasEnvOptions
-      ? FirebaseOptions(
-          apiKey: _apiKey,
-          appId: _appId,
-          messagingSenderId: _senderId,
-          projectId: _projectId,
-        )
-      : DefaultFirebaseOptions.android;
+  FirebaseOptions? get _options {
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      if (_iosAppId.isEmpty) return null;
+      return FirebaseOptions(
+        apiKey: _apiKey.isNotEmpty
+            ? _apiKey
+            : DefaultFirebaseOptions.android.apiKey,
+        appId: _iosAppId,
+        messagingSenderId: _senderId.isNotEmpty
+            ? _senderId
+            : DefaultFirebaseOptions.android.messagingSenderId,
+        projectId: _projectId.isNotEmpty
+            ? _projectId
+            : DefaultFirebaseOptions.android.projectId,
+        iosBundleId: _iosBundleId,
+      );
+    }
+    if (_hasEnvOptions) {
+      return FirebaseOptions(
+        apiKey: _apiKey,
+        appId: _appId,
+        messagingSenderId: _senderId,
+        projectId: _projectId,
+      );
+    }
+    return DefaultFirebaseOptions.android;
+  }
 
-  bool get isConfigured =>
-      _options.apiKey.isNotEmpty &&
-      _options.appId.isNotEmpty &&
-      _options.messagingSenderId.isNotEmpty &&
-      _options.projectId.isNotEmpty;
+  bool get isConfigured => _options != null;
 
   Future<void> init({
     required String ungDung,
@@ -97,19 +123,25 @@ class NotificationService {
       await _local.initialize(
         settings: const InitializationSettings(
           android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+          iOS: DarwinInitializationSettings(
+            requestAlertPermission: false,
+            requestBadgePermission: false,
+            requestSoundPermission: false,
+          ),
         ),
         onDidReceiveNotificationResponse: (response) {
-          final payload = response.payload;
-          if (payload == null || payload.isEmpty) return;
-          try {
-            final decoded = jsonDecode(payload);
-            if (decoded is Map) {
-              _onOpen?.call(Map<String, dynamic>.from(decoded));
-            }
-          } catch (_) {}
+          _openLocalPayload(response.payload);
         },
       );
       _localInitialized = true;
+      try {
+        final launchDetails = await _local.getNotificationAppLaunchDetails();
+        if (launchDetails?.didNotificationLaunchApp == true) {
+          _openLocalPayload(launchDetails?.notificationResponse?.payload);
+        }
+      } catch (error) {
+        debugPrint('Không đọc được thông báo mở ứng dụng: $error');
+      }
       final android = _local
           .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin
@@ -129,14 +161,15 @@ class NotificationService {
       debugPrint('Không khởi tạo được thông báo cục bộ: $error');
     }
 
-    if (!isConfigured) {
+    final options = _options;
+    if (options == null) {
       debugPrint('Firebase chưa được cấu hình; push sẽ tắt.');
       return;
     }
 
     try {
       if (Firebase.apps.isEmpty) {
-        await Firebase.initializeApp(options: _options);
+        await Firebase.initializeApp(options: options);
       }
       final messaging = FirebaseMessaging.instance;
       _messaging = messaging;
@@ -148,16 +181,39 @@ class NotificationService {
       await messaging.register();
       final initial = await messaging.getInitialMessage();
       if (initial != null) {
-        Future<void>.delayed(const Duration(milliseconds: 600), () {
-          _onOpen?.call(Map<String, dynamic>.from(initial.data));
-        });
+        _onOpen?.call(Map<String, dynamic>.from(initial.data));
       }
     } catch (error) {
       debugPrint('Không khởi tạo được Firebase Messaging: $error');
     }
   }
 
+  void _openLocalPayload(String? payload) {
+    if (payload == null || payload.isEmpty) return;
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded is Map) {
+        _onOpen?.call(Map<String, dynamic>.from(decoded));
+      }
+    } catch (error) {
+      debugPrint('Payload thông báo cục bộ không hợp lệ: $error');
+    }
+  }
+
   Future<bool> areNotificationsEnabled() async {
+    final messaging = _messaging;
+    if (messaging != null) {
+      try {
+        final status =
+            (await messaging.getNotificationSettings()).authorizationStatus;
+        return status == AuthorizationStatus.authorized ||
+            status == AuthorizationStatus.provisional;
+      } catch (error) {
+        debugPrint('Không đọc được quyền thông báo: $error');
+        if (defaultTargetPlatform == TargetPlatform.iOS) return false;
+      }
+    }
+    if (defaultTargetPlatform != TargetPlatform.android) return false;
     try {
       final android = _local
           .resolvePlatformSpecificImplementation<
@@ -231,6 +287,7 @@ class NotificationService {
     if (_fidCompleter != null && !_fidCompleter!.isCompleted) {
       _fidCompleter!.complete(fid);
     }
+    if (!await areNotificationsEnabled()) return;
     try {
       await _register?.call(fid);
     } catch (error) {
@@ -309,6 +366,13 @@ class NotificationService {
             color: _color,
             ticker: title,
             styleInformation: BigTextStyleInformation(body),
+          ),
+          iOS: const DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: true,
+            presentSound: true,
+            presentBanner: true,
+            presentList: true,
           ),
         ),
         payload: jsonEncode(data),

@@ -1,5 +1,5 @@
 import 'package:flutter/services.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../services/api_service.dart';
 
@@ -210,13 +210,176 @@ Future<void> copyAccountEmail(
   }
 }
 
+OverlayEntry? _activeErrorEntry;
+
 void showError(BuildContext context, Object error) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(error is ApiException ? error.message : '$error'),
-      backgroundColor: Colors.redAccent,
+  final overlay = Overlay.of(context, rootOverlay: true);
+  final previous = _activeErrorEntry;
+  if (previous != null) {
+    previous.remove();
+    previous.dispose();
+  }
+
+  final details = _errorDetails(error);
+  late final OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (_) => _ErrorNotice(
+      title: details.title,
+      message: details.message,
+      metadata: details.metadata,
+      onDismiss: () {
+        if (!identical(_activeErrorEntry, entry)) return;
+        entry.remove();
+        entry.dispose();
+        _activeErrorEntry = null;
+      },
     ),
   );
+  _activeErrorEntry = entry;
+  overlay.insert(entry);
+}
+
+({String title, String message, List<String> metadata}) _errorDetails(
+  Object error,
+) {
+  if (error is ApiException) {
+    final status = error.statusCode;
+    final title = switch (error.code?.toUpperCase()) {
+      'HET_THOI_GIAN' => 'Máy chủ phản hồi quá lâu',
+      'KHONG_KET_NOI' => 'Không thể kết nối máy chủ',
+      'PHAN_HOI_KHONG_HOP_LE' => 'Phản hồi máy chủ không hợp lệ',
+      'LOI_CLIENT' => 'Không thể gửi yêu cầu',
+      _ => switch (status) {
+        400 => 'Dữ liệu chưa hợp lệ',
+        401 => 'Phiên đăng nhập không hợp lệ',
+        403 => 'Không có quyền thực hiện',
+        404 => 'Không tìm thấy dữ liệu',
+        409 => 'Dữ liệu đang xung đột',
+        int value when value >= 500 => 'Máy chủ gặp sự cố',
+        _ => 'Không thể hoàn thành thao tác',
+      },
+    };
+    return (
+      title: title,
+      message: error.message.trim().isEmpty
+          ? 'Đã xảy ra lỗi. Vui lòng thử lại.'
+          : error.message.trim(),
+      metadata: [
+        if (status != null) 'HTTP $status',
+        if (error.code?.trim().isNotEmpty == true)
+          'Mã lỗi: ${error.code!.trim()}',
+      ],
+    );
+  }
+  final message = error.toString().trim();
+  return (
+    title: error is String ? 'Cần kiểm tra thông tin' : 'Đã xảy ra lỗi',
+    message: message.isEmpty ? 'Vui lòng thử lại.' : message,
+    metadata: error is String ? const [] : ['Loại lỗi: ${error.runtimeType}'],
+  );
+}
+
+String formatErrorDetails(Object error) {
+  final details = _errorDetails(error);
+  return [details.message, ...details.metadata].join('\n');
+}
+
+List<String> errorMetadata(Object error) => _errorDetails(error).metadata;
+
+class _ErrorNotice extends StatelessWidget {
+  final String title;
+  final String message;
+  final List<String> metadata;
+  final VoidCallback onDismiss;
+
+  const _ErrorNotice({
+    required this.title,
+    required this.message,
+    required this.metadata,
+    required this.onDismiss,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.42;
+    return Positioned(
+      top: 0,
+      left: 12,
+      right: 12,
+      child: SafeArea(
+        bottom: false,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: 560, maxHeight: maxHeight),
+            child: Material(
+              key: const ValueKey('app-error-notice'),
+              elevation: 18,
+              color: scheme.errorContainer,
+              borderRadius: BorderRadius.circular(16),
+              child: Semantics(
+                liveRegion: true,
+                container: true,
+                label: '$title. $message ${metadata.join('. ')}',
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.error_outline_rounded,
+                        color: scheme.onErrorContainer,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              title,
+                              style: TextStyle(
+                                color: scheme.onErrorContainer,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            SelectableText(
+                              message,
+                              style: TextStyle(color: scheme.onErrorContainer),
+                            ),
+                            if (metadata.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                metadata.join(' · '),
+                                style: TextStyle(
+                                  color: scheme.onErrorContainer.withValues(
+                                    alpha: 0.8,
+                                  ),
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Đóng thông báo lỗi',
+                        onPressed: onDismiss,
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(Icons.close, color: scheme.onErrorContainer),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 void showSuccess(BuildContext context, String message) {
@@ -263,10 +426,15 @@ int? intOf(Map<String, dynamic> map, String key) {
 bool boolOf(Map<String, dynamic> map, String key, [bool fallback = false]) =>
     map[key] is bool ? map[key] as bool : fallback;
 
-Future<void> finishRefresh(Future<dynamic> request) async {
+Future<void> finishRefresh(
+  BuildContext context,
+  Future<dynamic> request,
+) async {
   try {
     await request;
-  } catch (_) {}
+  } catch (error) {
+    if (context.mounted) showError(context, error);
+  }
 }
 
 Widget emptyScrollableState(String message) => CustomScrollView(
@@ -305,24 +473,43 @@ class ErrorState extends StatelessWidget {
   final VoidCallback onRetry;
   const ErrorState({super.key, required this.error, required this.onRetry});
   @override
-  Widget build(BuildContext context) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Icon(Icons.error_outline, size: 54, color: Colors.redAccent),
-        const SizedBox(height: 10),
-        Text(
-          error is ApiException ? (error as ApiException).message : '$error',
+  Widget build(BuildContext context) {
+    final details = _errorDetails(error);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline, size: 54, color: Colors.redAccent),
+            const SizedBox(height: 10),
+            Text(
+              details.title,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 6),
+            SelectableText(details.message, textAlign: TextAlign.center),
+            if (details.metadata.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              SelectableText(
+                details.metadata.join(' · '),
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Thử lại'),
+            ),
+          ],
         ),
-        const SizedBox(height: 12),
-        OutlinedButton.icon(
-          onPressed: onRetry,
-          icon: const Icon(Icons.refresh),
-          label: const Text('Thử lại'),
-        ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 Future<Map<String, dynamic>?> showFormDialog(

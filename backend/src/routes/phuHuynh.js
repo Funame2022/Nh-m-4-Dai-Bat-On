@@ -60,28 +60,38 @@ router.get('/con/:hocSinhId/ma-qr', async (req, res) => {
   try {
     const token = taoTokenQrHocSinh();
     const tokenHash = bamTokenQr(token);
-    await truyVan(`
-      DELETE FROM ma_qr_hoc_sinh
-      WHERE phu_huynh_id = $1 AND hoc_sinh_id = $2
-        AND het_han_luc < NOW() - INTERVAL '1 day'
-    `, [req.nguoiDung.id, hocSinhId]);
-    const kq = await truyVan(`
-      INSERT INTO ma_qr_hoc_sinh (
-        hoc_sinh_id, phu_huynh_id, token_hash, het_han_luc
-      )
-      SELECT $2, $1, $3, NOW() + INTERVAL '20 minutes'
-      WHERE EXISTS (
+    const qr = await trongGiaoDich(async (client) => {
+      const owner = await client.query(`
         SELECT 1 FROM phu_huynh_hoc_sinh
         WHERE phu_huynh_id = $1 AND hoc_sinh_id = $2
-      )
-      RETURNING het_han_luc
-    `, [req.nguoiDung.id, hocSinhId, tokenHash]);
-    if (!kq.rows[0]) {
+        FOR UPDATE
+      `, [req.nguoiDung.id, hocSinhId]);
+      if (!owner.rows[0]) return null;
+      await client.query(`
+        UPDATE ma_qr_hoc_sinh
+        SET thu_hoi_luc = NOW()
+        WHERE phu_huynh_id = $1 AND hoc_sinh_id = $2
+          AND thu_hoi_luc IS NULL
+      `, [req.nguoiDung.id, hocSinhId]);
+      await client.query(`
+        DELETE FROM ma_qr_hoc_sinh
+        WHERE phu_huynh_id = $1 AND hoc_sinh_id = $2
+          AND het_han_luc < NOW() - INTERVAL '1 day'
+      `, [req.nguoiDung.id, hocSinhId]);
+      const inserted = await client.query(`
+        INSERT INTO ma_qr_hoc_sinh (
+          hoc_sinh_id, phu_huynh_id, token_hash, het_han_luc
+        ) VALUES ($2, $1, $3, NOW() + INTERVAL '2 minutes')
+        RETURNING het_han_luc
+      `, [req.nguoiDung.id, hocSinhId, tokenHash]);
+      return inserted.rows[0] ?? null;
+    });
+    if (!qr) {
       return res.status(403).json({ loi: 'Bạn không có quyền cấp mã QR cho học sinh này' });
     }
     return res.json({
       token,
-      hetHanLuc: kq.rows[0].het_han_luc,
+      hetHanLuc: qr.het_han_luc,
     });
   } catch (error) {
     return guiLoiTuException(res, error, 'Không thể tạo mã QR điểm danh.');

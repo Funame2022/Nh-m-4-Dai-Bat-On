@@ -158,14 +158,14 @@ router.get('/van-hanh', async (req, res) => {
       truyVan(`
         SELECT trang_thai, COUNT(*)::INTEGER AS so_luong
         FROM thong_bao_outbox
-        WHERE tao_luc >= NOW() - INTERVAL '7 days'
+        WHERE COALESCE(cap_nhat_luc, lan_thu_tiep_luc) >= NOW() - INTERVAL '7 days'
         GROUP BY trang_thai
         ORDER BY trang_thai
       `),
       truyVan(`
         SELECT o.id, o.nguoi_nhan_id, nd.ho_ten AS ten_nguoi_nhan,
           o.ung_dung, o.payload #>> '{data,loaiSuKien}' AS loai_su_kien,
-          o.trang_thai, o.tao_luc, o.cap_nhat_luc,
+          o.trang_thai, o.lan_thu_tiep_luc AS tao_luc, o.cap_nhat_luc,
           COUNT(g.id)::INTEGER AS tong_thiet_bi,
           COUNT(g.id) FILTER (WHERE g.trang_thai = 'SENT')::INTEGER AS da_gui,
           COUNT(g.id) FILTER (WHERE g.trang_thai = 'FAILED')::INTEGER AS that_bai,
@@ -174,7 +174,7 @@ router.get('/van-hanh', async (req, res) => {
         JOIN nguoi_dung nd ON nd.id = o.nguoi_nhan_id
         LEFT JOIN thong_bao_gui g ON g.outbox_id = o.id
         WHERE o.trang_thai IN ('PARTIAL', 'FAILED')
-          AND o.tao_luc >= NOW() - INTERVAL '30 days'
+          AND COALESCE(o.cap_nhat_luc, o.lan_thu_tiep_luc) >= NOW() - INTERVAL '30 days'
         GROUP BY o.id, nd.ho_ten
         ORDER BY o.cap_nhat_luc DESC, o.id DESC
         LIMIT 50

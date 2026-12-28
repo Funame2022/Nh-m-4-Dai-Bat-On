@@ -19,12 +19,20 @@ require.cache[duongDanDb] = {
       }
       return hienTai.truyVan(sql, params);
     },
+    trongGiaoDich: async (callback) => callback({
+      query: (sql, params) => hienTai.truyVan(sql, params),
+    }),
     pool: { end: async () => {} },
   },
 };
 
 const phuHuynhRouter = require('../src/routes/phuHuynh');
-const token = jwt.sign({ id: 4, vaiTro: 'PHU_HUYNH' }, process.env.JWT_SECRET, {
+const token = jwt.sign({
+  id: 4,
+  vaiTro: 'PHU_HUYNH',
+  authVersion: 0,
+  sid: '11111111-1111-4111-8111-111111111111',
+}, process.env.JWT_SECRET, {
   expiresIn: '1h',
 });
 let server;
@@ -116,10 +124,15 @@ test('không trả tuyến của học sinh không thuộc phụ huynh', async (
 
 test('cấp QR ngẫu nhiên, chỉ lưu hash và giới hạn thời gian sử dụng', async () => {
   let hashDaLuu;
+  const sqlDaChay = [];
   hienTai.truyVan = async (sql, params = []) => {
+    sqlDaChay.push(sql);
+    if (sql.includes('FROM phu_huynh_hoc_sinh') && sql.includes('FOR UPDATE')) {
+      return { rows: parentOwnsStudent ? [{ '?column?': 1 }] : [] };
+    }
     if (sql.includes('INSERT INTO ma_qr_hoc_sinh')) {
       hashDaLuu = params[2];
-      assert.match(sql, /INTERVAL '20 minutes'/);
+      assert.match(sql, /INTERVAL '2 minutes'/);
       return { rows: [{ het_han_luc: '2026-12-27T14:20:00.000Z' }] };
     }
     return { rows: [] };
@@ -135,13 +148,15 @@ test('cấp QR ngẫu nhiên, chỉ lưu hash và giới hạn thời gian sử 
   assert.match(body.token, /^[A-Za-z0-9_-]{43}$/);
   assert.equal(hashDaLuu, bamTokenQr(body.token));
   assert.notEqual(hashDaLuu, body.token);
+  assert.ok(sqlDaChay.findIndex((sql) => sql.includes('UPDATE ma_qr_hoc_sinh')) <
+    sqlDaChay.findIndex((sql) => sql.includes('INSERT INTO ma_qr_hoc_sinh')));
 });
 
 test('không cấp QR cho học sinh không thuộc phụ huynh', async () => {
-  hienTai.truyVan = async (sql) => {
-    if (sql.includes('INSERT INTO ma_qr_hoc_sinh')) return { rows: [] };
-    return { rows: [] };
-  };
+  parentOwnsStudent = false;
+  hienTai.truyVan = async (sql) => (
+    sql.includes('FROM phu_huynh_hoc_sinh') ? { rows: [] } : { rows: [] }
+  );
 
   const response = await fetch(`${baseUrl}/api/phu-huynh/con/11/ma-qr`, {
     headers: { Authorization: `Bearer ${token}` },

@@ -25,8 +25,18 @@ require.cache[duongDanDb] = {
 
 const goongMaps = require('../src/goongMaps');
 const router = require('../src/routes/goongMaps');
-const TOKEN_QUAN_LY = jwt.sign({ id: 1, vaiTro: 'QUAN_LY' }, process.env.JWT_SECRET);
-const TOKEN_PHU_HUYNH = jwt.sign({ id: 4, vaiTro: 'PHU_HUYNH' }, process.env.JWT_SECRET);
+const TOKEN_QUAN_LY = jwt.sign({
+  id: 1,
+  vaiTro: 'QUAN_LY',
+  authVersion: 0,
+  sid: '11111111-1111-4111-8111-111111111111',
+}, process.env.JWT_SECRET);
+const TOKEN_PHU_HUYNH = jwt.sign({
+  id: 4,
+  vaiTro: 'PHU_HUYNH',
+  authVersion: 0,
+  sid: '11111111-1111-4111-8111-111111111111',
+}, process.env.JWT_SECRET);
 
 let server;
 let baseUrl;

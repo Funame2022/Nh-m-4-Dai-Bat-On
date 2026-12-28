@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:school_bus_client/services/api_service.dart';
 import 'package:school_bus_client/services/inbox_realtime_socket.dart';
 
 void main() {
@@ -53,4 +54,39 @@ void main() {
     }
     await server.close(force: true);
   });
+
+  test(
+    'không kết nối lại và báo phiên hết hạn khi server thu hồi phiên',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      var connections = 0;
+      server.listen((request) async {
+        connections++;
+        final socket = await WebSocketTransformer.upgrade(request);
+        await socket.close(4001, 'Session revoked');
+      });
+
+      final expired = Completer<void>();
+      ApiService.onSessionExpired = () {
+        if (!expired.isCompleted) expired.complete();
+      };
+      final realtime = InboxRealtimeSocket(
+        baseUrl: 'http://127.0.0.1:${server.port}',
+        readToken: () async => 'revoked-token',
+        reconnectDelay: const Duration(milliseconds: 25),
+        onChanged: () {},
+      );
+
+      try {
+        realtime.start();
+        await expired.future.timeout(const Duration(seconds: 3));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        expect(connections, 1);
+      } finally {
+        await realtime.dispose();
+        await server.close(force: true);
+        ApiService.onSessionExpired = null;
+      }
+    },
+  );
 }

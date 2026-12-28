@@ -1,5 +1,5 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 class ScheduledTimeFieldController {
@@ -54,7 +54,8 @@ class _ScheduledTimeFieldState extends State<ScheduledTimeField> {
     _focus.addListener(_onFocusChanged);
     final initial = widget.initialTime;
     if (initial != null) {
-      _raw = '${initial.hour.toString().padLeft(2, '0')}'
+      _raw =
+          '${initial.hour.toString().padLeft(2, '0')}'
           '${initial.minute.toString().padLeft(2, '0')}';
       _input.text = _raw;
     }
@@ -104,7 +105,8 @@ class _ScheduledTimeFieldState extends State<ScheduledTimeField> {
       _reset();
       return;
     }
-    _raw = '${time.hour.toString().padLeft(2, '0')}'
+    _raw =
+        '${time.hour.toString().padLeft(2, '0')}'
         '${time.minute.toString().padLeft(2, '0')}';
     _input.text = _raw;
     _error = null;
@@ -277,6 +279,7 @@ class _ScheduledTimeFieldState extends State<ScheduledTimeField> {
             isEmpty: _raw.isEmpty,
             decoration: InputDecoration(
               labelText: widget.label,
+              floatingLabelBehavior: FloatingLabelBehavior.always,
               helperText: widget.helperText,
               errorText: _error,
               enabled: widget.enabled,
@@ -293,29 +296,29 @@ class _ScheduledTimeFieldState extends State<ScheduledTimeField> {
                   opacity: 0.01,
                   child: IgnorePointer(
                     child: TextField(
-                    controller: _input,
-                    focusNode: _focus,
-                    enabled: _editable,
-                    readOnly: widget.readOnly,
-                    keyboardType: TextInputType.number,
-                    textInputAction: TextInputAction.done,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    maxLength: 4,
-                    showCursor: false,
-                    enableInteractiveSelection: false,
-                    style: TextStyle(
-                      color: Colors.transparent,
-                      fontSize: 20,
-                      height: 1.2,
-                      background: Paint()..color = Colors.transparent,
+                      controller: _input,
+                      focusNode: _focus,
+                      enabled: _editable,
+                      readOnly: widget.readOnly,
+                      keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.done,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      maxLength: 4,
+                      showCursor: false,
+                      enableInteractiveSelection: false,
+                      style: TextStyle(
+                        color: Colors.transparent,
+                        fontSize: 20,
+                        height: 1.2,
+                        background: Paint()..color = Colors.transparent,
+                      ),
+                      decoration: const InputDecoration.collapsed(
+                        hintText: '',
+                        border: InputBorder.none,
+                      ),
+                      onChanged: _onChanged,
                     ),
-                    decoration: const InputDecoration.collapsed(
-                      hintText: '',
-                      border: InputBorder.none,
-                    ),
-                    onChanged: _onChanged,
-                    ),
-                  )
+                  ),
                 ),
                 IgnorePointer(
                   child: Row(

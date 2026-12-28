@@ -29,23 +29,235 @@ CREATE TABLE IF NOT EXISTS nguoi_dung (
 CREATE UNIQUE INDEX IF NOT EXISTS nguoi_dung_email_ci_key
   ON nguoi_dung (lower(btrim(email)));
 
+CREATE TABLE IF NOT EXISTS phien_dang_nhap (
+  id UUID PRIMARY KEY,
+  nguoi_dung_id INT NOT NULL REFERENCES nguoi_dung(id) ON DELETE CASCADE,
+  auth_version INT NOT NULL,
+  ung_dung VARCHAR(10) NOT NULL CHECK (ung_dung IN ('ADMIN', 'CLIENT')),
+  nen_tang VARCHAR(24),
+  phien_ban_app VARCHAR(32),
+  ten_thiet_bi VARCHAR(120),
+  ip_bam VARCHAR(64),
+  tao_luc TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  het_han_luc TIMESTAMPTZ NOT NULL,
+  thu_hoi_luc TIMESTAMPTZ,
+  ly_do_thu_hoi VARCHAR(32),
+  CHECK (thu_hoi_luc IS NULL OR thu_hoi_luc >= tao_luc)
+);
+
+CREATE INDEX IF NOT EXISTS idx_phien_dang_nhap_user_tao_luc
+  ON phien_dang_nhap (nguoi_dung_id, tao_luc DESC);
+
+CREATE INDEX IF NOT EXISTS idx_phien_dang_nhap_user_active
+  ON phien_dang_nhap (nguoi_dung_id, het_han_luc DESC)
+  WHERE thu_hoi_luc IS NULL;
+
+CREATE TABLE IF NOT EXISTS su_kien_bao_mat (
+  id BIGSERIAL PRIMARY KEY,
+  nguoi_dung_id INT REFERENCES nguoi_dung(id) ON DELETE SET NULL,
+  phien_id UUID REFERENCES phien_dang_nhap(id) ON DELETE SET NULL,
+  loai VARCHAR(32) NOT NULL CHECK (
+    loai IN (
+      'DANG_NHAP_THANH_CONG',
+      'DANG_NHAP_THAT_BAI',
+      'THU_HOI_PHIEN',
+      'DOI_MAT_KHAU'
+    )
+  ),
+  ung_dung VARCHAR(10) CHECK (ung_dung IS NULL OR ung_dung IN ('ADMIN', 'CLIENT')),
+  ip_bam VARCHAR(64),
+  tao_luc TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_su_kien_bao_mat_user_tao_luc
+  ON su_kien_bao_mat (nguoi_dung_id, tao_luc DESC);
+
+CREATE TABLE IF NOT EXISTS gioi_han_dang_nhap (
+  khoa_bam TEXT PRIMARY KEY CHECK (khoa_bam ~ '^[0-9a-f]{64}$'),
+  so_lan_that_bai INT NOT NULL DEFAULT 0 CHECK (so_lan_that_bai >= 0),
+  cua_so_bat_dau_luc TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  bi_chan_den TIMESTAMPTZ,
+  cap_nhat_luc TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE phien_dang_nhap ENABLE ROW LEVEL SECURITY;
+ALTER TABLE su_kien_bao_mat ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gioi_han_dang_nhap ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE phien_dang_nhap, su_kien_bao_mat,
+  gioi_han_dang_nhap FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON SEQUENCE su_kien_bao_mat_id_seq
+  FROM anon, authenticated;
+
 CREATE TABLE IF NOT EXISTS tai_xe (
   id SERIAL PRIMARY KEY,
   nguoi_dung_id INT UNIQUE NOT NULL REFERENCES nguoi_dung(id) ON DELETE CASCADE,
   so_gplx VARCHAR(50) NOT NULL,
-  han_gplx DATE
+  han_gplx DATE,
+  ngay_vao_lam DATE,
+  trang_thai VARCHAR(20) NOT NULL DEFAULT 'DANG_HOAT_DONG',
+  ma_cccd VARCHAR(20),
+  ngay_cap_cccd DATE,
+  han_cccd DATE,
+  hang_gplx VARCHAR(8) CHECK (
+    hang_gplx IS NULL OR hang_gplx IN (
+      'B', 'C1', 'C', 'D1', 'D2', 'D', 'BE', 'C1E', 'CE', 'D1E', 'D2E', 'DE'
+    )
+  ),
+  ngay_cap_gplx DATE,
+  nguoi_lien_he_khan_cap VARCHAR(120),
+  sdt_lien_he_khan_cap VARCHAR(20),
+  anh_chan_dung_path TEXT,
+  cccd_truoc_path TEXT,
+  cccd_sau_path TEXT,
+  gplx_truoc_path TEXT,
+  gplx_sau_path TEXT,
+  trang_thai_gplx VARCHAR(24) NOT NULL DEFAULT 'CHO_XAC_MINH' CHECK (
+    trang_thai_gplx IN ('CHO_XAC_MINH', 'DAT', 'TU_CHOI', 'BI_THU_HOI')
+  ),
+  gplx_xac_minh_luc TIMESTAMPTZ,
+  gplx_xac_minh_boi_id INT REFERENCES nguoi_dung(id) ON DELETE SET NULL,
+  gplx_ly_do_tu_choi TEXT,
+  han_ho_so DATE NOT NULL DEFAULT (CURRENT_DATE - 1),
+  CHECK (ngay_cap_gplx IS NULL OR han_gplx IS NULL OR ngay_cap_gplx <= han_gplx)
 );
 
 CREATE TABLE IF NOT EXISTS bao_mau (
   id SERIAL PRIMARY KEY,
-  nguoi_dung_id INT UNIQUE NOT NULL REFERENCES nguoi_dung(id) ON DELETE CASCADE
+  nguoi_dung_id INT UNIQUE NOT NULL REFERENCES nguoi_dung(id) ON DELETE CASCADE,
+  ghi_chu TEXT,
+  ngay_vao_lam DATE,
+  trang_thai VARCHAR(20) NOT NULL DEFAULT 'DANG_HOAT_DONG',
+  nguoi_lien_he_khan_cap VARCHAR(120),
+  sdt_lien_he_khan_cap VARCHAR(20),
+  chung_chi_so_cuu VARCHAR(50),
+  han_chung_chi_so_cuu DATE,
+  ma_cccd VARCHAR(20),
+  ngay_cap_cccd DATE,
+  han_cccd DATE,
+  anh_chan_dung_path TEXT,
+  cccd_truoc_path TEXT,
+  cccd_sau_path TEXT,
+  chung_chi_so_cuu_path TEXT
 );
+
+CREATE TABLE IF NOT EXISTS tai_xe_gplx_lich_su (
+  id BIGSERIAL PRIMARY KEY,
+  tai_xe_id INT NOT NULL REFERENCES tai_xe(id) ON DELETE CASCADE,
+  trang_thai VARCHAR(24) NOT NULL CHECK (
+    trang_thai IN ('CHO_XAC_MINH', 'DAT', 'TU_CHOI', 'BI_THU_HOI')
+  ),
+  hang_gplx VARCHAR(8),
+  han_gplx DATE,
+  nguoi_thuc_hien_id INT REFERENCES nguoi_dung(id) ON DELETE SET NULL,
+  ghi_chu TEXT,
+  tao_luc TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_tai_xe_gplx_lich_su_latest
+  ON tai_xe_gplx_lich_su (tai_xe_id, tao_luc DESC, id DESC);
+
+ALTER TABLE tai_xe_gplx_lich_su ENABLE ROW LEVEL SECURITY;
+REVOKE ALL PRIVILEGES ON TABLE tai_xe_gplx_lich_su FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON SEQUENCE tai_xe_gplx_lich_su_id_seq
+  FROM anon, authenticated;
+
+CREATE TABLE IF NOT EXISTS tai_xe_ho_so_tai_lieu (
+  id BIGSERIAL PRIMARY KEY,
+  tai_xe_id INT NOT NULL REFERENCES tai_xe(id) ON DELETE CASCADE,
+  loai_tai_lieu VARCHAR(32) NOT NULL CHECK (
+    loai_tai_lieu IN (
+      'CCCD_TREN',
+      'CCCD_DUOI',
+      'GPLX_TREN',
+      'GPLX_DUOI',
+      'KHAM_SUCKHOE',
+      'NGHIEPVU_VANTAI',
+      'HOPDONG',
+      'DAO_TAO',
+      'SO_CAP_CUU'
+    )
+  ),
+  ten_goc VARCHAR(255),
+  duong_dan_luu_tru TEXT NOT NULL,
+  content_type VARCHAR(100) NOT NULL,
+  kich_thuoc BIGINT NOT NULL CHECK (kich_thuoc > 0 AND kich_thuoc <= 10485760),
+  so_tai_lieu VARCHAR(80),
+  ngay_cap DATE,
+  han_su_dung DATE,
+  trang_thai VARCHAR(24) NOT NULL DEFAULT 'CHO_XAC_MINH' CHECK (
+    trang_thai IN ('CHO_XAC_MINH', 'DAT', 'TU_CHOI', 'BI_THU_HOI')
+  ),
+  ly_do_tu_choi TEXT,
+  nguoi_tai_len_id INT REFERENCES nguoi_dung(id) ON DELETE SET NULL,
+  nguoi_xac_minh_id INT REFERENCES nguoi_dung(id) ON DELETE SET NULL,
+  tai_len_luc TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  xac_minh_luc TIMESTAMPTZ,
+  tao_luc TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  cap_nhat_luc TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_tai_xe_tai_lieu_loai
+  ON tai_xe_ho_so_tai_lieu (tai_xe_id, loai_tai_lieu);
+
+CREATE INDEX IF NOT EXISTS idx_tai_xe_tai_lieu_trang_thai
+  ON tai_xe_ho_so_tai_lieu (tai_xe_id, trang_thai, han_su_dung);
+
+CREATE TABLE IF NOT EXISTS tai_xe_ho_so_tai_lieu_lich_su (
+  id BIGSERIAL PRIMARY KEY,
+  tai_lieu_id BIGINT REFERENCES tai_xe_ho_so_tai_lieu(id) ON DELETE SET NULL,
+  tai_xe_id INT NOT NULL REFERENCES tai_xe(id) ON DELETE CASCADE,
+  loai_tai_lieu VARCHAR(32) NOT NULL,
+  hanh_dong VARCHAR(24) NOT NULL CHECK (
+    hanh_dong IN ('TAI_LEN', 'THAY_THE', 'XEM', 'XAC_MINH', 'TU_CHOI', 'THU_HOI', 'XOA')
+  ),
+  duong_dan_cu TEXT,
+  duong_dan_moi TEXT,
+  nguoi_thuc_hien_id INT REFERENCES nguoi_dung(id) ON DELETE SET NULL,
+  ghi_chu TEXT,
+  tao_luc TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_tai_lieu_lich_su_tai_xe
+  ON tai_xe_ho_so_tai_lieu_lich_su (tai_xe_id, tao_luc DESC, id DESC);
+
+ALTER TABLE tai_xe
+  ADD COLUMN IF NOT EXISTS trang_thai_ho_so VARCHAR(24) NOT NULL DEFAULT 'CHO_BO_SUNG',
+  ADD COLUMN IF NOT EXISTS ho_so_xac_minh_luc TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS ho_so_xac_minh_boi_id INT REFERENCES nguoi_dung(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS ho_so_ly_do TEXT;
+
+ALTER TABLE tai_xe
+  DROP CONSTRAINT IF EXISTS tai_xe_trang_thai_ho_so_check,
+  ADD CONSTRAINT tai_xe_trang_thai_ho_so_check CHECK (
+    trang_thai_ho_so IN (
+      'NHAP',
+      'CHO_BO_SUNG',
+      'CHO_DUYET',
+      'DAT',
+      'SAP_HET_HAN',
+      'KHONG_DU_DIEU_KIEN',
+      'KHOA'
+    )
+  );
+
+ALTER TABLE tai_xe_ho_so_tai_lieu ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tai_xe_ho_so_tai_lieu_lich_su ENABLE ROW LEVEL SECURITY;
+REVOKE ALL PRIVILEGES ON TABLE tai_xe_ho_so_tai_lieu,
+  tai_xe_ho_so_tai_lieu_lich_su FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON SEQUENCE tai_xe_ho_so_tai_lieu_id_seq,
+  tai_xe_ho_so_tai_lieu_lich_su_id_seq FROM anon, authenticated;
 
 CREATE TABLE IF NOT EXISTS xe (
   id SERIAL PRIMARY KEY,
   bien_so VARCHAR(30) UNIQUE NOT NULL,
   suc_chua INT NOT NULL DEFAULT 29,
-  han_dang_kiem DATE
+  han_dang_kiem DATE,
+  hang_gplx_yeu_cau VARCHAR(8) CHECK (
+    hang_gplx_yeu_cau IS NULL OR hang_gplx_yeu_cau IN (
+      'B', 'C1', 'C', 'D1', 'D2', 'D', 'BE', 'C1E', 'CE', 'D1E', 'D2E', 'DE'
+    )
+  )
 );
 
 CREATE TABLE IF NOT EXISTS tuyen (
@@ -235,6 +447,69 @@ CREATE INDEX IF NOT EXISTS idx_ma_qr_hoc_sinh_lookup
 
 CREATE INDEX IF NOT EXISTS idx_ma_qr_hoc_sinh_owner
   ON ma_qr_hoc_sinh (phu_huynh_id, hoc_sinh_id, het_han_luc);
+
+CREATE TABLE IF NOT EXISTS chuyen_di_quyet_dinh_nhan_su (
+  id BIGSERIAL PRIMARY KEY,
+  chuyen_di_id INT NOT NULL REFERENCES chuyen_di(id) ON DELETE CASCADE,
+  trang_thai VARCHAR(24) NOT NULL CHECK (
+    trang_thai IN ('PENDING', 'REPLACED', 'DRIVER_ONLY')
+  ),
+  bao_mau_id INT REFERENCES bao_mau(id),
+  ly_do TEXT NOT NULL CHECK (length(btrim(ly_do)) BETWEEN 10 AND 500),
+  ly_do_quyet_dinh TEXT CHECK (
+    ly_do_quyet_dinh IS NULL
+    OR length(btrim(ly_do_quyet_dinh)) BETWEEN 10 AND 500
+  ),
+  nguoi_tao_id INT NOT NULL REFERENCES nguoi_dung(id),
+  nguoi_duyet_id INT REFERENCES nguoi_dung(id),
+  tao_luc TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  duyet_luc TIMESTAMPTZ,
+  CHECK (
+    (trang_thai = 'REPLACED' AND bao_mau_id IS NOT NULL)
+    OR (trang_thai <> 'REPLACED' AND bao_mau_id IS NULL)
+  ),
+  CHECK (
+    (trang_thai = 'PENDING' AND nguoi_duyet_id IS NULL AND duyet_luc IS NULL)
+    OR (trang_thai <> 'PENDING' AND nguoi_duyet_id IS NOT NULL AND duyet_luc IS NOT NULL)
+  ),
+  CHECK (
+    (trang_thai = 'PENDING' AND ly_do_quyet_dinh IS NULL)
+    OR (trang_thai <> 'PENDING' AND ly_do_quyet_dinh IS NOT NULL)
+  )
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_chuyen_di_nhan_su_pending
+  ON chuyen_di_quyet_dinh_nhan_su (chuyen_di_id)
+  WHERE trang_thai = 'PENDING';
+
+CREATE INDEX IF NOT EXISTS idx_chuyen_di_nhan_su_latest
+  ON chuyen_di_quyet_dinh_nhan_su (chuyen_di_id, duyet_luc DESC, id DESC)
+  WHERE trang_thai IN ('REPLACED', 'DRIVER_ONLY');
+
+WITH duplicate_qr AS (
+  SELECT id,
+    row_number() OVER (
+      PARTITION BY phu_huynh_id, hoc_sinh_id
+      ORDER BY tao_luc DESC, id DESC
+    ) AS row_number
+  FROM ma_qr_hoc_sinh
+  WHERE thu_hoi_luc IS NULL
+)
+UPDATE ma_qr_hoc_sinh qr
+SET thu_hoi_luc = NOW()
+FROM duplicate_qr
+WHERE qr.id = duplicate_qr.id
+  AND duplicate_qr.row_number > 1;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_ma_qr_hoc_sinh_active_owner
+  ON ma_qr_hoc_sinh (phu_huynh_id, hoc_sinh_id)
+  WHERE thu_hoi_luc IS NULL;
+
+ALTER TABLE chuyen_di_quyet_dinh_nhan_su ENABLE ROW LEVEL SECURITY;
+REVOKE ALL PRIVILEGES ON TABLE chuyen_di_quyet_dinh_nhan_su
+  FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON SEQUENCE chuyen_di_quyet_dinh_nhan_su_id_seq
+  FROM anon, authenticated;
 
 CREATE TABLE IF NOT EXISTS vi_tri_xe (
   id SERIAL PRIMARY KEY,

@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
+import 'common.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 
@@ -18,6 +19,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _loading = false;
   bool _obscure = true;
   String? _loginError;
+  String? _loginErrorMetadata;
 
   @override
   void dispose() {
@@ -33,18 +35,23 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() {
       _loading = true;
       _loginError = null;
+      _loginErrorMetadata = null;
     });
     try {
       await ApiService.login(_email.text.trim(), _password.text);
       if (mounted) widget.onLoginSuccess();
     } on ApiException catch (e) {
       if (mounted) {
-        setState(() => _loginError = e.message);
+        setState(() {
+          _loginError = e.message;
+          _loginErrorMetadata = errorMetadata(e).join(' · ');
+        });
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         setState(() {
           _loginError = 'Không thể đăng nhập lúc này. Vui lòng thử lại.';
+          _loginErrorMetadata = 'Loại lỗi: ${error.runtimeType}';
         });
       }
     } finally {
@@ -53,7 +60,12 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _clearLoginError() {
-    if (_loginError != null) setState(() => _loginError = null);
+    if (_loginError != null) {
+      setState(() {
+        _loginError = null;
+        _loginErrorMetadata = null;
+      });
+    }
   }
 
   @override
@@ -89,7 +101,10 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                             const SizedBox(height: 4),
                             const Center(
-                              child: Text('Dành cho tài khoản QUAN_LY'),
+                              child: Text(
+                                'Dành cho quản lý, tài xế và bảo mẫu',
+                                textAlign: TextAlign.center,
+                              ),
                             ),
                             const SizedBox(height: 24),
                             TextFormField(
@@ -152,13 +167,34 @@ class _LoginScreenState extends State<LoginScreen> {
                                       ),
                                       const SizedBox(width: 8),
                                       Expanded(
-                                        child: Text(
-                                          _loginError!,
-                                          style: TextStyle(
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .onErrorContainer,
-                                          ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              _loginError!,
+                                              style: TextStyle(
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .onErrorContainer,
+                                              ),
+                                            ),
+                                            if (_loginErrorMetadata
+                                                    ?.isNotEmpty ==
+                                                true) ...[
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                _loginErrorMetadata!,
+                                                style: TextStyle(
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .onErrorContainer
+                                                      .withValues(alpha: 0.8),
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                            ],
+                                          ],
                                         ),
                                       ),
                                     ],

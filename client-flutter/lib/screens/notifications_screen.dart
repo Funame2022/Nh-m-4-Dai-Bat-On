@@ -12,12 +12,14 @@ import 'notification_settings_screen.dart';
 /// Màn hình Thông báo — ListView.builder + AlertDialog xác nhận xóa + SnackBar Hoàn tác
 class NotificationsScreen extends StatefulWidget {
   final bool isActive;
+  final int? initialNotificationId;
   final Future<void> Function() onSessionExpired;
   final ValueChanged<int>? onUnreadChanged;
 
   const NotificationsScreen({
     super.key,
     this.isActive = false,
+    this.initialNotificationId,
     required this.onSessionExpired,
     this.onUnreadChanged,
   });
@@ -31,6 +33,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   late Future<Map<String, dynamic>> _futureThongBao;
   List<dynamic> _notifications = [];
   bool _loaded = false;
+  bool _initialNotificationOpened = false;
   bool _polling = false;
   bool _pollAgain = false;
   Timer? _pollTimer;
@@ -110,6 +113,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
         _notifications = list;
         _loaded = true;
       });
+      _openInitialNotificationIfAvailable();
 
       widget.onUnreadChanged?.call(serverUnread);
       for (final item in newNotifications) {
@@ -126,6 +130,50 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     } on SessionExpiredException {
       await widget.onSessionExpired();
       return {'notifications': [], 'unreadCount': 0};
+    }
+  }
+
+  void _openInitialNotificationIfAvailable() {
+    final targetId = widget.initialNotificationId;
+    if (_initialNotificationOpened || targetId == null) return;
+    final index = _notifications.indexWhere(
+      (item) => int.tryParse(item['id']?.toString() ?? '') == targetId,
+    );
+    _initialNotificationOpened = true;
+    if (index < 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_loadAndOpenNotification(targetId));
+      });
+      return;
+    }
+    final item = Map<String, dynamic>.from(_notifications[index] as Map);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        _openNotificationTarget(
+          index,
+          item,
+          targetId,
+          item['da_doc_luc'] != null,
+        ),
+      );
+    });
+  }
+
+  Future<void> _loadAndOpenNotification(int id) async {
+    try {
+      final item = await ApiService.getThongBaoById(id);
+      if (!mounted) return;
+      setState(() {
+        _notifications = [item, ..._notifications];
+        _knownNotificationIds.add(id);
+      });
+      await _openNotificationTarget(0, item, id, item['da_doc_luc'] != null);
+    } on SessionExpiredException {
+      await widget.onSessionExpired();
+    } catch (e) {
+      if (!mounted) return;
+      showAppError(context, e);
     }
   }
 
@@ -173,8 +221,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       await widget.onSessionExpired();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.toString())));
+      showAppError(context, e);
     }
   }
 
@@ -192,9 +239,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       if (!mounted || children.isEmpty) return;
 
       final targetHsId = int.tryParse(tb['hoc_sinh_id']?.toString() ?? '');
-      Map<String, dynamic> child = Map<String, dynamic>.from(
-        children.first as Map,
-      );
+      Map<String, dynamic>? child;
       if (targetHsId != null) {
         for (final c in children) {
           final m = Map<String, dynamic>.from(c as Map);
@@ -203,6 +248,15 @@ class _NotificationsScreenState extends State<NotificationsScreen>
             break;
           }
         }
+        if (child == null) {
+          showAppError(
+            context,
+            'Không tìm thấy hồ sơ học sinh liên quan đến thông báo này.',
+          );
+          return;
+        }
+      } else {
+        child = Map<String, dynamic>.from(children.first as Map);
       }
 
       if (!mounted) return;
@@ -223,8 +277,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       await widget.onSessionExpired();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.toString())));
+      showAppError(context, e);
     }
   }
 
@@ -262,8 +315,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
               await widget.onSessionExpired();
             } catch (e) {
               if (!mounted) return;
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(SnackBar(content: Text(e.toString())));
+              showAppError(context, e);
             }
           },
         ),
@@ -376,8 +428,6 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                 final String noiDung = tb['noi_dung']?.toString() ?? '';
                 final String? taoLuc = tb['tao_luc']?.toString();
                 final bool daDoc = tb['da_doc_luc'] != null;
-                final messenger = ScaffoldMessenger.of(context);
-
                 return Dismissible(
                   key: Key('tb_$id'),
                   direction: DismissDirection.endToStart,
@@ -426,9 +476,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                       return false;
                     } catch (e) {
                       if (!mounted) return false;
-                      messenger.showSnackBar(
-                        SnackBar(content: Text(e.toString())),
-                      );
+                      showAppError(this.context, e);
                       return false;
                     }
                   },
@@ -515,6 +563,8 @@ class _NotificationsScreenState extends State<NotificationsScreen>
         return Icons.logout_rounded;
       case 'TRIP_STARTED':
         return Icons.play_arrow_rounded;
+      case 'BUS_NEAR_STOP':
+        return Icons.near_me_rounded;
       case 'TRIP_COMPLETED':
         return Icons.check_circle_rounded;
       default:
@@ -530,6 +580,8 @@ class _NotificationsScreenState extends State<NotificationsScreen>
         return Colors.orange;
       case 'TRIP_STARTED':
         return Colors.blue;
+      case 'BUS_NEAR_STOP':
+        return Colors.teal;
       case 'TRIP_COMPLETED':
         return Colors.purple;
       default:

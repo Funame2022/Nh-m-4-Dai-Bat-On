@@ -85,7 +85,12 @@ beforeEach(() => {
 
 function taoToken(vaiTro = 'QUAN_LY') {
   return jwt.sign(
-    { id: 1, vaiTro, authVersion: 0 },
+    {
+      id: 1,
+      vaiTro,
+      authVersion: 0,
+      sid: '11111111-1111-4111-8111-111111111111',
+    },
     process.env.JWT_SECRET,
     { expiresIn: '1h' },
   );
@@ -100,7 +105,12 @@ function moSocket(token = taoToken()) {
 
 function taoTokenPhuHuynh(id = 3) {
   return jwt.sign(
-    { id, vaiTro: 'PHU_HUYNH', authVersion: 0 },
+    {
+      id,
+      vaiTro: 'PHU_HUYNH',
+      authVersion: 0,
+      sid: '11111111-1111-4111-8111-111111111111',
+    },
     process.env.JWT_SECRET,
     { expiresIn: '1h' },
   );

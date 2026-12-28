@@ -1,7 +1,13 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../services/api_service.dart';
 import 'common.dart';
+
+String _formatVnDate(String raw) {
+  final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(raw.trim());
+  if (m == null) return raw;
+  return '${m.group(3)}/${m.group(2)}/${m.group(1)}';
+}
 
 class ApprovalsScreen extends StatelessWidget {
   const ApprovalsScreen({super.key});
@@ -61,16 +67,18 @@ class _LeaveTabState extends State<_LeaveTab> {
     return FutureBuilder<List<dynamic>>(
       future: _future,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting)
+        if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
-        if (snapshot.hasError)
+        }
+        if (snapshot.hasError) {
           return ErrorState(error: snapshot.error!, onRetry: _reload);
+        }
         final items = snapshot.data!;
         if (items.isEmpty) {
           return RefreshIndicator(
             onRefresh: () {
               _reload();
-              return finishRefresh(_future);
+              return finishRefresh(context, _future);
             },
             child: emptyScrollableState('Không có đơn chờ duyệt'),
           );
@@ -78,7 +86,7 @@ class _LeaveTabState extends State<_LeaveTab> {
         return RefreshIndicator(
           onRefresh: () {
             _reload();
-            return finishRefresh(_future);
+            return finishRefresh(context, _future);
           },
           child: ListView.builder(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -98,7 +106,7 @@ class _LeaveTabState extends State<_LeaveTab> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${textOf(item, 'tu_ngay')} → ${textOf(item, 'den_ngay')}',
+                        '${_formatVnDate(textOf(item, 'tu_ngay'))} → ${_formatVnDate(textOf(item, 'den_ngay'))}',
                       ),
                       if (textOf(item, 'ly_do').isNotEmpty)
                         Text('Lý do: ${textOf(item, 'ly_do')}'),
@@ -192,16 +200,18 @@ class _AbsenceTabState extends State<_AbsenceTab> {
     return FutureBuilder<List<dynamic>>(
       future: _future,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting)
+        if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
-        if (snapshot.hasError)
+        }
+        if (snapshot.hasError) {
           return ErrorState(error: snapshot.error!, onRetry: _reload);
+        }
         final items = snapshot.data!;
         if (items.isEmpty) {
           return RefreshIndicator(
             onRefresh: () {
               _reload();
-              return finishRefresh(_future);
+              return finishRefresh(context, _future);
             },
             child: emptyScrollableState('Không có báo nghỉ'),
           );
@@ -209,7 +219,7 @@ class _AbsenceTabState extends State<_AbsenceTab> {
         return RefreshIndicator(
           onRefresh: () {
             _reload();
-            return finishRefresh(_future);
+            return finishRefresh(context, _future);
           },
           child: ListView.builder(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -240,7 +250,7 @@ class _AbsenceTabState extends State<_AbsenceTab> {
                     '${textOf(item, 'ho_ten')} • ${textOf(item, 'ten_lop')}',
                   ),
                   subtitle: Text(
-                    '${textOf(item, 'ngay')} • ${textOf(item, 'ly_do', 'Không lý do')}',
+                    '${_formatVnDate(textOf(item, 'ngay'))} • ${textOf(item, 'ly_do', 'Không lý do')}',
                   ),
                   trailing: approved
                       ? const Text('Đã chấp nhận')
@@ -256,10 +266,12 @@ class _AbsenceTabState extends State<_AbsenceTab> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             IconButton(
+                              tooltip: 'Chấp nhận',
                               onPressed: () => _decide(item, true),
                               icon: const Icon(Icons.check),
                             ),
                             IconButton(
+                              tooltip: 'Từ chối',
                               onPressed: () => _decide(item, false),
                               icon: const Icon(Icons.close),
                             ),

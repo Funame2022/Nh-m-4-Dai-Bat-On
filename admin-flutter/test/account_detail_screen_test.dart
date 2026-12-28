@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:buscare_admin/screens/account_detail_screen.dart';
 import 'package:buscare_admin/screens/fleet_screen.dart';
 import 'package:buscare_admin/screens/people_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -48,7 +48,19 @@ void main() {
           'email': 'driver@example.com',
           'sdt': '0900000000',
           'so_gplx': 'GPLX-123',
+          'hang_gplx': 'D2',
+          'ngay_cap_gplx': '2024-01-01',
           'han_gplx': '2030-01-01',
+          'trang_thai_gplx': 'DAT',
+          'gplx_lich_su': [
+            {
+              'trang_thai': 'DAT',
+              'hang_gplx': 'D2',
+              'tao_luc': '2025-01-01',
+              'nguoi_thuc_hien': 'Admin A',
+              'ghi_chu': 'Đã đối chiếu giấy phép gốc.',
+            },
+          ],
           'dang_hoat_dong': true,
           'mat_khau_hash': 'secret-hash',
           'token': 'secret-token',
@@ -58,10 +70,16 @@ void main() {
 
     expect(find.text('Tài xế A'), findsOneWidget);
     expect(find.text('GPLX-123'), findsOneWidget);
+    expect(find.text('D2'), findsOneWidget);
+    expect(find.text('GPLX đã xác minh'), findsOneWidget);
     expect(find.text('2030-01-01'), findsOneWidget);
     expect(find.text('Hoạt động'), findsOneWidget);
     expect(find.text('secret-hash'), findsNothing);
     expect(find.text('secret-token'), findsNothing);
+    await tester.tap(find.text('Lịch sử xác minh GPLX'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Thực hiện: Admin A'), findsOneWidget);
+    expect(find.textContaining('Đã đối chiếu giấy phép gốc.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

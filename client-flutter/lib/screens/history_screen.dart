@@ -53,6 +53,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         'STUDENT_BOARDED',
         'STUDENT_DROPPED_OFF',
         'TRIP_STARTED',
+        'BUS_NEAR_STOP',
         'TRIP_COMPLETED',
       ].contains(loai)) {
         return false;
@@ -227,6 +228,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       case 'TRIP_STARTED':
                         iconData = Icons.play_arrow_rounded;
                         iconColor = Colors.blue;
+                        break;
+                      case 'BUS_NEAR_STOP':
+                        iconData = Icons.near_me_rounded;
+                        iconColor = Colors.teal;
                         break;
                       case 'TRIP_COMPLETED':
                         iconData = Icons.check_circle_rounded;

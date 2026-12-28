@@ -1,17 +1,19 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../services/api_service.dart';
 import '../services/notification_service.dart';
 import '../services/user_preferences.dart';
 import 'admin_notifications_screen.dart';
+import 'login_history_screen.dart';
 import 'approvals_screen.dart';
 import 'dashboard_screen.dart';
 import 'fleet_screen.dart';
 import 'monitor_screen.dart';
 import 'people_screen.dart';
 import 'routes_screen.dart';
+import '../widgets/theme_mode_selector.dart';
 
 class AdminDestination {
   const AdminDestination({
@@ -69,15 +71,15 @@ const adminDestinations = [
 const defaultQuickDestinationIds = ['dashboard', 'fleet', 'people', 'routes'];
 
 class AdminShell extends StatefulWidget {
-  final bool isDark;
-  final VoidCallback onToggleTheme;
+  final ThemeMode themeMode;
+  final Future<void> Function(ThemeMode mode) onThemeModeChanged;
   final Future<void> Function() onLogout;
   final UserPreferences? preferences;
 
   const AdminShell({
     super.key,
-    required this.isDark,
-    required this.onToggleTheme,
+    required this.themeMode,
+    required this.onThemeModeChanged,
     required this.onLogout,
     this.preferences,
   });
@@ -189,6 +191,21 @@ class _AdminShellState extends State<AdminShell> with WidgetsBindingObserver {
     if (mounted) await _refreshUnread();
   }
 
+  Future<void> _openLoginHistory() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => LoginHistoryScreen(onLogout: widget.onLogout),
+    ),
+  );
+
+  Future<void> _openThemeSettings() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => ThemeModeSettingsScreen(
+        mode: widget.themeMode,
+        onChanged: widget.onThemeModeChanged,
+      ),
+    ),
+  );
+
   Future<void> _restoreShortcuts() async {
     final saved = await widget.preferences?.getStringList(_shortcutKey);
     if (!mounted || saved == null) return;
@@ -246,7 +263,11 @@ class _AdminShellState extends State<AdminShell> with WidgetsBindingObserver {
     ];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('BusCare Admin'),
+        title: const FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text('BusCare Admin'),
+        ),
         actions: [
           IconButton(
             tooltip: 'Thông báo',
@@ -259,16 +280,40 @@ class _AdminShellState extends State<AdminShell> with WidgetsBindingObserver {
           ),
           IconButton(
             tooltip: 'Giao diện',
-            onPressed: widget.onToggleTheme,
-            icon: Icon(
-              widget.isDark
-                  ? Icons.light_mode_outlined
-                  : Icons.dark_mode_outlined,
-            ),
+            onPressed: _openThemeSettings,
+            icon: const Icon(Icons.palette_outlined),
+          ),
+          IconButton(
+            tooltip: 'Lịch sử đăng nhập',
+            onPressed: _openLoginHistory,
+            icon: const Icon(Icons.security_outlined),
           ),
           IconButton(
             tooltip: 'Đăng xuất',
-            onPressed: widget.onLogout,
+            onPressed: () async {
+              final confirmed = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Đăng xuất?'),
+                  content: const Text(
+                    'Bạn có chắc muốn đăng xuất khỏi tài khoản quản trị?',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(ctx).pop(false),
+                      child: const Text('Hủy'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.of(ctx).pop(true),
+                      child: const Text('Đăng xuất'),
+                    ),
+                  ],
+                ),
+              );
+              if (confirmed == true) {
+                await widget.onLogout();
+              }
+            },
             icon: const Icon(Icons.logout),
           ),
         ],

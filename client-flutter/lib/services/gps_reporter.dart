@@ -7,11 +7,17 @@ class GpsPosition {
   final double longitude;
   final double? accuracy;
   final DateTime? recordedAt;
+  final double? speedMetersPerSecond;
+  final double? headingDegrees;
+  final bool isMocked;
   const GpsPosition(
     this.latitude,
     this.longitude, {
     this.accuracy,
     this.recordedAt,
+    this.speedMetersPerSecond,
+    this.headingDegrees,
+    this.isMocked = false,
   });
 }
 

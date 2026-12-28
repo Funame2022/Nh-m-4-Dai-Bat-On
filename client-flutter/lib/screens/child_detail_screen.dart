@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../services/api_service.dart';
 import '../services/parent_tracking_socket.dart';
@@ -135,9 +136,7 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
       _dangTaiThoiGianBieu = false;
       if (!mounted) return;
       setState(() {
-        _loiThoiGianBieu = e is ApiException
-            ? e.message
-            : 'Không tải được thời gian biểu.';
+        _loiThoiGianBieu = appErrorDescription(e);
       });
     }
   }
@@ -181,6 +180,49 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
+    }
+  }
+
+  Future<void> _showHandoffCode() async {
+    try {
+      final data = await ApiService.createHandoffCode(widget.hocSinhId);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Mã xác minh người đón'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Đưa mã này cho bảo mẫu tại điểm trả. Mã chỉ dùng một lần và hết hạn sau 5 phút.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              QrImageView(
+                data: data['maXacNhan'] as String,
+                size: 220,
+                semanticsLabel: 'Mã xác minh bàn giao học sinh',
+              ),
+              SelectableText(data['maXacNhan'] as String),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Đóng'),
+            ),
+          ],
+        ),
+      );
+    } on SessionExpiredException {
+      await widget.onSessionExpired();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString())),
+        );
+      }
     }
   }
 
@@ -334,6 +376,19 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
 
                 // ── 3. Bản đồ vị trí xe ─────────────────────────────────────
                 _buildMapCard(context, trackingList),
+                if (firstTrip?['trang_thai'] == 'DANG_CHAY' &&
+                    ['TRA', 'TRA_CHIEU'].contains(firstTrip?['chieu']))
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.verified_user_outlined),
+                      title: const Text('Xác minh người đón'),
+                      subtitle: const Text(
+                        'Tạo mã dùng một lần để bảo mẫu xác nhận bàn giao con.',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: _showHandoffCode,
+                    ),
+                  ),
                 const SizedBox(height: 16),
 
                 // ── 4. Danh sách chuyến hôm nay & điểm danh ─────────────────
@@ -462,8 +517,7 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
       if (raw is! Map) continue;
       final item = Map<String, dynamic>.from(raw);
       mapTrip ??= item;
-      if (item['trang_thai'] == 'DANG_CHAY' &&
-          item['da_xuong_xe'] != true) {
+      if (item['trang_thai'] == 'DANG_CHAY' && item['da_xuong_xe'] != true) {
         mapTrip = item;
         break;
       }
@@ -472,7 +526,12 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
         ? null
         : _timThoiGianBieuCuaChuyen(mapTrip);
     final routeSegments = _decodeRouteSegments(timetable?['duong_di']);
-    final stopPoints = _decodeStopPoints(timetable?['diem_dung']);
+    final stopDetails = _decodeStopDetails(timetable?['diem_dung']);
+    final stopPoints = stopDetails
+        .map(
+          (stop) => LatLng(stop['vi_do'] as double, stop['kinh_do'] as double),
+        )
+        .toList();
 
     double? lat;
     double? lng;
@@ -482,8 +541,7 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
     double? doChinhXac;
     final daXuongXe =
         mapTrip?['da_xuong_xe'] == true || timetable?['da_xuong_xe'] == true;
-    final gpsDangHoatDong =
-        mapTrip?['trang_thai'] == 'DANG_CHAY' && !daXuongXe;
+    final gpsDangHoatDong = mapTrip?['trang_thai'] == 'DANG_CHAY' && !daXuongXe;
     final v = double.tryParse(mapTrip?['vi_do']?.toString() ?? '');
     final k = double.tryParse(mapTrip?['kinh_do']?.toString() ?? '');
     if (gpsDangHoatDong && v != null && k != null) {
@@ -492,9 +550,7 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
       bienSo = mapTrip?['bien_so']?.toString();
       tenTuyen = mapTrip?['ten_tuyen']?.toString();
       capNhatLuc = mapTrip?['cap_nhat_luc']?.toString();
-      doChinhXac = double.tryParse(
-        mapTrip?['do_chinh_xac']?.toString() ?? '',
-      );
+      doChinhXac = double.tryParse(mapTrip?['do_chinh_xac']?.toString() ?? '');
     }
 
     final hasGps = lat != null && lng != null;
@@ -559,6 +615,7 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
                           doChinhXac: doChinhXac,
                           routeSegments: routeSegments,
                           stopPoints: stopPoints,
+                          stopDetails: stopDetails,
                         ),
                       ),
                     );
@@ -576,8 +633,10 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
               zoom: hasGps ? 15.0 : 12.5,
               showMarker: hasGps,
               markerColor: scheme.primary,
+              routeName: tenTuyen,
               routeSegments: routeSegments,
               stopPoints: stopPoints,
+              stopDetails: stopDetails,
             ),
           ),
         ],
@@ -600,9 +659,9 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
     return segments;
   }
 
-  List<LatLng> _decodeStopPoints(dynamic raw) {
+  List<Map<String, dynamic>> _decodeStopDetails(dynamic raw) {
     if (raw is! List) return const [];
-    final points = <LatLng>[];
+    final stops = <Map<String, dynamic>>[];
     for (final stop in raw) {
       if (stop is! Map) continue;
       final lat = double.tryParse(stop['vi_do']?.toString() ?? '');
@@ -617,9 +676,13 @@ class _ChildDetailScreenState extends State<ChildDetailScreen> {
           lng > 180) {
         continue;
       }
-      points.add(LatLng(lat, lng));
+      stops.add({
+        ...Map<String, dynamic>.from(stop),
+        'vi_do': lat,
+        'kinh_do': lng,
+      });
     }
-    return points;
+    return stops;
   }
 
   Widget _buildTripCard(BuildContext context, dynamic rawItem) {

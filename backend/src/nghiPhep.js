@@ -13,7 +13,7 @@ async function tuyenCoNhanSuNghiPhep(db, tuyenId, ngay) {
           FROM don_nghi dn
           WHERE dn.nguoi_dung_id = tx.nguoi_dung_id
             AND dn.trang_thai = 'APPROVED'
-            AND COALESCE($2::date, CURRENT_DATE) BETWEEN dn.tu_ngay AND dn.den_ngay
+            AND COALESCE($2::date, (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date) BETWEEN dn.tu_ngay AND dn.den_ngay
         )
         OR (
           t.bao_mau_id IS NOT NULL
@@ -22,7 +22,7 @@ async function tuyenCoNhanSuNghiPhep(db, tuyenId, ngay) {
             FROM don_nghi dn
             WHERE dn.nguoi_dung_id = bm.nguoi_dung_id
               AND dn.trang_thai = 'APPROVED'
-              AND COALESCE($2::date, CURRENT_DATE) BETWEEN dn.tu_ngay AND dn.den_ngay
+              AND COALESCE($2::date, (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date) BETWEEN dn.tu_ngay AND dn.den_ngay
           )
         )
       )

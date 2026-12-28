@@ -8,7 +8,7 @@ import 'package:buscare_admin/screens/login_screen.dart';
 import 'package:buscare_admin/screens/monitor_screen.dart';
 import 'package:buscare_admin/screens/people_screen.dart';
 import 'package:buscare_admin/screens/routes_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -238,8 +238,8 @@ void main() {
       await _pump(
         tester,
         const AdminShell(
-          isDark: false,
-          onToggleTheme: _noop,
+          themeMode: ThemeMode.system,
+          onThemeModeChanged: _noopTheme,
           onLogout: _noopAsync,
         ),
         size: const Size(360, 800),
@@ -356,7 +356,9 @@ void main() {
       }),
     });
     FlutterSecureStorage.setMockInitialValues({'auth_token': 'expired-token'});
+    final requests = <http.Request>[];
     final client = MockClient((request) async {
+      requests.add(request);
       if (request.url.path == '/api/auth/toi') {
         return _json({
           'id': 1,
@@ -377,6 +379,14 @@ void main() {
       await tester.pumpWidget(const BusCareAdminApp());
       await tester.pumpAndSettle();
       expect(find.byType(LoginScreen), findsOneWidget);
+      expect(
+        requests.where(
+          (request) =>
+              request.method == 'DELETE' &&
+              request.url.path == '/api/thong-bao/thiet-bi',
+        ),
+        isEmpty,
+      );
     }, () => client);
   });
 
@@ -470,6 +480,7 @@ void main() {
         'bienSo': '51A-99999',
         'sucChua': 45,
         'hanDangKiem': '2027-01-01',
+        'hangGplxYeuCau': null,
       });
       expect(tester.takeException(), isNull);
     }, () => client);
@@ -539,6 +550,6 @@ void main() {
   });
 }
 
-void _noop() {}
-
 Future<void> _noopAsync() async {}
+
+Future<void> _noopTheme(ThemeMode mode) async {}

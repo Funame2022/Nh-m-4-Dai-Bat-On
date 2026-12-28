@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -24,6 +25,7 @@ class ApiService {
   static const Duration _timeout = Duration(seconds: 30);
   static const Duration _loginTimeout = Duration(seconds: 90);
   static void Function()? onSessionExpired;
+  static bool _sessionExpiredNotified = false;
 
   static Future<Map<String, String>> _headers() async {
     final token = await TokenStorage().read() ?? '';
@@ -58,6 +60,16 @@ class ApiService {
               'email': email,
               'matKhau': matKhau,
               'ungDung': 'ADMIN',
+              'nenTang': kIsWeb
+                  ? 'web'
+                  : switch (defaultTargetPlatform) {
+                      TargetPlatform.android => 'android',
+                      TargetPlatform.iOS => 'ios',
+                      TargetPlatform.windows => 'windows',
+                      TargetPlatform.macOS => 'macos',
+                      TargetPlatform.linux => 'linux',
+                      TargetPlatform.fuchsia => null,
+                    },
             }),
           )
           .timeout(_loginTimeout);
@@ -102,9 +114,9 @@ class ApiService {
       );
     }
     final user = (decoded['nguoiDung'] as Map<String, dynamic>?) ?? {};
-    if (user['vaiTro'] != 'QUAN_LY') {
+    if (!const ['QUAN_LY', 'TAI_XE', 'BAO_MAU'].contains(user['vaiTro'])) {
       throw const ApiException(
-        'Tài khoản này không phải quản lý. Vui lòng dùng ứng dụng Client.',
+        'Tài khoản này không thuộc nhóm được phép dùng ứng dụng Admin.',
         statusCode: 403,
         code: 'SAI_UNG_DUNG',
       );
@@ -112,6 +124,7 @@ class ApiService {
     final prefs = await SharedPreferences.getInstance();
     await TokenStorage().write(decoded['token']?.toString() ?? '');
     await prefs.setString('nguoiDung', jsonEncode(user));
+    _sessionExpiredNotified = false;
     return user;
   }
 
@@ -123,13 +136,13 @@ class ApiService {
 
   static Future<Map<String, dynamic>> restoreSession() async {
     if (!await hasToken()) throw const ApiException('Chưa đăng nhập');
-    final user = await currentUser();
     final data = await request('GET', '/api/auth/toi');
     final current = data as Map<String, dynamic>;
-    if (current['vai_tro'] != 'QUAN_LY') {
+    final role = current['vai_tro']?.toString();
+    if (!const ['QUAN_LY', 'TAI_XE', 'BAO_MAU'].contains(role)) {
       await logout();
       throw const ApiException(
-        'Tài khoản không còn quyền quản lý',
+        'Tài khoản không còn quyền sử dụng ứng dụng Admin',
         statusCode: 403,
       );
     }
@@ -142,7 +155,152 @@ class ApiService {
     };
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('nguoiDung', jsonEncode(refreshed));
-    return user ?? refreshed;
+    return refreshed;
+  }
+
+  static Future<Map<String, dynamic>> getLoginSessions({int page = 1}) async {
+    final data = await request(
+      'GET',
+      '/api/auth/phien-dang-nhap?page=$page&limit=20',
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về lịch sử đăng nhập không hợp lệ.',
+      statusCode: null,
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<void> revokeAllLoginSessions() =>
+      request('POST', '/api/auth/dang-xuat-khac');
+
+  static Future<Map<String, dynamic>> getDriverCredentialDocuments(
+    int driverId,
+  ) async {
+    final data = await request(
+      'GET',
+      '/api/quan-ly/tai-xe/$driverId/ho-so-tai-lieu',
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về dữ liệu hồ sơ tài liệu không hợp lệ.',
+      statusCode: null,
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> getCredentialViewUrl(
+    int driverId,
+    int documentId,
+  ) async {
+    final data = await request(
+      'GET',
+      '/api/quan-ly/tai-xe/$driverId/ho-so-tai-lieu/$documentId/view-url',
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ không trả về link xem tài liệu.',
+      statusCode: null,
+      code: 'LINK_TAI_LIEU_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> uploadDriverCredential({
+    required int driverId,
+    required String documentType,
+    required String fileName,
+    required String contentType,
+    required List<int> bytes,
+    String? documentNumber,
+    String? issuedDate,
+    String? expiryDate,
+  }) async {
+    final extension = fileName.contains('.')
+        ? fileName.split('.').last.toLowerCase()
+        : '';
+    final signedData = await request(
+      'POST',
+      '/api/quan-ly/tai-xe/$driverId/ho-so-tai-lieu/upload-url',
+      body: {
+        'loaiTaiLieu': documentType,
+        'contentType': contentType,
+        'kichThuoc': bytes.length,
+        'tenGoc': fileName,
+        'ext': extension,
+      },
+    );
+    if (signedData is! Map<String, dynamic>) {
+      throw const ApiException(
+        'Máy chủ không tạo được link tải tài liệu.',
+        statusCode: null,
+        code: 'LINK_UPLOAD_KHONG_HOP_LE',
+      );
+    }
+    final signed = signedData['signed'];
+    final signedUrl = signed is Map<String, dynamic>
+        ? (signed['signedURL'] ??
+              signed['signedUrl'] ??
+              signed['url'] ??
+              signed['path'])
+        : null;
+    if (signedUrl is! String || signedUrl.isEmpty) {
+      throw const ApiException(
+        'Máy chủ không trả về link upload hợp lệ.',
+        statusCode: null,
+        code: 'LINK_UPLOAD_KHONG_HOP_LE',
+      );
+    }
+    final base = baseUrl;
+    final uploadUri = Uri.parse(
+      signedUrl.startsWith('http') ? signedUrl : '$base$signedUrl',
+    );
+    final uploadHeaders = <String, String>{'Content-Type': contentType};
+    if (signed is Map<String, dynamic> && signed['token'] is String) {
+      uploadHeaders['Authorization'] = 'Bearer ${signed['token']}';
+    }
+    final upload = await http
+        .put(uploadUri, headers: uploadHeaders, body: bytes)
+        .timeout(_timeout);
+    if (upload.statusCode < 200 || upload.statusCode >= 300) {
+      throw ApiException(
+        'Không thể tải tài liệu lên kho riêng tư.',
+        statusCode: upload.statusCode,
+        code: 'UPLOAD_TAI_LIEU_THAT_BAI',
+      );
+    }
+    final confirm = await request(
+      'POST',
+      '/api/quan-ly/tai-xe/$driverId/ho-so-tai-lieu',
+      body: {
+        'loaiTaiLieu': documentType,
+        'objectKey': signedData['objectKey'],
+        'tenGoc': fileName,
+        'contentType': contentType,
+        'kichThuoc': bytes.length,
+        'soTaiLieu': documentNumber,
+        'ngayCap': issuedDate,
+        'hanSuDung': expiryDate,
+      },
+    );
+    if (confirm is! Map<String, dynamic>) {
+      throw const ApiException(
+        'Tài liệu đã tải nhưng chưa xác nhận được với hồ sơ.',
+        statusCode: null,
+        code: 'LUU_TAI_LIEU_THAT_BAI',
+      );
+    }
+    return confirm;
+  }
+
+  static Future<void> changePassword(
+    String currentPassword,
+    String newPassword,
+  ) async {
+    await request(
+      'PATCH',
+      '/api/auth/mat-khau',
+      body: {'matKhauHienTai': currentPassword, 'matKhauMoi': newPassword},
+    );
   }
 
   static Map<String, dynamic> _decode(http.Response response) {
@@ -234,7 +392,11 @@ class ApiService {
     }
     if (response.statusCode == 401) {
       await logout();
-      onSessionExpired?.call();
+      final sessionExpiredHandler = onSessionExpired;
+      if (!_sessionExpiredNotified && sessionExpiredHandler != null) {
+        _sessionExpiredNotified = true;
+        sessionExpiredHandler();
+      }
       throw const ApiException(
         'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
         statusCode: 401,
@@ -269,6 +431,259 @@ class ApiService {
       code: 'PHAN_HOI_KHONG_HOP_LE',
     );
   }
+
+  static Future<List<dynamic>> getTodayTrips() async {
+    final data = await request('GET', '/api/van-hanh/chuyen-hom-nay');
+    if (data is List) return data;
+    throw const ApiException(
+      'Máy chủ trả về danh sách chuyến không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> getTripDetail(int id) async {
+    final data = await request('GET', '/api/van-hanh/chuyen/$id');
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về chi tiết chuyến không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> getTripNavigation(
+    int id, {
+    required double viDo,
+    required double kinhDo,
+    double? doChinhXac,
+  }) async {
+    final query = Uri(
+      queryParameters: {
+        'viDo': viDo.toString(),
+        'kinhDo': kinhDo.toString(),
+        if (doChinhXac != null) 'doChinhXac': doChinhXac.toString(),
+      },
+    ).query;
+    final data = await request(
+      'GET',
+      '/api/van-hanh/chuyen/$id/dan-duong?$query',
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về dữ liệu dẫn đường không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> requestDetour(
+    int id, {
+    required String lyDo,
+    required double viDo,
+    required double kinhDo,
+    double? doChinhXac,
+    String? ghiChu,
+  }) async {
+    final data = await request(
+      'POST',
+      '/api/van-hanh/chuyen/$id/yeu-cau-lech-tuyen',
+      body: {
+        'lyDo': lyDo,
+        'viDo': viDo,
+        'kinhDo': kinhDo,
+        'doChinhXac': ?doChinhXac,
+        if (ghiChu != null && ghiChu.trim().isNotEmpty) 'ghiChu': ghiChu.trim(),
+      },
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về yêu cầu lệch tuyến không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<void> sendHeartbeat(
+    int id, {
+    String? appState,
+    String? locationPermission,
+    bool? locationService,
+    bool? isMocked,
+    int? clientSeq,
+    double? pin,
+  }) => request(
+    'POST',
+    '/api/van-hanh/chuyen/$id/heartbeat',
+    body: {
+      'clientSeq': ?clientSeq,
+      'appState': ?appState,
+      'locationPermission': ?locationPermission,
+      'locationService': ?locationService,
+      'isMocked': ?isMocked,
+      'pin': ?pin,
+    },
+  );
+
+  static Future<void> startTrip(int id) =>
+      request('POST', '/api/van-hanh/chuyen/$id/bat-dau');
+
+  static Future<void> reportCaregiverAbsence(
+    int tripId, {
+    required String lyDo,
+  }) => request(
+    'POST',
+    '/api/van-hanh/chuyen/$tripId/bao-vang-bao-mau',
+    body: {'lyDo': lyDo},
+  );
+
+  static Future<Map<String, dynamic>> saveVehicleInspection(
+    int tripId, {
+    required Map<String, bool> cacMuc,
+    String? ghiChu,
+  }) async {
+    final data = await request(
+      'POST',
+      '/api/van-hanh/chuyen/$tripId/kiem-tra-xe',
+      body: {'cacMuc': cacMuc, 'ghiChu': ?ghiChu},
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về checklist xe không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<void> approveVehicleInspectionException(
+    int tripId, {
+    required String lyDo,
+  }) => request(
+    'POST',
+    '/api/van-hanh/chuyen/$tripId/ngoai-le-kiem-tra-xe',
+    body: {'lyDo': lyDo},
+  );
+
+  static Future<Map<String, dynamic>> reportTripIncident(
+    int tripId, {
+    required String loai,
+    required String mucDo,
+    required String noiDung,
+  }) async {
+    final data = await request(
+      'POST',
+      '/api/van-hanh/chuyen/$tripId/bao-cao',
+      body: {'loai': loai, 'mucDo': mucDo, 'noiDung': noiDung},
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về báo cáo vận hành không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<List<dynamic>> operationalIncidentReports({
+    String trangThai = 'TAT_CA',
+  }) => list('/api/quan-ly/bao-cao-van-hanh?trangThai=$trangThai');
+
+  static Future<List<dynamic>> vehicleInspectionExceptions() =>
+      list('/api/quan-ly/kiem-tra-xe/ngoai-le');
+
+  static Future<void> updateOperationalIncidentReport(
+    int reportId, {
+    required String trangThai,
+    String? ketQua,
+  }) => request(
+    'PATCH',
+    '/api/quan-ly/bao-cao-van-hanh/$reportId',
+    body: {'trangThai': trangThai, 'ketQua': ?ketQua},
+  );
+
+  static Future<void> confirmVehicleSweep(int id) =>
+      request('POST', '/api/van-hanh/chuyen/$id/xac-nhan-quet-xe');
+
+  static Future<void> confirmStudentHandoff(
+    int tripId, {
+    required int hocSinhId,
+    required String maXacNhan,
+  }) => request(
+    'POST',
+    '/api/van-hanh/chuyen/$tripId/ban-giao',
+    body: {'hocSinhId': hocSinhId, 'maXacNhan': maXacNhan},
+  );
+
+  static Future<void> finishTrip(int id, {String? lyDoNgoaiLe}) => request(
+    'POST',
+    '/api/van-hanh/chuyen/$id/ket-thuc',
+    body: {'lyDoNgoaiLe': ?lyDoNgoaiLe},
+  );
+
+  static Future<void> submitAttendance(
+    int tripId, {
+    required int hocSinhId,
+    required int diemDungId,
+    required String suKien,
+  }) => request(
+    'POST',
+    '/api/van-hanh/chuyen/$tripId/diem-danh',
+    body: {'hocSinhId': hocSinhId, 'diemDungId': diemDungId, 'suKien': suKien},
+  );
+
+  static Future<void> submitAttendanceQr(
+    int tripId, {
+    required String qrToken,
+    required String suKien,
+  }) => request(
+    'POST',
+    '/api/van-hanh/chuyen/$tripId/diem-danh',
+    body: {'qrToken': qrToken, 'suKien': suKien},
+  );
+
+  static Future<void> sendGps(
+    int tripId, {
+    required double viDo,
+    required double kinhDo,
+    double? doChinhXac,
+    DateTime? thoiDiemDo,
+    double? tocDo,
+    double? huong,
+    int? clientSeq,
+    bool? isMocked,
+  }) => request(
+    'POST',
+    '/api/van-hanh/chuyen/$tripId/vi-tri',
+    body: {
+      'viDo': viDo,
+      'kinhDo': kinhDo,
+      'doChinhXac': doChinhXac,
+      'thoiDiemDo': thoiDiemDo?.toUtc().toIso8601String(),
+      if (tocDo != null && tocDo.isFinite && tocDo >= 0) 'tocDo': tocDo,
+      if (huong != null && huong.isFinite && huong >= 0) 'huong': huong,
+      'clientSeq': ?clientSeq,
+      'isMocked': ?isMocked,
+    },
+  );
+
+  static Future<List<dynamic>> getMyLeaveRequests() =>
+      list('/api/van-hanh/nghi-phep/cua-toi');
+
+  static Future<Map<String, dynamic>> submitLeave({
+    required String tuNgay,
+    required String denNgay,
+    String? lyDo,
+  }) async {
+    final data = await request(
+      'POST',
+      '/api/van-hanh/nghi-phep',
+      body: {'tuNgay': tuNgay, 'denNgay': denNgay, 'lyDo': lyDo},
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về đơn nghỉ không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<List<dynamic>> getStaffNotifications() =>
+      list('/api/van-hanh/thong-bao-nhan-vien');
+
+  static Future<void> markStaffNotificationRead(int id) =>
+      request('PATCH', '/api/van-hanh/thong-bao-nhan-vien/$id/doc');
 
   static Future<List<Map<String, dynamic>>> goiYDiaDiem(
     String query, {
@@ -338,13 +753,140 @@ class ApiService {
   }
 
   static Future<List<dynamic>> tripsToday([String? ngay]) {
-    final query = ngay == null
-        ? ''
-        : '?ngay=${Uri.encodeQueryComponent(ngay)}';
+    final query = ngay == null ? '' : '?ngay=${Uri.encodeQueryComponent(ngay)}';
     return list('/api/van-hanh/chuyen-hom-nay$query');
   }
 
-  static Future<List<dynamic>> monitor() => list('/api/quan-ly/giam-sat');
+  static Future<List<dynamic>> tripStaffingHistory(int tripId) =>
+      list('/api/quan-ly/chuyen-di/$tripId/yeu-cau-nhan-su');
+
+  static Future<void> resolveTripStaffing(
+    int tripId, {
+    required String mode,
+    required String lyDo,
+    int? baoMauId,
+  }) => request(
+    'POST',
+    '/api/quan-ly/chuyen-di/$tripId/xu-ly-nhan-su',
+    body: {'mode': mode, 'lyDo': lyDo, 'baoMauId': ?baoMauId},
+  );
+
+  static Future<Map<String, dynamic>> tripReadiness(
+    int routeId, {
+    required String ngay,
+    required String chieu,
+  }) async {
+    final query = Uri(queryParameters: {'ngay': ngay, 'chieu': chieu}).query;
+    final data = await request(
+      'GET',
+      '/api/quan-ly/tuyen/$routeId/chuyen-di/kiem-tra?$query',
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về thông tin kiểm tra chuyến không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> routeDirections(int routeId) async {
+    final data = await request('GET', '/api/quan-ly/tuyen/$routeId/duong-di');
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về hình học tuyến không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> finalizeTrip(int id) async {
+    final data = await request('POST', '/api/quan-ly/chuyen-di/$id/chot');
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về thông tin chốt chuyến không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<List<dynamic>> monitor({String? ngay}) {
+    final query = ngay == null ? '' : '?ngay=${Uri.encodeQueryComponent(ngay)}';
+    return list('/api/quan-ly/giam-sat$query');
+  }
+
+  static Future<Map<String, dynamic>> gpsTripHistory(int tripId) async {
+    final data = await request(
+      'GET',
+      '/api/quan-ly/giam-sat/chuyen/$tripId/gps',
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về lịch sử GPS không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<List<dynamic>> routeIncidents({String? trangThai}) {
+    final query = trangThai == null
+        ? ''
+        : '?trangThai=${Uri.encodeQueryComponent(trangThai)}';
+    return list('/api/quan-ly/giam-sat/su-vu$query');
+  }
+
+  static Future<List<dynamic>> routeRequests({
+    String trangThai = 'CHO_DUYET',
+  }) => list(
+    '/api/quan-ly/giam-sat/yeu-cau-tuyen?trangThai=${Uri.encodeQueryComponent(trangThai)}',
+  );
+
+  static Future<Map<String, dynamic>> routeRequestDetail(int id) async {
+    final data = await request(
+      'GET',
+      '/api/quan-ly/giam-sat/yeu-cau-tuyen/$id',
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về chi tiết yêu cầu tuyến không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> routeIncidentDetail(int id) async {
+    final data = await request('GET', '/api/quan-ly/giam-sat/su-vu/$id');
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về chi tiết sự vụ không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> markRouteRequestSeen(int id) async {
+    final data = await request(
+      'POST',
+      '/api/quan-ly/giam-sat/yeu-cau-tuyen/$id/da-xem',
+    );
+    return data is Map<String, dynamic> ? data : <String, dynamic>{};
+  }
+
+  static Future<Map<String, dynamic>> decideRouteRequest(
+    int id, {
+    required String hanhDong,
+    String? phamVi,
+    DateTime? hieuLucDen,
+    String? lyDo,
+  }) async {
+    final data = await request(
+      'POST',
+      '/api/quan-ly/giam-sat/yeu-cau-tuyen/$id/quyet-dinh',
+      body: {
+        'hanhDong': hanhDong,
+        'phamVi': ?phamVi,
+        if (hieuLucDen != null)
+          'hieuLucDen': hieuLucDen.toUtc().toIso8601String(),
+        if (lyDo != null && lyDo.trim().isNotEmpty) 'lyDo': lyDo.trim(),
+        'idempotencyKey':
+            'admin-$id-$hanhDong-${DateTime.now().microsecondsSinceEpoch}',
+      },
+    );
+    return data is Map<String, dynamic> ? data : <String, dynamic>{};
+  }
 
   static Future<List<dynamic>> staffNotifications() =>
       list('/api/quan-ly/thong-bao-nhan-vien');
@@ -377,8 +919,26 @@ class ApiService {
     );
   }
 
+  static Future<Map<String, dynamic>> notificationById(int id) async {
+    final data = await request('GET', '/api/thong-bao/$id');
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về thông báo không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
   static Future<void> markNotificationRead(int id) =>
       request('PATCH', '/api/thong-bao/$id/doc');
+
+  static Future<Map<String, dynamic>> notificationDeliveryReport() async {
+    final data = await request('GET', '/api/thong-bao/van-hanh');
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về báo cáo gửi thông báo không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
 
   static Future<Map<String, bool>> notificationSettings() async {
     final data = await request('GET', '/api/thong-bao/cai-dat');
@@ -410,22 +970,31 @@ class ApiService {
     );
   }
 
-  static Future<void> registerNotificationDevice(String fid) =>
-      request(
-        'POST',
-        '/api/thong-bao/thiet-bi',
-        body: {
-          'fid': fid,
-          'ungDung': 'ADMIN',
-          'nenTang': 'ANDROID',
-          'loaiDinhDanh': 'FID',
-        },
-      );
+  static Future<String> _notificationAppForCurrentRole() async {
+    final role = (await currentUser())?['vaiTro']?.toString();
+    return role == 'TAI_XE' || role == 'BAO_MAU' ? 'CLIENT' : 'ADMIN';
+  }
 
-  static Future<void> removeNotificationDevice(String fid) =>
-      request(
-        'DELETE',
-        '/api/thong-bao/thiet-bi',
-        body: {'fid': fid, 'ungDung': 'ADMIN'},
-      );
+  static Future<void> registerNotificationDevice(String fid) async {
+    final app = await _notificationAppForCurrentRole();
+    await request(
+      'POST',
+      '/api/thong-bao/thiet-bi',
+      body: {
+        'fid': fid,
+        'ungDung': app,
+        'nenTang': 'ANDROID',
+        'loaiDinhDanh': 'FID',
+      },
+    );
+  }
+
+  static Future<void> removeNotificationDevice(String fid) async {
+    final app = await _notificationAppForCurrentRole();
+    await request(
+      'DELETE',
+      '/api/thong-bao/thiet-bi',
+      body: {'fid': fid, 'ungDung': app},
+    );
+  }
 }

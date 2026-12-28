@@ -15,6 +15,7 @@ class BusMapScreen extends StatefulWidget {
   final double? doChinhXac;
   final List<List<LatLng>> routeSegments;
   final List<LatLng> stopPoints;
+  final List<Map<String, dynamic>> stopDetails;
 
   const BusMapScreen({
     super.key,
@@ -27,6 +28,7 @@ class BusMapScreen extends StatefulWidget {
     this.doChinhXac,
     this.routeSegments = const [],
     this.stopPoints = const [],
+    this.stopDetails = const [],
   });
 
   @override
@@ -68,7 +70,11 @@ class _BusMapScreenState extends State<BusMapScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('Bản đồ xe · ${widget.hoTen}'),
+        title: Text(
+          'Bản đồ · ${widget.hoTen}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           IconButton(
             tooltip: 'Về TP.HCM',
@@ -90,8 +96,11 @@ class _BusMapScreenState extends State<BusMapScreen> {
             zoom: _hasGps ? 15.0 : 13.0,
             showMarker: _hasGps,
             markerColor: scheme.primary,
+            routeName: widget.tenTuyen,
             routeSegments: widget.routeSegments,
             stopPoints: widget.stopPoints,
+            stopDetails: widget.stopDetails,
+            fitPadding: const EdgeInsets.fromLTRB(40, 48, 40, 176),
             onMapCreated: (controller) => _mapController = controller,
           ),
           if (_hasGps && !_isInVietnam)

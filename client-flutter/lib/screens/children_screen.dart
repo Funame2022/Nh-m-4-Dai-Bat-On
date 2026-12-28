@@ -274,7 +274,7 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
                               onChanged: (v) =>
                                   setState(() => _query = v.trim()),
                               decoration: InputDecoration(
-                                hintText: 'Nhập tên bé, mã HS hoặc lớp...',
+                                hintText: 'Tìm tên bé, mã HS...',
                                 prefixIcon: const Icon(
                                   Icons.location_on_outlined,
                                   color: AppTheme.emerald,
@@ -308,7 +308,7 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
                               children: [
                                 Expanded(
                                   child: _QuickTag(
-                                    label: '[Đón] Ca sáng · 06:30',
+                                    label: 'Đón · 06:30',
                                     onTap: () {
                                       _searchCtrl.clear();
                                       setState(() => _query = '');
@@ -318,7 +318,7 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: _QuickTag(
-                                    label: '[Trả] Ca chiều · 16:30',
+                                    label: 'Trả · 16:30',
                                     onTap: widget.onOpenQrTab,
                                   ),
                                 ),

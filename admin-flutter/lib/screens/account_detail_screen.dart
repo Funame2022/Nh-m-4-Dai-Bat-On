@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'common.dart';
 
@@ -28,6 +28,8 @@ class AccountDetailScreen extends StatelessWidget {
     if (type == AccountType.driver) {
       rows
         ..add(('Số GPLX', textOf(account, 'so_gplx')))
+        ..add(('Hạng GPLX', textOf(account, 'hang_gplx')))
+        ..add(('Ngày cấp GPLX', textOf(account, 'ngay_cap_gplx')))
         ..add(('Hạn GPLX', textOf(account, 'han_gplx')));
     }
     if (type == AccountType.parent) {
@@ -85,9 +87,21 @@ class AccountDetailScreen extends StatelessWidget {
                           ),
                           label: Text(active ? 'Hoạt động' : 'Đã khóa'),
                         ),
+                        if (type == AccountType.driver) ...[
+                          const SizedBox(height: 8),
+                          _DriverLicenseStatus(
+                            status: textOf(account, 'trang_thai_gplx'),
+                            reason: textOf(account, 'gplx_ly_do_tu_choi'),
+                          ),
+                        ],
                         const Divider(height: 28),
                         for (final (label, value) in _details)
                           _DetailRow(label: label, value: value),
+                        if (type == AccountType.driver)
+                          _DriverLicenseHistory(
+                            entries:
+                                account['gplx_lich_su'] as List? ?? const [],
+                          ),
                       ],
                     ),
                   ),
@@ -97,6 +111,84 @@ class AccountDetailScreen extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _DriverLicenseStatus extends StatelessWidget {
+  final String status;
+  final String reason;
+
+  const _DriverLicenseStatus({required this.status, required this.reason});
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, icon, color) = switch (status) {
+      'DAT' => ('GPLX đã xác minh', Icons.verified_outlined, Colors.green),
+      'TU_CHOI' => ('GPLX bị từ chối', Icons.error_outline, Colors.red),
+      'BI_THU_HOI' => ('GPLX đã thu hồi', Icons.block_outlined, Colors.red),
+      _ => ('GPLX chờ xác minh', Icons.pending_outlined, Colors.orange),
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Chip(
+          avatar: Icon(icon, size: 18, color: color),
+          label: Text(label),
+        ),
+        if (reason.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text('Lý do: $reason'),
+          ),
+      ],
+    );
+  }
+}
+
+class _DriverLicenseHistory extends StatelessWidget {
+  final List entries;
+
+  const _DriverLicenseHistory({required this.entries});
+
+  String _statusLabel(String? status) => switch (status) {
+    'DAT' => 'Đã xác minh',
+    'TU_CHOI' => 'Từ chối',
+    'BI_THU_HOI' => 'Thu hồi',
+    _ => 'Chờ xác minh',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      title: const Text('Lịch sử xác minh GPLX'),
+      subtitle: Text('${entries.length} lần cập nhật'),
+      children: [
+        if (entries.isEmpty)
+          const ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('Chưa có lịch sử xác minh'),
+          ),
+        for (final raw in entries)
+          if (raw is Map)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                '${_statusLabel(raw['trang_thai']?.toString())} · ${raw['tao_luc']?.toString() ?? '—'}',
+              ),
+              subtitle: Text(
+                [
+                  if (raw['hang_gplx'] != null) 'Hạng ${raw['hang_gplx']}',
+                  if (raw['nguoi_thuc_hien'] != null)
+                    'Thực hiện: ${raw['nguoi_thuc_hien']}',
+                  if (raw['ghi_chu'] != null &&
+                      raw['ghi_chu'].toString().isNotEmpty)
+                    raw['ghi_chu'].toString(),
+                ].join(' • '),
+              ),
+            ),
+      ],
     );
   }
 }

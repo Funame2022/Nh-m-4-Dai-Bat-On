@@ -1,8 +1,16 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:file_picker/file_picker.dart';
 
 import '../services/api_service.dart';
 import 'account_detail_screen.dart';
 import 'common.dart';
+
+String _gplxStatus(String? status) => switch (status) {
+  'DAT' => 'đã xác minh',
+  'TU_CHOI' => 'bị từ chối',
+  'BI_THU_HOI' => 'đã thu hồi',
+  _ => 'chờ xác minh',
+};
 
 class InputField {
   final String key;
@@ -10,12 +18,14 @@ class InputField {
   final String? initial;
   final bool obscure;
   final TextInputType keyboard;
+  final List<String>? options;
   const InputField(
     this.key,
     this.label, {
     this.initial,
     this.obscure = false,
     this.keyboard = TextInputType.text,
+    this.options,
   });
 }
 
@@ -41,6 +51,7 @@ class _InputDialog extends StatefulWidget {
 
 class _InputDialogState extends State<_InputDialog> {
   late final Map<String, TextEditingController> _controllers;
+  late final Map<String, String> _values;
 
   @override
   void initState() {
@@ -48,6 +59,9 @@ class _InputDialogState extends State<_InputDialog> {
     _controllers = {
       for (final field in widget.fields)
         field.key: TextEditingController(text: field.initial ?? ''),
+    };
+    _values = {
+      for (final field in widget.fields) field.key: field.initial ?? '',
     };
   }
 
@@ -70,12 +84,34 @@ class _InputDialogState extends State<_InputDialog> {
               .map(
                 (field) => Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: TextField(
-                    controller: _controllers[field.key],
-                    obscureText: field.obscure,
-                    keyboardType: field.keyboard,
-                    decoration: InputDecoration(labelText: field.label),
-                  ),
+                  child: field.options == null
+                      ? TextField(
+                          controller: _controllers[field.key],
+                          obscureText: field.obscure,
+                          keyboardType: field.keyboard,
+                          decoration: InputDecoration(labelText: field.label),
+                        )
+                      : DropdownButtonFormField<String>(
+                          initialValue:
+                              field.options!.contains(_values[field.key])
+                              ? _values[field.key]
+                              : field.options!.first,
+                          decoration: InputDecoration(labelText: field.label),
+                          items: [
+                            for (final value in field.options!)
+                              DropdownMenuItem(
+                                value: value,
+                                child: Text(
+                                  value.isEmpty ? 'Chưa chọn' : value,
+                                ),
+                              ),
+                          ],
+                          onChanged: (value) {
+                            if (value != null) {
+                              setState(() => _values[field.key] = value);
+                            }
+                          },
+                        ),
                 ),
               )
               .toList(),
@@ -89,7 +125,9 @@ class _InputDialogState extends State<_InputDialog> {
         FilledButton(
           onPressed: () => Navigator.pop(context, {
             for (final field in widget.fields)
-              field.key: _controllers[field.key]!.text.trim(),
+              field.key: field.options == null
+                  ? _controllers[field.key]!.text.trim()
+                  : _values[field.key]!,
           }),
           child: const Text('Lưu'),
         ),
@@ -166,6 +204,26 @@ class _VehicleTabState extends State<_VehicleTab> {
           'Hạn đăng kiểm (YYYY-MM-DD)',
           initial: item == null ? null : textOf(item, 'han_dang_kiem'),
         ),
+        InputField(
+          'hangGplxYeuCau',
+          'Hạng GPLX yêu cầu theo hồ sơ xe',
+          initial: item == null ? '' : textOf(item, 'hang_gplx_yeu_cau'),
+          options: const [
+            '',
+            'B',
+            'C1',
+            'C',
+            'D1',
+            'D2',
+            'D',
+            'BE',
+            'C1E',
+            'CE',
+            'D1E',
+            'D2E',
+            'DE',
+          ],
+        ),
       ],
     );
     if (data == null) return;
@@ -180,6 +238,9 @@ class _VehicleTabState extends State<_VehicleTab> {
             'hanDangKiem': data['hanDangKiem']!.isEmpty
                 ? null
                 : data['hanDangKiem'],
+            'hangGplxYeuCau': data['hangGplxYeuCau']!.isEmpty
+                ? null
+                : data['hangGplxYeuCau'],
           },
         );
       } else {
@@ -192,6 +253,9 @@ class _VehicleTabState extends State<_VehicleTab> {
             'hanDangKiem': data['hanDangKiem']!.isEmpty
                 ? null
                 : data['hanDangKiem'],
+            'hangGplxYeuCau': data['hangGplxYeuCau']!.isEmpty
+                ? null
+                : data['hangGplxYeuCau'],
           },
         );
       }
@@ -217,14 +281,15 @@ class _VehicleTabState extends State<_VehicleTab> {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
-          if (snapshot.hasError)
+          if (snapshot.hasError) {
             return ErrorState(error: snapshot.error!, onRetry: _reload);
+          }
           final items = snapshot.data!;
           if (items.isEmpty) {
             return RefreshIndicator(
               onRefresh: () {
                 _reload();
-                return finishRefresh(_future);
+                return finishRefresh(context, _future);
               },
               child: emptyScrollableState('Chưa có xe'),
             );
@@ -232,7 +297,7 @@ class _VehicleTabState extends State<_VehicleTab> {
           return RefreshIndicator(
             onRefresh: () {
               _reload();
-              return finishRefresh(_future);
+              return finishRefresh(context, _future);
             },
             child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
@@ -245,7 +310,7 @@ class _VehicleTabState extends State<_VehicleTab> {
                     leading: const Icon(Icons.directions_bus),
                     title: Text(textOf(item, 'bien_so')),
                     subtitle: Text(
-                      'Sức chứa ${textOf(item, 'suc_chua')} • Đăng kiểm ${textOf(item, 'han_dang_kiem', '—')}',
+                      'Sức chứa ${textOf(item, 'suc_chua')} • GPLX ${textOf(item, 'hang_gplx_yeu_cau', 'chưa khai báo')} • Đăng kiểm ${textOf(item, 'han_dang_kiem', '—')}',
                     ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -260,8 +325,9 @@ class _VehicleTabState extends State<_VehicleTab> {
                               context,
                               title: 'Xóa xe',
                               message: 'Xóa ${textOf(item, 'bien_so')}?',
-                            ))
+                            )) {
                               return;
+                            }
                             try {
                               await ApiService.request(
                                 'DELETE',
@@ -332,6 +398,31 @@ class _DriverTabState extends State<_DriverTab> {
           initial: item == null ? null : textOf(item, 'so_gplx'),
         ),
         InputField(
+          'hangGplx',
+          'Hạng GPLX',
+          initial: item == null ? '' : textOf(item, 'hang_gplx'),
+          options: const [
+            '',
+            'B',
+            'C1',
+            'C',
+            'D1',
+            'D2',
+            'D',
+            'BE',
+            'C1E',
+            'CE',
+            'D1E',
+            'D2E',
+            'DE',
+          ],
+        ),
+        InputField(
+          'ngayCapGplx',
+          'Ngày cấp GPLX (YYYY-MM-DD)',
+          initial: item == null ? null : textOf(item, 'ngay_cap_gplx'),
+        ),
+        InputField(
           'hanGplx',
           'Hạn GPLX (YYYY-MM-DD)',
           initial: item == null ? null : textOf(item, 'han_gplx'),
@@ -351,6 +442,10 @@ class _DriverTabState extends State<_DriverTab> {
             'sdt': data['sdt'],
             'soGplx': data['soGplx'],
             'hanGplx': data['hanGplx']!.isEmpty ? null : data['hanGplx'],
+            'hangGplx': data['hangGplx']!.isEmpty ? null : data['hangGplx'],
+            'ngayCapGplx': data['ngayCapGplx']!.isEmpty
+                ? null
+                : data['ngayCapGplx'],
           },
         );
       } else {
@@ -362,11 +457,135 @@ class _DriverTabState extends State<_DriverTab> {
             'sdt': data['sdt'],
             'soGplx': data['soGplx'],
             'hanGplx': data['hanGplx']!.isEmpty ? null : data['hanGplx'],
+            'hangGplx': data['hangGplx']!.isEmpty ? null : data['hangGplx'],
+            'ngayCapGplx': data['ngayCapGplx']!.isEmpty
+                ? null
+                : data['ngayCapGplx'],
           },
         );
       }
       if (!mounted) return;
       showSuccess(context, 'Đã lưu tài xế');
+      _reload();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _uploadDriverDocument(Map<String, dynamic> item) async {
+    final documentType = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('Chọn loại tài liệu'),
+        children: [
+          for (final entry in const {
+            'CCCD_TREN': 'CCCD mặt trước',
+            'CCCD_DUOI': 'CCCD mặt sau',
+            'GPLX_TREN': 'GPLX mặt trước',
+            'GPLX_DUOI': 'GPLX mặt sau',
+            'KHAM_SUCKHOE': 'Giấy khám sức khỏe',
+            'NGHIEPVU_VANTAI': 'Chứng chỉ nghiệp vụ',
+          }.entries)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, entry.key),
+              child: Text(entry.value),
+            ),
+        ],
+      ),
+    );
+    if (documentType == null) return;
+
+    final pickedFiles = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['jpg', 'jpeg', 'png', 'heic', 'pdf'],
+      compressionQuality: 82,
+    );
+    if (pickedFiles.isEmpty) return;
+    final file = pickedFiles.single;
+    final bytes = await file.readAsBytes();
+    if (bytes.length > 10 * 1024 * 1024) {
+      if (mounted) showError(context, 'File vượt quá dung lượng 10 MB.');
+      return;
+    }
+    final extension = file.extension?.toLowerCase() ?? '';
+    final contentType = switch (extension) {
+      'jpg' || 'jpeg' => 'image/jpeg',
+      'png' => 'image/png',
+      'heic' => 'image/heic',
+      'pdf' => 'application/pdf',
+      _ => '',
+    };
+    if (contentType.isEmpty) {
+      if (mounted) showError(context, 'Định dạng file không được hỗ trợ.');
+      return;
+    }
+    try {
+      await ApiService.uploadDriverCredential(
+        driverId: int.parse(item['id'].toString()),
+        documentType: documentType,
+        fileName: file.name,
+        contentType: contentType,
+        bytes: bytes,
+      );
+      if (!mounted) return;
+      showSuccess(context, 'Đã tải tài liệu và gửi chờ xác minh');
+      _reload();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _setLicenseStatus(
+    Map<String, dynamic> item,
+    String status,
+  ) async {
+    final note = switch (status) {
+      'DAT' => 'Đã đối chiếu với giấy tờ gốc hoặc nguồn xác minh hợp lệ.',
+      _ => null,
+    };
+    if (status == 'DAT' &&
+        !await confirmAction(
+          context,
+          title: 'Xác minh GPLX',
+          message: 'Chỉ xác nhận sau khi đã đối chiếu GPLX với giấy tờ gốc hoặc nguồn xác minh hợp lệ.',
+        )) {
+      return;
+    }
+    if (!mounted) return;
+    final reason =
+        note ??
+        (await showInputDialog(
+          context,
+          status == 'TU_CHOI' ? 'Từ chối GPLX' : 'Thu hồi xác minh GPLX',
+          [
+            InputField(
+              'ghiChu',
+              status == 'TU_CHOI'
+                  ? 'Lý do từ chối (tối thiểu 10 ký tự)'
+                  : 'Lý do thu hồi (tối thiểu 10 ký tự)',
+            ),
+          ],
+        ))?['ghiChu']?.trim();
+    if (!mounted) return;
+    if (reason == null) return;
+    if (reason.length < 10) {
+      if (mounted) {
+        showError(context, 'Lý do phải có ít nhất 10 ký tự.');
+      }
+      return;
+    }
+    try {
+      await ApiService.request(
+        'POST',
+        '/api/quan-ly/tai-xe/${item['id']}/xac-minh-gplx',
+        body: {'trangThai': status, 'ghiChu': reason},
+      );
+      if (!mounted) return;
+      showSuccess(context, switch (status) {
+        'DAT' => 'Đã xác minh GPLX',
+        'TU_CHOI' => 'Đã từ chối GPLX',
+        _ => 'Đã thu hồi xác minh GPLX',
+      });
       _reload();
     } catch (e) {
       if (mounted) showError(context, e);
@@ -384,16 +603,18 @@ class _DriverTabState extends State<_DriverTab> {
       body: FutureBuilder<List<dynamic>>(
         future: _future,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting)
+          if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
-          if (snapshot.hasError)
+          }
+          if (snapshot.hasError) {
             return ErrorState(error: snapshot.error!, onRetry: _reload);
+          }
           final items = snapshot.data!;
           if (items.isEmpty) {
             return RefreshIndicator(
               onRefresh: () {
                 _reload();
-                return finishRefresh(_future);
+                return finishRefresh(context, _future);
               },
               child: emptyScrollableState('Chưa có tài xế'),
             );
@@ -401,7 +622,7 @@ class _DriverTabState extends State<_DriverTab> {
           return RefreshIndicator(
             onRefresh: () {
               _reload();
-              return finishRefresh(_future);
+              return finishRefresh(context, _future);
             },
             child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
@@ -418,11 +639,16 @@ class _DriverTabState extends State<_DriverTab> {
                     ),
                     title: Text(textOf(item, 'ho_ten')),
                     subtitle: Text(
-                      '${textOf(item, 'email')} • ${active ? 'Hoạt động' : 'Đã khóa'}',
+                      '${textOf(item, 'email')} • ${active ? 'Hoạt động' : 'Đã khóa'} • GPLX ${textOf(item, 'hang_gplx', 'chưa khai báo')} · ${_gplxStatus(item['trang_thai_gplx']?.toString())}',
                     ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        IconButton(
+                          tooltip: 'Tải tài liệu hồ sơ',
+                          onPressed: () => _uploadDriverDocument(item),
+                          icon: const Icon(Icons.upload_file_outlined),
+                        ),
                         AccountActionsMenu(
                           active: active,
                           onSelected: (action) async {
@@ -447,6 +673,28 @@ class _DriverTabState extends State<_DriverTab> {
                           },
                         ),
                         const SizedBox(width: 4),
+                        PopupMenuButton<String>(
+                          tooltip: 'Cập nhật trạng thái GPLX',
+                          onSelected: (status) =>
+                              _setLicenseStatus(item, status),
+                          itemBuilder: (context) => [
+                            if (item['trang_thai_gplx'] != 'DAT')
+                              const PopupMenuItem(
+                                value: 'DAT',
+                                child: Text('Xác minh đạt'),
+                              ),
+                            if (item['trang_thai_gplx'] != 'TU_CHOI')
+                              const PopupMenuItem(
+                                value: 'TU_CHOI',
+                                child: Text('Từ chối'),
+                              ),
+                            if (item['trang_thai_gplx'] == 'DAT')
+                              const PopupMenuItem(
+                                value: 'BI_THU_HOI',
+                                child: Text('Thu hồi xác minh'),
+                              ),
+                          ],
+                        ),
                         IconButton(
                           tooltip: 'Chi tiết tài khoản',
                           onPressed: () => Navigator.of(context).push(
@@ -552,16 +800,18 @@ class _CaregiverTabState extends State<_CaregiverTab> {
       body: FutureBuilder<List<dynamic>>(
         future: _future,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting)
+          if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
-          if (snapshot.hasError)
+          }
+          if (snapshot.hasError) {
             return ErrorState(error: snapshot.error!, onRetry: _reload);
+          }
           final items = snapshot.data!;
           if (items.isEmpty) {
             return RefreshIndicator(
               onRefresh: () {
                 _reload();
-                return finishRefresh(_future);
+                return finishRefresh(context, _future);
               },
               child: emptyScrollableState('Chưa có bảo mẫu'),
             );
@@ -569,7 +819,7 @@ class _CaregiverTabState extends State<_CaregiverTab> {
           return RefreshIndicator(
             onRefresh: () {
               _reload();
-              return finishRefresh(_future);
+              return finishRefresh(context, _future);
             },
             child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),

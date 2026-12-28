@@ -6,7 +6,8 @@ import 'package:buscare_admin/screens/fleet_screen.dart';
 import 'package:buscare_admin/screens/people_screen.dart';
 import 'package:buscare_admin/screens/routes_screen.dart';
 import 'package:buscare_admin/widgets/stop_map_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:buscare_admin/widgets/trip_date_field.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -165,11 +166,6 @@ Finder _dialogFields() => find.descendant(
   matching: find.byType(TextField),
 );
 
-Future<void> _drainSnackBars(WidgetTester tester) async {
-  await tester.pump(const Duration(seconds: 5));
-  await tester.pumpAndSettle();
-}
-
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -211,6 +207,7 @@ void main() {
         'bienSo': '51A-88888',
         'sucChua': 29,
         'hanDangKiem': null,
+        'hangGplxYeuCau': null,
       });
 
       // Hủy lần đầu: không được có DELETE.
@@ -261,13 +258,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Thêm tài xế'), findsOneWidget);
       final fields = _dialogFields();
-      expect(fields, findsNWidgets(6));
+      expect(fields, findsNWidgets(7));
       await tester.enterText(fields.at(0), 'taixe2@example.com');
       await tester.enterText(fields.at(1), 'MatKhau123');
       await tester.enterText(fields.at(2), 'Tài Xế Hai');
       await tester.enterText(fields.at(3), '0909999888');
       await tester.enterText(fields.at(4), 'GPLX-99');
-      await tester.enterText(fields.at(5), '2031-05-06');
+      await tester.enterText(fields.at(6), '2031-05-06');
       await tester.tap(find.text('Lưu'));
       await tester.pumpAndSettle();
 
@@ -282,6 +279,8 @@ void main() {
         'sdt': '0909999888',
         'soGplx': 'GPLX-99',
         'hanGplx': '2031-05-06',
+        'hangGplx': null,
+        'ngayCapGplx': null,
       });
 
       await tester.tap(find.byTooltip('Thao tác tài khoản'));
@@ -290,7 +289,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Sửa tài xế'), findsOneWidget);
       final editFields = _dialogFields();
-      expect(editFields, findsNWidgets(4));
+      expect(editFields, findsNWidgets(5));
       await tester.enterText(editFields.at(0), 'Tài Xế Hai Sửa');
       await tester.tap(find.text('Lưu'));
       await tester.pumpAndSettle();
@@ -304,6 +303,8 @@ void main() {
         'sdt': '0901234567',
         'soGplx': 'GPLX-77',
         'hanGplx': '2030-01-01',
+        'hangGplx': null,
+        'ngayCapGplx': null,
       });
 
       await tester.tap(find.byTooltip('Thao tác tài khoản'));
@@ -317,6 +318,43 @@ void main() {
         calls.where((r) => _hit(r, 'DELETE', '/api/quan-ly/tai-xe/2')).length,
         1,
       );
+      expect(tester.takeException(), isNull);
+    }, () => client);
+  });
+
+  testWidgets('Tài xế: xác minh GPLX cần xác nhận rõ ràng', (tester) async {
+    final calls = <http.Request>[];
+    final client = MockClient((request) async {
+      calls.add(request);
+      if (_hit(request, 'GET', '/api/quan-ly/tai-xe')) return _json([_driver]);
+      if (_hit(request, 'POST', '/api/quan-ly/tai-xe/2/xac-minh-gplx')) {
+        return _json({});
+      }
+      return _json([]);
+    });
+    addTearDown(client.close);
+
+    await http.runWithClient(() async {
+      await _pump(tester, const Scaffold(body: FleetScreen()));
+      await tester.tap(find.text('Tài xế'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Cập nhật trạng thái GPLX'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Xác minh đạt'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Xác minh GPLX'), findsOneWidget);
+      await tester.tap(find.text('Đồng ý'));
+      await tester.pumpAndSettle();
+
+      final request = calls.singleWhere(
+        (request) =>
+            _hit(request, 'POST', '/api/quan-ly/tai-xe/2/xac-minh-gplx'),
+      );
+      expect(jsonDecode(request.body), {
+        'trangThai': 'DAT',
+        'ghiChu': 'Đã đối chiếu với giấy tờ gốc hoặc nguồn xác minh hợp lệ.',
+      });
       expect(tester.takeException(), isNull);
     }, () => client);
   });
@@ -504,15 +542,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Thêm học sinh'), findsOneWidget);
 
-      // Lưu khi trống -> snackbar validation, chưa gọi POST.
+      // Lưu khi trống -> hiển thị lỗi ngay trong các trường chưa hợp lệ.
       await tester.tap(find.text('Lưu'));
       await tester.pumpAndSettle();
-      expect(find.text('Nhập mã, họ tên và chọn lớp'), findsOneWidget);
+      expect(find.text('Nhập mã học sinh.'), findsOneWidget);
+      expect(find.text('Nhập họ tên.'), findsOneWidget);
       expect(
         calls.where((r) => _hit(r, 'POST', '/api/quan-ly/hoc-sinh')),
         isEmpty,
       );
-      await _drainSnackBars(tester);
 
       final fields = _dialogFields();
       expect(fields, findsNWidgets(2));
@@ -617,6 +655,8 @@ void main() {
       await tester.tap(find.byIcon(Icons.add_location_alt));
       await tester.pumpAndSettle();
       expect(find.text('Thêm điểm dừng mới'), findsOneWidget);
+      expect(find.text('Giờ đón sáng (HH:mm)'), findsOneWidget);
+      expect(find.text('Giờ trả chiều (HH:mm)'), findsOneWidget);
       final fields = _dialogFields();
       expect(fields, findsNWidgets(3));
       expect(find.text('Vĩ độ'), findsNothing);
@@ -627,6 +667,8 @@ void main() {
       await tester.tap(find.text('Lưu'));
       await tester.pumpAndSettle();
       expect(find.text('Vui lòng chọn vị trí trên bản đồ.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('app-error-notice')), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
 
       await tester.tap(find.text('Chọn trên bản đồ'));
       await tester.pumpAndSettle();
@@ -841,7 +883,7 @@ void main() {
       // Chưa chọn học sinh -> validation, chưa POST.
       await tester.tap(assignButton);
       await tester.pumpAndSettle();
-      expect(find.text('Chọn học sinh và điểm dừng'), findsOneWidget);
+      expect(find.text('Chọn học sinh và điểm dừng.'), findsOneWidget);
       expect(
         calls.where((r) => _hit(r, 'POST', '/api/quan-ly/dang-ky-tuyen')),
         isEmpty,
@@ -939,8 +981,9 @@ void main() {
         return _json([_stop]);
       }
       if (request.url.path == '/api/quan-ly/dang-ky-tuyen') return _json([]);
-      if (_hit(request, 'POST', '/api/quan-ly/chuyen-di'))
+      if (_hit(request, 'POST', '/api/quan-ly/chuyen-di')) {
         return _json({}, 201);
+      }
       if (request.url.path == '/api/van-hanh/chuyen-hom-nay') {
         return _json([]);
       }
@@ -956,18 +999,29 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Tạo chuyến'));
       await tester.pumpAndSettle();
-      expect(find.text('Ngày (YYYY-MM-DD, trống = hôm nay)'), findsOneWidget);
+      expect(find.byKey(const ValueKey('trip-date-picker')), findsOneWidget);
+      expect(
+        find.text('Nhập DD/MM/YYYY hoặc chọn lịch ở biểu tượng bên phải.'),
+        findsOneWidget,
+      );
 
-      await tester.tap(find.text('Lưu'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.widgetWithText(FilledButton, 'Tạo chuyến'),
+        ),
+      );
       await tester.pumpAndSettle();
 
       final posts = calls
           .where((r) => _hit(r, 'POST', '/api/quan-ly/chuyen-di'))
           .toList();
       expect(posts, hasLength(1));
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
       expect(_bodyOf(posts.single), {
         'tuyenId': 10,
-        'ngay': null,
+        'ngay': formatIsoDate(today),
         'chieu': 'DON_SANG',
       });
       expect(tester.takeException(), isNull);
@@ -1135,8 +1189,8 @@ void main() {
       addTearDown(client.close);
 
       await http.runWithClient(() async {
-        var isDark = false;
-        var toggles = 0;
+        var themeMode = ThemeMode.system;
+        var themeChanges = 0;
         var loggedOut = false;
         tester.view.physicalSize = const Size(420, 900);
         tester.view.devicePixelRatio = 1.0;
@@ -1147,12 +1201,10 @@ void main() {
           MaterialApp(
             home: StatefulBuilder(
               builder: (context, setState) => AdminShell(
-                isDark: isDark,
-                onToggleTheme: () {
-                  toggles += 1;
-                  setState(() {
-                    isDark = !isDark;
-                  });
+                themeMode: themeMode,
+                onThemeModeChanged: (mode) async {
+                  themeChanges += 1;
+                  setState(() => themeMode = mode);
                 },
                 onLogout: () async {
                   loggedOut = true;
@@ -1185,11 +1237,23 @@ void main() {
         // Đổi giao diện.
         await tester.tap(find.byTooltip('Giao diện'));
         await tester.pumpAndSettle();
-        expect(toggles, 1);
-        expect(find.byIcon(Icons.light_mode_outlined), findsOneWidget);
+        await tester.tap(find.text('Tối'));
+        await tester.pumpAndSettle();
+        expect(themeChanges, 1);
+        expect(themeMode, ThemeMode.dark);
+        expect(find.text('Chọn chế độ hiển thị'), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
 
         // Đăng xuất.
         await tester.tap(find.byTooltip('Đăng xuất'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Đăng xuất'),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(loggedOut, isTrue);
         expect(tester.takeException(), isNull);

@@ -30,9 +30,19 @@ require.cache[duongDanDb] = {
   exports: fakeDb,
 };
 
+const socketCalls = { revokedUserIds: [] };
+const giamSatSocket = require('../src/giamSatSocket');
+giamSatSocket.dongPhienNguoiDung = (userId) =>
+  socketCalls.revokedUserIds.push(Number(userId));
+
 const quanLyRouter = require('../src/routes/quanLy');
 const goongMaps = require('../src/goongMaps');
-const TOKEN = jwt.sign({ id: 1, vaiTro: 'QUAN_LY' }, process.env.JWT_SECRET, { expiresIn: '1h' });
+const TOKEN = jwt.sign({
+  id: 1,
+  vaiTro: 'QUAN_LY',
+  authVersion: 0,
+  sid: '11111111-1111-4111-8111-111111111111',
+}, process.env.JWT_SECRET, { expiresIn: '1h' });
 
 let server;
 let baseUrl;
@@ -53,6 +63,7 @@ after(async () => {
 });
 
 beforeEach(() => {
+  socketCalls.revokedUserIds.length = 0;
   hienTai.truyVan = async () => ({ rows: [] });
   hienTai.trongGiaoDich = async (callback) => callback({ query: async () => ({ rows: [] }) });
 });
@@ -623,7 +634,12 @@ test('CRUD xe/tai-xe tu choi vai tro khong phai QUAN_LY ma khong goi DB', async 
 
   for (const vaiTro of DS_VAI_TRO_KHONG_PHAI_QUAN_LY) {
     const token = jwt.sign(
-      { id: 1, vaiTro },
+      {
+        id: 1,
+        vaiTro,
+        authVersion: 0,
+        sid: '11111111-1111-4111-8111-111111111111',
+      },
       process.env.JWT_SECRET,
       { expiresIn: '1h' }
     );
@@ -985,9 +1001,10 @@ test('POST /tai-xe voi mat khau hop le tao tai khoan va ho so trong cung giao di
       if (/INSERT INTO nguoi_dung/.test(sql)) {
         return { rows: [{ id: 11, email: 'tx@example.com', ho_ten: 'Tài Xế', sdt: '0909' }] };
       }
-      if (/INSERT INTO tai_xe/.test(sql)) {
+      if (/INSERT INTO tai_xe\s*\(/.test(sql)) {
         return { rows: [{ id: 3, nguoi_dung_id: 11, so_gplx: 'GPLX1', han_gplx: null }] };
       }
+      if (/INSERT INTO tai_xe_gplx_lich_su/.test(sql)) return { rows: [] };
       throw new Error(`SQL khong mong doi: ${sql}`);
     },
   });
@@ -1006,8 +1023,80 @@ test('POST /tai-xe voi mat khau hop le tao tai khoan va ho so trong cung giao di
   assert.equal(kq.status, 201);
   assert.equal(kq.body.id, 3);
   assert.equal(kq.body.nguoi_dung_id, 11);
-  assert.equal(cacLenh.length, 2);
+  assert.equal(cacLenh.length, 3);
+  assert.ok(cacLenh.some(({ sql }) => /INSERT INTO tai_xe_gplx_lich_su/.test(sql)));
   assert.notEqual(cacLenh[0].params[1], '123456');
+});
+
+test('POST /tai-xe/:id/xac-minh-gplx ghi trạng thái và lịch sử khi GPLX hợp lệ', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql) => {
+      cacLenh.push(sql);
+      if (/SELECT \* FROM tai_xe WHERE id = \$1 FOR UPDATE/.test(sql)) {
+        return {
+          rows: [{
+            id: 3,
+            so_gplx: 'GPLX1',
+            hang_gplx: 'D2',
+            ngay_cap_gplx: '2020-01-01',
+            han_gplx: '2999-12-31',
+          }],
+        };
+      }
+      if (/UPDATE tai_xe/.test(sql)) {
+        return {
+          rows: [{
+            id: 3,
+            trang_thai_gplx: 'DAT',
+            gplx_xac_minh_luc: '2026-01-01T00:00:00.000Z',
+            gplx_ly_do_tu_choi: null,
+          }],
+        };
+      }
+      if (/INSERT INTO tai_xe_gplx_lich_su/.test(sql)) return { rows: [] };
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/tai-xe/3/xac-minh-gplx', {
+    method: 'POST',
+    body: JSON.stringify({ trangThai: 'DAT', ghiChu: 'Đã kiểm tra GPLX gốc.' }),
+  });
+
+  assert.equal(kq.status, 200);
+  assert.equal(kq.body.trang_thai_gplx, 'DAT');
+  assert.ok(cacLenh.some((sql) => /UPDATE tai_xe/.test(sql)));
+  assert.ok(cacLenh.some((sql) => /INSERT INTO tai_xe_gplx_lich_su/.test(sql)));
+});
+
+test('POST /tai-xe/:id/xac-minh-gplx chặn xác minh đạt khi thiếu GPLX hợp lệ', async () => {
+  let soLanCapNhat = 0;
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql) => {
+      if (/SELECT \* FROM tai_xe WHERE id = \$1 FOR UPDATE/.test(sql)) {
+        return {
+          rows: [{
+            id: 3,
+            so_gplx: 'GPLX1',
+            hang_gplx: 'D2',
+            ngay_cap_gplx: '2020-01-01',
+            han_gplx: null,
+          }],
+        };
+      }
+      if (/UPDATE tai_xe/.test(sql)) soLanCapNhat += 1;
+      return { rows: [] };
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/tai-xe/3/xac-minh-gplx', {
+    method: 'POST',
+    body: JSON.stringify({ trangThai: 'DAT', ghiChu: 'Đã kiểm tra GPLX gốc.' }),
+  });
+
+  assert.equal(kq.status, 409);
+  assert.equal(soLanCapNhat, 0);
 });
 
 test('DELETE /tai-xe vo hieu hoa tai khoan thay vi xoa cung du lieu lich su', async () => {
@@ -1079,7 +1168,12 @@ test('PATCH mo-khoa tu choi id sai, tai khoan khong ton tai va nguoi khong co qu
     method: 'PATCH',
   });
   const tokenTaiXe = jwt.sign(
-    { id: 9, vaiTro: 'TAI_XE' },
+    {
+      id: 9,
+      vaiTro: 'TAI_XE',
+      authVersion: 0,
+      sid: '11111111-1111-4111-8111-111111111111',
+    },
     process.env.JWT_SECRET,
     { expiresIn: '1h' },
   );
@@ -1173,7 +1267,11 @@ test('PATCH dat-lai-mat-khau tao mat khau tam, tang auth_version va giu trang th
   assert.equal(await bcrypt.compare(kq.body.matKhauTam, lenh[0].params[0]), true);
   assert.doesNotMatch(lenh[0].sql, /dang_hoat_dong\s*=/);
   assert.match(lenh[0].sql, /auth_version\s*=\s*auth_version\s*\+\s*1/);
+  assert.match(lenh[0].sql, /UPDATE phien_dang_nhap/);
+  assert.match(lenh[0].sql, /ly_do_thu_hoi = 'ADMIN_DAT_LAI_MAT_KHAU'/);
+  assert.match(lenh[0].sql, /INSERT INTO su_kien_bao_mat/);
   assert.ok(!lenh[0].params.includes(kq.body.matKhauTam));
+  assert.deepEqual(socketCalls.revokedUserIds, [11]);
 });
 
 test('PATCH dat-lai-mat-khau tu choi vai tro quan ly va ID khong hop le', async () => {
@@ -1433,6 +1531,18 @@ test('phân công tắt push vẫn lưu thông báo cho nhân viên', async () =
       if (/tai_xe_nguoi_dung_id/.test(sql)) {
         return { rows: [{ tai_xe_nguoi_dung_id: 10, bao_mau_nguoi_dung_id: null }] };
       }
+      if (/AS tai_xe_dang_hoat_dong/.test(sql)) {
+        return { rows: [{
+          tai_xe_dang_hoat_dong: true,
+          so_gplx: 'GPLX-TEST',
+          trang_thai_gplx: 'DAT',
+          han_gplx: '2999-12-31',
+          hang_gplx: 'D2',
+          han_ho_so: '2000-01-01',
+          xe_id: 1,
+          hang_gplx_yeu_cau: 'D2',
+        }] };
+      }
       if (/FROM tai_xe tx/.test(sql)) return { rows: [{ '?column?': 1 }] };
       if (/INSERT INTO tuyen/.test(sql)) {
         return { rows: [{ id: 9, ten_tuyen: 'Tuyến mới', tai_xe_id: 2, bao_mau_id: null }] };
@@ -1503,6 +1613,18 @@ test('POST /tuyen tao mot thong bao cho tai xe va mot cho bao mau', async () => 
       cacLenh.push({ sql, params });
       if (/tai_xe_nguoi_dung_id/.test(sql)) {
         return { rows: [{ tai_xe_nguoi_dung_id: 10, bao_mau_nguoi_dung_id: 20 }] };
+      }
+      if (/AS tai_xe_dang_hoat_dong/.test(sql)) {
+        return { rows: [{
+          tai_xe_dang_hoat_dong: true,
+          so_gplx: 'GPLX-TEST',
+          trang_thai_gplx: 'DAT',
+          han_gplx: '2999-12-31',
+          hang_gplx: 'D2',
+          han_ho_so: '2000-01-01',
+          xe_id: 1,
+          hang_gplx_yeu_cau: 'D2',
+        }] };
       }
       if (/FROM tai_xe tx/.test(sql) || /FROM bao_mau bm/.test(sql)) {
         return { rows: [{ '?column?': 1 }] };
@@ -1613,6 +1735,18 @@ test('PUT /tuyen doi phan cong bump revision va tao thong bao cho nguoi moi', as
       }
       if (/tai_xe_nguoi_dung_id/.test(sql)) {
         return { rows: [{ tai_xe_nguoi_dung_id: 30, bao_mau_nguoi_dung_id: 40 }] };
+      }
+      if (/AS tai_xe_dang_hoat_dong/.test(sql)) {
+        return { rows: [{
+          tai_xe_dang_hoat_dong: true,
+          so_gplx: 'GPLX-TEST',
+          trang_thai_gplx: 'DAT',
+          han_gplx: '2999-12-31',
+          hang_gplx: 'D2',
+          han_ho_so: '2000-01-01',
+          xe_id: 2,
+          hang_gplx_yeu_cau: 'D2',
+        }] };
       }
       if (/FROM tai_xe tx/.test(sql) || /FROM bao_mau bm/.test(sql)) {
         return { rows: [{ '?column?': 1 }] };
@@ -2455,7 +2589,7 @@ test('GET /tuyen/:id/chuyen-di/kiem-tra tra tinh trang san sang va khong ghi du 
         }],
       };
     }
-    if (/COALESCE\(\$1::date, CURRENT_DATE\)::text AS ngay/.test(sql)) {
+    if (/COALESCE\(\$1::date, \(NOW\(\) AT TIME ZONE 'Asia\/Ho_Chi_Minh'\)::date\)::text AS ngay/.test(sql)) {
       return { rows: [{ ngay: '2027-01-05' }] };
     }
     if (/FROM chuyen_di/.test(sql)) return { rows: [] };
@@ -2813,4 +2947,66 @@ test('POST chot chuyen luu snapshot tuyen, diem dung va phan cong trong cung gia
   assert.equal(kq.body.cau_hinh_chot.hocSinh[0].hoc_sinh_id, 9);
   assert.ok(cacLenh.some(({ sql }) => /FOR UPDATE/.test(sql)));
   assert.ok(cacLenh.some(({ sql }) => /UPDATE chuyen_di\s+SET chot_luc/.test(sql)));
+});
+
+test('quản lý duyệt chế độ tài xế tự vận hành và phát thông báo nhân sự', async () => {
+  const statements = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params = []) => {
+      statements.push(sql.replace(/\s+/g, ' ').trim());
+      if (sql.includes('SELECT * FROM chuyen_di WHERE id = $1 FOR UPDATE')) {
+        return {
+          rows: [{
+            id: 7,
+            ngay: '2026-12-20',
+            trang_thai: 'CHUA_CHAY',
+            chot_luc: '2026-12-20T01:00:00.000Z',
+            cau_hinh_chot: { tuyen: { tai_xe_id: 3 } },
+          }],
+        };
+      }
+      if (sql.includes('FROM tai_xe tx') && sql.includes('dang_hoat_dong = TRUE')) {
+        return { rows: [{ '?column?': 1 }] };
+      }
+      if (sql.includes("trang_thai = 'PENDING'")) return { rows: [] };
+      if (sql.includes('INSERT INTO chuyen_di_quyet_dinh_nhan_su')) {
+        return {
+          rows: [{
+            id: 15,
+            chuyen_di_id: params[0],
+            trang_thai: params[1],
+            bao_mau_id: params[2],
+            ly_do_quyet_dinh: params[3],
+          }],
+        };
+      }
+      if (sql.includes('SELECT tx.nguoi_dung_id AS nguoi_dung_id')) {
+        return { rows: [{ nguoi_dung_id: 30 }] };
+      }
+      if (sql.includes('SELECT id, vai_tro') && sql.includes('FROM nguoi_dung')) {
+        return { rows: [{ id: 30, vai_tro: 'TAI_XE' }] };
+      }
+      if (sql.includes('FROM thong_bao_cai_dat')) return { rows: [] };
+      if (sql.includes('INSERT INTO thong_bao_he_thong')) {
+        return { rows: [{ id: 21, nguoi_nhan_id: 30 }] };
+      }
+      if (sql.includes('INSERT INTO thong_bao_outbox')) {
+        return { rows: [{ id: 22 }] };
+      }
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const response = await goi('/api/quan-ly/chuyen-di/7/xu-ly-nhan-su', {
+    method: 'POST',
+    body: JSON.stringify({
+      mode: 'DRIVER_ONLY',
+      lyDo: 'Bảo mẫu báo nghỉ khẩn cấp, đã xác nhận phương án an toàn.',
+    }),
+  });
+
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.equal(response.body.trang_thai, 'DRIVER_ONLY');
+  assert.ok(statements.some((sql) => sql.includes('FOR UPDATE')));
+  assert.ok(statements.some((sql) => sql.includes('INSERT INTO thong_bao_he_thong')));
 });

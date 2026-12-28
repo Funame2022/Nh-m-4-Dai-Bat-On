@@ -1,13 +1,24 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'session_policy.dart';
 import 'session_store.dart';
 import 'token_storage.dart';
+
+String notificationPlatformName(TargetPlatform platform) {
+  return switch (platform) {
+    TargetPlatform.android => 'ANDROID',
+    TargetPlatform.iOS => 'IOS',
+    _ => throw UnsupportedError(
+      'Thông báo đẩy chưa hỗ trợ nền tảng $platform.',
+    ),
+  };
+}
 
 class SessionExpiredException implements Exception {
   final String message;
@@ -94,6 +105,16 @@ class ApiService {
               'email': email,
               'matKhau': matKhau,
               'ungDung': 'CLIENT',
+              'nenTang': kIsWeb
+                  ? 'web'
+                  : switch (defaultTargetPlatform) {
+                      TargetPlatform.android => 'android',
+                      TargetPlatform.iOS => 'ios',
+                      TargetPlatform.windows => 'windows',
+                      TargetPlatform.macOS => 'macos',
+                      TargetPlatform.linux => 'linux',
+                      TargetPlatform.fuchsia => null,
+                    },
             }),
           )
           .timeout(_loginTimeout);
@@ -129,6 +150,7 @@ class ApiService {
         'ok': false,
         'maLoi': 'PHAN_HOI_KHONG_HOP_LE',
         'loi': 'Máy chủ trả về dữ liệu không hợp lệ.',
+        'httpStatus': response.statusCode,
       };
     }
     if (response.statusCode != 200) {
@@ -139,6 +161,7 @@ class ApiService {
             decoded['loi']?.toString() ??
             decoded['canhBao']?.toString() ??
             'Đăng nhập thất bại. Vui lòng thử lại.',
+        'httpStatus': response.statusCode,
       };
     }
 
@@ -148,6 +171,7 @@ class ApiService {
         'ok': false,
         'maLoi': 'SAI_UNG_DUNG',
         'loi': 'Tài khoản quản lý vui lòng dùng ứng dụng BusCare Admin.',
+        'httpStatus': 403,
       };
     }
     try {
@@ -159,11 +183,7 @@ class ApiService {
       );
       try {
         final role = vaiTro ?? '';
-        await SessionStore().saveRemembered(
-          email: email.trim(),
-          password: SessionPolicy.isStaff(role) ? matKhau : '',
-          role: role,
-        );
+        await SessionStore().saveRemembered(email: email.trim(), role: role);
         await SessionStore().markActive();
       } catch (_) {
         // Authentication succeeded; remembered-session metadata is optional.
@@ -325,6 +345,77 @@ class ApiService {
     );
   }
 
+  static Future<Map<String, dynamic>> getTripNavigation(
+    int id, {
+    required double viDo,
+    required double kinhDo,
+    double? doChinhXac,
+  }) async {
+    final query = Uri(
+      queryParameters: {
+        'viDo': viDo.toString(),
+        'kinhDo': kinhDo.toString(),
+        if (doChinhXac != null) 'doChinhXac': doChinhXac.toString(),
+      },
+    ).query;
+    final data = await _goiApi(
+      'GET',
+      '/api/van-hanh/chuyen/$id/dan-duong?$query',
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về dữ liệu dẫn đường không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> requestDetour(
+    int id, {
+    required String lyDo,
+    required double viDo,
+    required double kinhDo,
+    double? doChinhXac,
+    String? ghiChu,
+  }) async {
+    final data = await _goiApi(
+      'POST',
+      '/api/van-hanh/chuyen/$id/yeu-cau-lech-tuyen',
+      body: {
+        'lyDo': lyDo,
+        'viDo': viDo,
+        'kinhDo': kinhDo,
+        'doChinhXac': ?doChinhXac,
+        if (ghiChu != null && ghiChu.trim().isNotEmpty) 'ghiChu': ghiChu.trim(),
+      },
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về yêu cầu lệch tuyến không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<void> sendHeartbeat(
+    int id, {
+    String? appState,
+    String? locationPermission,
+    bool? locationService,
+    bool? isMocked,
+    int? clientSeq,
+    double? pin,
+  }) => _goiApi(
+    'POST',
+    '/api/van-hanh/chuyen/$id/heartbeat',
+    body: {
+      'clientSeq': ?clientSeq,
+      'appState': ?appState,
+      'locationPermission': ?locationPermission,
+      'locationService': ?locationService,
+      'isMocked': ?isMocked,
+      'pin': ?pin,
+    },
+  );
+
   static Future<void> startTrip(int id) =>
       _goiApi('POST', '/api/van-hanh/chuyen/$id/bat-dau');
 
@@ -348,6 +439,10 @@ class ApiService {
     required double kinhDo,
     double? doChinhXac,
     DateTime? thoiDiemDo,
+    double? tocDo,
+    double? huong,
+    int? clientSeq,
+    bool? isMocked,
   }) => _goiApi(
     'POST',
     '/api/van-hanh/chuyen/$tripId/vi-tri',
@@ -356,6 +451,10 @@ class ApiService {
       'kinhDo': kinhDo,
       'doChinhXac': doChinhXac,
       'thoiDiemDo': thoiDiemDo?.toUtc().toIso8601String(),
+      if (tocDo != null && tocDo.isFinite && tocDo >= 0) 'tocDo': tocDo,
+      if (huong != null && huong.isFinite && huong >= 0) 'huong': huong,
+      'clientSeq': ?clientSeq,
+      'isMocked': ?isMocked,
     },
   );
 
@@ -439,7 +538,7 @@ class ApiService {
     return data;
   }
 
-  static Future<String?> updateProfileName(String hoTen) async {
+  static Future<ApiException?> updateProfileName(String hoTen) async {
     try {
       final decoded = await _goiApi(
         'PATCH',
@@ -467,11 +566,11 @@ class ApiService {
     } on SessionExpiredException {
       rethrow;
     } on ApiException catch (e) {
-      return e.message;
+      return e;
     }
   }
 
-  static Future<String?> changePassword(
+  static Future<ApiException?> changePassword(
     String matKhauHienTai,
     String matKhauMoi,
   ) async {
@@ -485,8 +584,24 @@ class ApiService {
     } on SessionExpiredException {
       rethrow;
     } on ApiException catch (e) {
-      return e.message;
+      return e;
     }
+  }
+
+  static Future<Map<String, dynamic>> getLoginSessions({int page = 1}) async {
+    final decoded = await _goiApi(
+      'GET',
+      '/api/auth/phien-dang-nhap?page=$page&limit=20',
+    );
+    if (decoded is Map<String, dynamic>) return decoded;
+    throw const ApiException(
+      'Máy chủ trả về lịch sử đăng nhập không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<void> revokeAllLoginSessions() async {
+    await _goiApi('POST', '/api/auth/dang-xuat-khac');
   }
 
   // ─── 4. Lấy danh sách con của phụ huynh ───────────────────────────────────
@@ -495,6 +610,38 @@ class ApiService {
     if (data is List) return data;
     throw const ApiException(
       'Máy chủ trả về danh sách con không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<String> getStudentQrToken(int hocSinhId) async {
+    final data = await _goiApi('GET', '/api/phu-huynh/con/$hocSinhId/ma-qr');
+    if (data is Map && data['token'] is String) {
+      return data['token'] as String;
+    }
+    throw const ApiException(
+      'Máy chủ trả về mã QR điểm danh không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<void> revokeStudentQrToken(int hocSinhId) async {
+    await _goiApi('DELETE', '/api/phu-huynh/con/$hocSinhId/ma-qr');
+  }
+
+  static Future<Map<String, dynamic>> createHandoffCode(int hocSinhId) async {
+    final data = await _goiApi(
+      'POST',
+      '/api/phu-huynh/con/$hocSinhId/ma-ban-giao',
+      body: const {},
+    );
+    if (data is Map<String, dynamic> &&
+        data['maXacNhan'] is String &&
+        data['chuyenDiId'] != null) {
+      return data;
+    }
+    throw const ApiException(
+      'Máy chủ trả về mã bàn giao không hợp lệ.',
       code: 'PHAN_HOI_KHONG_HOP_LE',
     );
   }
@@ -549,6 +696,15 @@ class ApiService {
     );
   }
 
+  static Future<Map<String, dynamic>> getThongBaoById(int id) async {
+    final data = await _goiApi('GET', '/api/phu-huynh/thong-bao/$id');
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về thông báo không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
   static Future<void> docThongBao(int thongBaoId) =>
       _goiApi('PATCH', '/api/phu-huynh/thong-bao/$thongBaoId/doc');
 
@@ -564,7 +720,7 @@ class ApiService {
     body: {
       'fid': fid,
       'ungDung': 'CLIENT',
-      'nenTang': 'ANDROID',
+      'nenTang': notificationPlatformName(defaultTargetPlatform),
       'loaiDinhDanh': 'FID',
     },
   );
@@ -606,41 +762,177 @@ class ApiService {
     );
   }
 
-  // ─── 9. Ghi chú một chiều tới bảo mẫu (ưu tiên API server, fallback cục bộ) ─
-  static Future<List<Map<String, String>>> getNotesForChild(
+  // ─── 9. Ghi chú một chiều tới bảo mẫu ──────────────────────────────────────
+  static String _notesStorageKey(int hocSinhId) => 'notes_hs_$hocSinhId';
+
+  static Future<List<Map<String, String>>> _readLocalNotes(
     int hocSinhId,
   ) async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('notes_hs_$hocSinhId');
-    final localNotes = (raw == null || raw.isEmpty)
-        ? <Map<String, String>>[]
-        : (jsonDecode(raw) as List)
-              .map((e) => Map<String, String>.from(e as Map))
-              .toList();
+    final raw = prefs.getString(_notesStorageKey(hocSinhId));
+    if (raw == null || raw.isEmpty) return [];
+    return (jsonDecode(raw) as List)
+        .map((item) => Map<String, String>.from(item as Map))
+        .toList();
+  }
 
+  static Future<void> _saveLocalNotes(
+    int hocSinhId,
+    List<Map<String, String>> notes,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_notesStorageKey(hocSinhId), jsonEncode(notes));
+  }
+
+  static String _newNoteRequestId() {
+    final random = Random.secure();
+    return List.generate(
+      4,
+      (_) => random.nextInt(0x100000000).toRadixString(16).padLeft(8, '0'),
+    ).join();
+  }
+
+  static bool _canRetryNote(ApiException error) =>
+      error.statusCode == null ||
+      error.statusCode! >= 500 ||
+      error.statusCode == 408 ||
+      error.statusCode == 409 ||
+      error.statusCode == 429 ||
+      error.statusCode == 404;
+
+  static Future<bool> _syncNote(int hocSinhId, Map<String, String> note) async {
+    note.putIfAbsent('maYeuCau', _newNoteRequestId);
     try {
-      final res = await http
-          .get(
-            Uri.parse('$baseUrl/api/phu-huynh/ghi-chu?hocSinhId=$hocSinhId'),
-            headers: await _headers(),
-          )
-          .timeout(const Duration(seconds: 15));
-      if (res.statusCode == 200) {
-        final List serverList = jsonDecode(utf8.decode(res.bodyBytes)) as List;
-        return serverList.map((e) {
-          final m = e as Map<String, dynamic>;
-          return {
-            'noiDung':
-                m['noi_dung']?.toString() ?? m['noiDung']?.toString() ?? '',
-            'nguoiNhan': m['nguoi_nhan']?.toString() ?? 'Bảo mẫu',
-            'thoiGian': m['tao_luc']?.toString() ?? '',
-            'synced': 'true',
-          };
-        }).toList();
+      final response = await _goiApi(
+        'POST',
+        '/api/phu-huynh/ghi-chu',
+        body: {
+          'hocSinhId': hocSinhId,
+          'noiDung': note['noiDung'],
+          'maYeuCau': note['maYeuCau'],
+        },
+      );
+      if (response is! Map<String, dynamic> || response['id'] == null) {
+        throw const ApiException(
+          'Máy chủ trả về ghi chú không hợp lệ.',
+          code: 'PHAN_HOI_KHONG_HOP_LE',
+        );
       }
-    } catch (_) {}
+      note['serverId'] = response['id'].toString();
+      note['synced'] = 'true';
+      note['syncError'] = '';
+      note['nguoiNhan'] =
+          response['nguoi_nhan']?.toString() ??
+          response['ten_tuyen']?.toString() ??
+          note['nguoiNhan'] ??
+          'Bảo mẫu';
+      note['thoiGian'] =
+          response['tao_luc']?.toString() ?? note['thoiGian'] ?? '';
+      return true;
+    } on ApiException catch (error) {
+      if (!_canRetryNote(error)) rethrow;
+      note['synced'] = 'false';
+      note['syncError'] = error.message;
+      return false;
+    }
+  }
 
-    return localNotes;
+  static Future<List<Map<String, String>>> _retryPendingNotes(
+    int hocSinhId,
+  ) async {
+    final notes = await _readLocalNotes(hocSinhId);
+    var changed = false;
+    for (final note in notes) {
+      if (note['synced'] == 'true') continue;
+      final synced = await _syncNote(hocSinhId, note);
+      changed = true;
+      if (!synced) break;
+    }
+    if (changed) await _saveLocalNotes(hocSinhId, notes);
+    return notes;
+  }
+
+  static Future<List<Map<String, String>>> getNotesForChild(
+    int hocSinhId,
+  ) async {
+    var localNotes = await _readLocalNotes(hocSinhId);
+    try {
+      final data = await _goiApi(
+        'GET',
+        '/api/phu-huynh/ghi-chu?hocSinhId=$hocSinhId',
+      );
+      if (data is! List) {
+        throw const ApiException(
+          'Máy chủ trả về danh sách ghi chú không hợp lệ.',
+          code: 'PHAN_HOI_KHONG_HOP_LE',
+        );
+      }
+      var serverNotes = data.whereType<Map>().map((item) {
+        final note = Map<String, dynamic>.from(item);
+        return <String, String>{
+          'serverId': note['id']?.toString() ?? '',
+          'maYeuCau': note['ma_yeu_cau']?.toString() ?? '',
+          'noiDung': note['noi_dung']?.toString() ?? '',
+          'nguoiNhan': note['nguoi_nhan']?.toString() ?? 'Bảo mẫu',
+          'thoiGian': note['tao_luc']?.toString() ?? '',
+          'synced': 'true',
+          'syncError': '',
+        };
+      }).toList();
+      final pendingIds = localNotes
+          .where((note) => note['synced'] != 'true')
+          .map((note) => note['maYeuCau'])
+          .whereType<String>()
+          .toSet();
+      if (pendingIds.isNotEmpty) {
+        localNotes = await _retryPendingNotes(hocSinhId);
+        final sentPending = localNotes.any(
+          (note) =>
+              pendingIds.contains(note['maYeuCau']) && note['synced'] == 'true',
+        );
+        if (sentPending) {
+          final refreshed = await _goiApi(
+            'GET',
+            '/api/phu-huynh/ghi-chu?hocSinhId=$hocSinhId',
+          );
+          if (refreshed is List) {
+            serverNotes = refreshed.whereType<Map>().map((item) {
+              final note = Map<String, dynamic>.from(item);
+              return <String, String>{
+                'serverId': note['id']?.toString() ?? '',
+                'maYeuCau': note['ma_yeu_cau']?.toString() ?? '',
+                'noiDung': note['noi_dung']?.toString() ?? '',
+                'nguoiNhan': note['nguoi_nhan']?.toString() ?? 'Bảo mẫu',
+                'thoiGian': note['tao_luc']?.toString() ?? '',
+                'synced': 'true',
+                'syncError': '',
+              };
+            }).toList();
+          }
+        }
+      }
+      final serverRequestIds = serverNotes
+          .map((note) => note['maYeuCau'])
+          .toSet();
+      final pendingNotes = localNotes
+          .where(
+            (note) =>
+                note['synced'] != 'true' &&
+                !serverRequestIds.contains(note['maYeuCau']),
+          )
+          .toList();
+      final combined = [...serverNotes, ...pendingNotes];
+      combined.sort((a, b) {
+        final aDate = DateTime.tryParse(a['thoiGian'] ?? '');
+        final bDate = DateTime.tryParse(b['thoiGian'] ?? '');
+        if (aDate == null || bDate == null) return 0;
+        return bDate.compareTo(aDate);
+      });
+      return combined;
+    } on ApiException catch (error) {
+      if (_canRetryNote(error)) return localNotes;
+      rethrow;
+    }
   }
 
   static Future<bool> addNoteForChild(
@@ -648,52 +940,42 @@ class ApiService {
     String noiDung,
     String nguoiNhan,
   ) async {
-    bool synced = false;
-    try {
-      final res = await http
-          .post(
-            Uri.parse('$baseUrl/api/phu-huynh/ghi-chu'),
-            headers: await _headers(),
-            body: jsonEncode({
-              'hocSinhId': hocSinhId,
-              'noiDung': noiDung,
-              'nguoiNhan': nguoiNhan,
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
-      if (res.statusCode == 200 || res.statusCode == 201) {
-        synced = true;
-      }
-    } catch (_) {}
-
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('notes_hs_$hocSinhId');
-    final notes = (raw == null || raw.isEmpty)
-        ? <Map<String, String>>[]
-        : (jsonDecode(raw) as List)
-              .map((e) => Map<String, String>.from(e as Map))
-              .toList();
-
-    notes.insert(0, {
+    final notes = await _readLocalNotes(hocSinhId);
+    final note = <String, String>{
       'noiDung': noiDung,
       'nguoiNhan': nguoiNhan,
       'thoiGian': DateTime.now().toIso8601String(),
-      'synced': synced ? 'true' : 'false',
-    });
-    await prefs.setString('notes_hs_$hocSinhId', jsonEncode(notes));
-    return synced;
+      'synced': 'false',
+      'syncError': '',
+      'maYeuCau': _newNoteRequestId(),
+    };
+    notes.insert(0, note);
+    await _saveLocalNotes(hocSinhId, notes);
+    try {
+      final synced = await _syncNote(hocSinhId, note);
+      await _saveLocalNotes(hocSinhId, notes);
+      return synced;
+    } on ApiException {
+      notes.removeWhere((item) => item['maYeuCau'] == note['maYeuCau']);
+      await _saveLocalNotes(hocSinhId, notes);
+      rethrow;
+    }
   }
 
-  static Future<void> deleteNoteForChild(int hocSinhId, int index) async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('notes_hs_$hocSinhId');
-    if (raw == null || raw.isEmpty) return;
-    final notes = (jsonDecode(raw) as List)
-        .map((e) => Map<String, String>.from(e as Map))
-        .toList();
-    if (index >= 0 && index < notes.length) {
-      notes.removeAt(index);
-      await prefs.setString('notes_hs_$hocSinhId', jsonEncode(notes));
+  static Future<void> deleteNoteForChild(
+    int hocSinhId,
+    Map<String, String> note,
+  ) async {
+    final serverId = int.tryParse(note['serverId'] ?? '');
+    if (serverId != null) {
+      try {
+        await _goiApi('DELETE', '/api/phu-huynh/ghi-chu/$serverId');
+      } on ApiException catch (error) {
+        if (error.statusCode != 404) rethrow;
+      }
     }
+    final notes = await _readLocalNotes(hocSinhId);
+    notes.removeWhere((item) => item['maYeuCau'] == note['maYeuCau']);
+    await _saveLocalNotes(hocSinhId, notes);
   }
 }

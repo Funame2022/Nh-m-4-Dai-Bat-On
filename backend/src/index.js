@@ -47,6 +47,7 @@ app.get('/health', async (req, res) => {
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/quan-ly/dia-diem', require('./routes/goongMaps'));
 app.use('/api/quan-ly', require('./routes/quanLy'));
+app.use('/api/quan-ly/tai-xe', require('./routes/hoSoTaiXe'));
 app.use('/api/van-hanh', require('./routes/vanHanh'));
 app.use('/api/phu-huynh', require('./routes/phuHuynh'));
 app.use('/api/phu-huynh', require('./routes/thongBao'));

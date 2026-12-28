@@ -23,33 +23,25 @@ void main() {
   test('lưu và đọc tài khoản ghi nhớ', () async {
     final secure = FakeSecureStore();
     final store = SessionStore(secure: secure);
-    await store.saveRemembered(
-      email: 'taixe@xetruong.vn',
-      password: '12345678',
-      role: 'TAI_XE',
-    );
+    await store.saveRemembered(email: 'taixe@xetruong.vn', role: 'TAI_XE');
 
     final saved = await store.readRemembered();
     expect(saved?.email, 'taixe@xetruong.vn');
-    expect(saved?.password, '12345678');
     expect(saved?.role, 'TAI_XE');
+    expect(secure.values, isNot(contains('remembered_password')));
   });
 
-  test('đăng xuất thủ công xóa mật khẩu nhưng giữ email', () async {
+  test('xóa mật khẩu cũ trong lúc nâng cấp nhưng vẫn giữ email', () async {
     final secure = FakeSecureStore();
+    secure.values['remembered_email'] = 'baomau@xetruong.vn';
+    secure.values['remembered_password'] = '12345678';
+    secure.values['remembered_role'] = 'BAO_MAU';
     final store = SessionStore(secure: secure);
-    await store.saveRemembered(
-      email: 'baomau@xetruong.vn',
-      password: '12345678',
-      role: 'BAO_MAU',
-    );
-
-    await store.clearPassword();
 
     final saved = await store.readRemembered();
     expect(saved?.email, 'baomau@xetruong.vn');
-    expect(saved?.password, '');
     expect(saved?.role, 'BAO_MAU');
+    expect(secure.values, isNot(contains('remembered_password')));
   });
 
   test('mốc hoạt động được lưu theo UTC', () async {

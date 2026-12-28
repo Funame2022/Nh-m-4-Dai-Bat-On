@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:buscare_admin/screens/common.dart';
@@ -52,6 +53,73 @@ void main() {
     }, () => client);
   });
 
+  test('hết phiên chỉ thông báo một lần khi API tiếp tục trả 401', () async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    var unauthorizedRequests = 0;
+    final deleteRequests = <http.Request>[];
+    final client = MockClient((request) async {
+      if (request.url.path == '/api/auth/dang-nhap') {
+        return http.Response(
+          jsonEncode({
+            'token': 'test-token',
+            'nguoiDung': {'id': 1, 'vaiTro': 'QUAN_LY'},
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      unauthorizedRequests++;
+      if (request.method == 'DELETE' &&
+          request.url.path == '/api/thong-bao/thiet-bi') {
+        deleteRequests.add(request);
+      }
+      return http.Response(
+        jsonEncode({'loi': 'Phiên đăng nhập đã hết hạn'}),
+        401,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    });
+    addTearDown(client.close);
+    addTearDown(() => ApiService.onSessionExpired = null);
+
+    var expiredCallbacks = 0;
+    final nestedRequestFinished = Completer<void>();
+    ApiService.onSessionExpired = () {
+      expiredCallbacks++;
+      if (expiredCallbacks == 1) {
+        unawaited(
+          ApiService.removeNotificationDevice('fid-for-test').catchError((_) {
+            nestedRequestFinished.complete();
+          }),
+        );
+      }
+    };
+
+    await http.runWithClient(() async {
+      await ApiService.login('admin@example.com', 'test-password');
+      await expectLater(
+        ApiService.request('GET', '/api/quan-ly/thong-ke'),
+        throwsA(
+          isA<ApiException>().having(
+            (error) => error.statusCode,
+            'statusCode',
+            401,
+          ),
+        ),
+      );
+      await nestedRequestFinished.future.timeout(const Duration(seconds: 1));
+
+      expect(unauthorizedRequests, 2);
+      expect(expiredCallbacks, 1);
+      expect(deleteRequests, hasLength(1));
+      expect(jsonDecode(deleteRequests.single.body), {
+        'fid': 'fid-for-test',
+        'ungDung': 'ADMIN',
+      });
+    }, () => client);
+  });
+
   test('đọc giá trị bản ghi API an toàn', () {
     final item = <String, dynamic>{
       'ho_ten': 'Nguyễn Văn A',
@@ -80,11 +148,7 @@ void main() {
         ApiService.request('PATCH', '/api/quan-ly/tai-xe/3/mo-khoa'),
         throwsA(
           isA<ApiException>()
-              .having(
-                (error) => error.code,
-                'code',
-                'PHAN_HOI_KHONG_HOP_LE',
-              )
+              .having((error) => error.code, 'code', 'PHAN_HOI_KHONG_HOP_LE')
               .having((error) => error.message, 'message', contains('404')),
         ),
       );

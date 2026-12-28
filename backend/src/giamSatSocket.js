@@ -117,7 +117,7 @@ function ganKenhGiamSat(server) {
           LEFT JOIN chuyen_di cd
             ON cd.tuyen_id = dk.tuyen_id
             AND cd.chieu = dk.chieu
-            AND cd.ngay = CURRENT_DATE
+            AND cd.ngay = (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
           WHERE phhs.phu_huynh_id = $1 AND phhs.hoc_sinh_id = $2
         `, [nguoiDung.id, Number(hocSinhId)]);
         if (ketQua.rows.length === 0) {
@@ -156,7 +156,7 @@ function ganKenhGiamSat(server) {
   webSocketServer.on('connection', (client, _request, scope) => {
     if (scope?.phuHuynhScope) ketNoiPhuHuynh.set(client, scope.phuHuynhScope);
     if (scope?.hopThuScope) ketNoiHopThu.set(client, scope.hopThuScope);
-    if (scope?.sessionId) {
+    if (Number.isSafeInteger(scope?.userId)) {
       ketNoiPhien.set(client, {
         sessionId: scope.sessionId,
         userId: scope.userId,

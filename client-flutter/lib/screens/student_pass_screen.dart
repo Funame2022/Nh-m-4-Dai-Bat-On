@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -18,8 +20,12 @@ class StudentPassScreen extends StatefulWidget {
 class _StudentPassScreenState extends State<StudentPassScreen> {
   late Future<List<dynamic>> _futureChildren;
   final PageController _pageCtrl = PageController(viewportFraction: 0.92);
+  final Map<int, Future<String>> _qrTokens = {};
+  final Map<int, Timer> _qrRefreshTimers = {};
   int _selectedIndex = 0;
+  int? _selectedStudentId;
   bool _qrUnlocked = true;
+  bool _qrLocking = false;
 
   @override
   void initState() {
@@ -29,16 +35,109 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
 
   @override
   void dispose() {
+    for (final timer in _qrRefreshTimers.values) {
+      timer.cancel();
+    }
     _pageCtrl.dispose();
     super.dispose();
   }
 
   Future<List<dynamic>> _load() async {
     try {
-      return await ApiService.getChildren();
+      final children = await ApiService.getChildren();
+      if (children.isNotEmpty) {
+        final stillSelected = children.any(
+          (child) =>
+              int.tryParse(
+                (child as Map<String, dynamic>)['id']?.toString() ?? '',
+              ) ==
+              _selectedStudentId,
+        );
+        if (!stillSelected) {
+          _selectedStudentId = int.tryParse(
+            (children.first as Map<String, dynamic>)['id']?.toString() ?? '',
+          );
+        }
+      }
+      return children;
     } on SessionExpiredException {
       await widget.onSessionExpired();
       return [];
+    }
+  }
+
+  Future<String> _loadQrToken(int hocSinhId) async {
+    try {
+      final token = await ApiService.getStudentQrToken(hocSinhId);
+      if (!mounted) return token;
+      _qrRefreshTimers.remove(hocSinhId)?.cancel();
+      _qrRefreshTimers[hocSinhId] = Timer(const Duration(minutes: 2), () {
+        if (!mounted) return;
+        _qrTokens.remove(hocSinhId);
+        _qrRefreshTimers.remove(hocSinhId);
+        if (_qrUnlocked && _selectedStudentId == hocSinhId) {
+          setState(() {});
+        }
+      });
+      return token;
+    } on SessionExpiredException {
+      await widget.onSessionExpired();
+      rethrow;
+    }
+  }
+
+  Future<String> _qrTokenFor(int hocSinhId) =>
+      _qrTokens.putIfAbsent(hocSinhId, () => _loadQrToken(hocSinhId));
+
+  void _refreshQrToken(int hocSinhId) {
+    setState(() {
+      _qrRefreshTimers.remove(hocSinhId)?.cancel();
+      _qrTokens.remove(hocSinhId);
+    });
+  }
+
+  Future<void> _toggleQrLock() async {
+    if (_qrLocking) return;
+    if (!_qrUnlocked) {
+      setState(() => _qrUnlocked = true);
+      return;
+    }
+
+    setState(() {
+      _qrUnlocked = false;
+      _qrLocking = true;
+    });
+    final hocSinhId = _selectedStudentId;
+    if (hocSinhId == null) {
+      setState(() => _qrLocking = false);
+      return;
+    }
+    _qrRefreshTimers.remove(hocSinhId)?.cancel();
+    final pendingToken = _qrTokens[hocSinhId];
+    try {
+      await ApiService.revokeStudentQrToken(hocSinhId);
+      if (pendingToken != null) {
+        await pendingToken.then<void>(
+          (_) async => ApiService.revokeStudentQrToken(hocSinhId),
+          onError: (_) async => ApiService.revokeStudentQrToken(hocSinhId),
+        );
+      }
+      _qrRefreshTimers.remove(hocSinhId)?.cancel();
+      _qrTokens.remove(hocSinhId);
+    } on SessionExpiredException {
+      await widget.onSessionExpired();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Không thể thu hồi mã trên máy chủ. Mã hiện tại vẫn có thể dùng đến khi hết hạn sau 2 phút.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _qrLocking = false);
     }
   }
 
@@ -55,7 +154,7 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
               _qrUnlocked ? Icons.lock_open_rounded : Icons.lock_outline,
             ),
             tooltip: _qrUnlocked ? 'Khóa mã QR' : 'Mở khóa mã QR',
-            onPressed: () => setState(() => _qrUnlocked = !_qrUnlocked),
+            onPressed: _qrLocking ? null : _toggleQrLock,
           ),
         ],
       ),
@@ -90,6 +189,7 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
           final tenLop = current['ten_lop']?.toString() ?? '';
           final tenTruong = current['ten_truong']?.toString() ?? '';
           final quanHe = current['quan_he']?.toString() ?? '';
+          final hocSinhId = int.tryParse(current['id']?.toString() ?? '');
 
           return ListView(
             padding: const EdgeInsets.only(top: 12, bottom: 96),
@@ -129,7 +229,7 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
 
               // ── Swipeable Card (Xanh ngọc / Cam ấm) ──────────────────────
               SizedBox(
@@ -137,7 +237,13 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                 child: PageView.builder(
                   controller: _pageCtrl,
                   itemCount: children.length,
-                  onPageChanged: (i) => setState(() => _selectedIndex = i),
+                  onPageChanged: (i) => setState(() {
+                    _selectedIndex = i;
+                    final child = children[i] as Map<String, dynamic>;
+                    _selectedStudentId = int.tryParse(
+                      child['id']?.toString() ?? '',
+                    );
+                  }),
                   itemBuilder: (context, index) {
                     final child = children[index] as Map<String, dynamic>;
                     final isEven = index % 2 == 0;
@@ -296,7 +402,7 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                             const Spacer(),
                             Row(
                               children: [
-                                const Expanded(
+                                const Flexible(
                                   child: Text(
                                     'BusCare · Đề 07',
                                     maxLines: 1,
@@ -308,34 +414,28 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                Expanded(
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.end,
-                                    children: [
-                                      Icon(
-                                        _qrUnlocked
-                                            ? Icons.check_circle_rounded
-                                            : Icons.lock_rounded,
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      _qrUnlocked
+                                          ? Icons.check_circle_rounded
+                                          : Icons.lock_rounded,
+                                      color: Colors.white,
+                                      size: 15,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      _qrUnlocked
+                                          ? 'Đang hoạt động'
+                                          : 'Đã khóa QR',
+                                      maxLines: 1,
+                                      style: const TextStyle(
                                         color: Colors.white,
-                                        size: 15,
+                                        fontSize: 12,
                                       ),
-                                      const SizedBox(width: 4),
-                                      Flexible(
-                                        child: Text(
-                                          _qrUnlocked
-                                              ? 'Đang hoạt động'
-                                              : 'Đã khóa QR',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          textAlign: TextAlign.end,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -346,14 +446,17 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                   },
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 12),
 
               // ── Khu vực QR Code có hiệu ứng Khóa/Mở ──────────────────────
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Card(
                   child: Padding(
-                    padding: const EdgeInsets.all(20),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
                     child: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 350),
                       child: _qrUnlocked
@@ -368,9 +471,17 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                                   ),
                                   textAlign: TextAlign.center,
                                 ),
-                                const SizedBox(height: 14),
+                                const SizedBox(height: 4),
+                                const Text(
+                                  'Mã có hiệu lực 2 phút và mã cũ sẽ bị thu hồi khi cấp mã mới',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
                                 Container(
-                                  padding: const EdgeInsets.all(12),
+                                  padding: const EdgeInsets.all(10),
                                   decoration: BoxDecoration(
                                     color: Colors.white,
                                     borderRadius: BorderRadius.circular(18),
@@ -381,17 +492,55 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                                       width: 2,
                                     ),
                                   ),
-                                  child: QrImageView(
-                                    data: 'BUSCARE:$maHs:${current['id']}',
-                                    size: 168,
-                                    eyeStyle: const QrEyeStyle(
-                                      eyeShape: QrEyeShape.square,
-                                      color: AppTheme.emeraldDark,
-                                    ),
-                                    dataModuleStyle: const QrDataModuleStyle(
-                                      dataModuleShape: QrDataModuleShape.square,
-                                      color: Colors.black87,
-                                    ),
+                                  child: SizedBox(
+                                    width: 168,
+                                    height: 168,
+                                    child: hocSinhId == null
+                                        ? const Center(
+                                            child: Text('Không có mã học sinh'),
+                                          )
+                                        : FutureBuilder<String>(
+                                            future: _qrTokenFor(hocSinhId),
+                                            builder: (context, snapshot) {
+                                              if (snapshot.connectionState ==
+                                                  ConnectionState.waiting) {
+                                                return const Center(
+                                                  child:
+                                                      CircularProgressIndicator(),
+                                                );
+                                              }
+                                              if (snapshot.hasError) {
+                                                return Center(
+                                                  child: TextButton(
+                                                    onPressed: () =>
+                                                        _refreshQrToken(
+                                                          hocSinhId,
+                                                        ),
+                                                    child: const Text(
+                                                      'Không tải được mã QR. Thử lại',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                    ),
+                                                  ),
+                                                );
+                                              }
+                                              return QrImageView(
+                                                data: snapshot.data!,
+                                                size: 168,
+                                                eyeStyle: const QrEyeStyle(
+                                                  eyeShape: QrEyeShape.square,
+                                                  color: AppTheme.emeraldDark,
+                                                ),
+                                                dataModuleStyle:
+                                                    const QrDataModuleStyle(
+                                                      dataModuleShape:
+                                                          QrDataModuleShape
+                                                              .square,
+                                                      color: Colors.black87,
+                                                    ),
+                                              );
+                                            },
+                                          ),
                                   ),
                                 ),
                                 const SizedBox(height: 12),
@@ -403,6 +552,13 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                                     fontSize: 16,
                                     color: AppTheme.emerald,
                                   ),
+                                ),
+                                TextButton.icon(
+                                  onPressed: hocSinhId == null
+                                      ? null
+                                      : () => _refreshQrToken(hocSinhId),
+                                  icon: const Icon(Icons.refresh),
+                                  label: const Text('Làm mới mã QR'),
                                 ),
                               ],
                             )
@@ -442,8 +598,7 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                                 ),
                                 const SizedBox(height: 14),
                                 FilledButton.icon(
-                                  onPressed: () =>
-                                      setState(() => _qrUnlocked = true),
+                                  onPressed: _qrLocking ? null : _toggleQrLock,
                                   icon: const Icon(Icons.lock_open_rounded),
                                   label: const Text('Mở khóa mã QR'),
                                 ),
@@ -555,6 +710,6 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
 
   double _cardHeight(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
-    return 205 + (scale - 1) * 180;
+    return 168 + (scale - 1) * 160;
   }
 }

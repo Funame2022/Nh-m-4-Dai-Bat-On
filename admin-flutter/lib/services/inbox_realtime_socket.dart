@@ -68,8 +68,8 @@ class InboxRealtimeSocket {
       _daTungKetNoi = true;
       _subscription = socket.listen(
         _handleMessage,
-        onDone: () => _scheduleReconnect(generation),
-        onError: (Object _) => _scheduleReconnect(generation),
+        onDone: () => _handleSocketEnd(generation, socket),
+        onError: (Object _) => _handleSocketEnd(generation, socket),
         cancelOnError: true,
       );
     } catch (_) {
@@ -95,6 +95,21 @@ class InboxRealtimeSocket {
     } on FormatException {
       // Bỏ qua khung lỗi, giữ kết nối đang xác thực.
     }
+  }
+
+  void _handleSocketEnd(int generation, WebSocket socket) {
+    if (!_started || generation != _generation) return;
+    if (socket.closeCode == 4001) {
+      _started = false;
+      _generation++;
+      _reconnectTimer?.cancel();
+      _reconnectTimer = null;
+      _socket = null;
+      _subscription = null;
+      ApiService.onSessionExpired?.call();
+      return;
+    }
+    _scheduleReconnect(generation);
   }
 
   void _scheduleReconnect(int generation) {

@@ -3,13 +3,22 @@ import 'dart:convert';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'firebase_options.dart';
+import 'notification_device_unregistration.dart';
 
 const String buscareAlertChannelId = 'buscare_alerts_v1';
 const String buscareAlertSound = 'buscare_alert';
+
+int? notificationIdFromData(Map<String, dynamic> data) {
+  for (final key in ['id', 'nguonId']) {
+    final id = int.tryParse(data[key]?.toString() ?? '');
+    if (id != null && id > 0) return id;
+  }
+  return null;
+}
 
 class NotificationService {
   NotificationService._();
@@ -34,12 +43,13 @@ class NotificationService {
   StreamSubscription<String>? _onRegistered;
   Future<void> Function(String fid)? _register;
   Future<void> Function(String fid)? _unregister;
+  final NotificationDeviceUnregistration _deviceUnregistration =
+      NotificationDeviceUnregistration();
   void Function(Map<String, dynamic> data)? _onOpen;
   String _ungDung = 'ADMIN';
   String _channelName = 'Thông báo BusCare';
   String _channelDescription = 'Thông báo chuyến xe và cập nhật từ BusCare';
   Color _color = const Color(0xFF12A76A);
-  String? _lastFid;
   Completer<String>? _fidCompleter;
   bool _initialized = false;
   bool _localInitialized = false;
@@ -99,17 +109,18 @@ class NotificationService {
           android: AndroidInitializationSettings('@mipmap/ic_launcher'),
         ),
         onDidReceiveNotificationResponse: (response) {
-          final payload = response.payload;
-          if (payload == null || payload.isEmpty) return;
-          try {
-            final decoded = jsonDecode(payload);
-            if (decoded is Map) {
-              _onOpen?.call(Map<String, dynamic>.from(decoded));
-            }
-          } catch (_) {}
+          _openLocalPayload(response.payload);
         },
       );
       _localInitialized = true;
+      try {
+        final launchDetails = await _local.getNotificationAppLaunchDetails();
+        if (launchDetails?.didNotificationLaunchApp == true) {
+          _openLocalPayload(launchDetails?.notificationResponse?.payload);
+        }
+      } catch (error) {
+        debugPrint('Không đọc được thông báo mở ứng dụng: $error');
+      }
       final android = _local
           .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin
@@ -148,12 +159,22 @@ class NotificationService {
       await messaging.register();
       final initial = await messaging.getInitialMessage();
       if (initial != null) {
-        Future<void>.delayed(const Duration(milliseconds: 600), () {
-          _onOpen?.call(Map<String, dynamic>.from(initial.data));
-        });
+        _onOpen?.call(Map<String, dynamic>.from(initial.data));
       }
     } catch (error) {
       debugPrint('Không khởi tạo được Firebase Messaging: $error');
+    }
+  }
+
+  void _openLocalPayload(String? payload) {
+    if (payload == null || payload.isEmpty) return;
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded is Map) {
+        _onOpen?.call(Map<String, dynamic>.from(decoded));
+      }
+    } catch (error) {
+      debugPrint('Payload thông báo cục bộ không hợp lệ: $error');
     }
   }
 
@@ -207,7 +228,7 @@ class NotificationService {
     if (_messaging == null) return;
     if (!await areNotificationsEnabled()) return;
     try {
-      var fid = _lastFid;
+      var fid = _deviceUnregistration.fid;
       if (fid == null || fid.isEmpty) {
         _fidCompleter = Completer<String>();
         await _messaging!.register();
@@ -217,7 +238,7 @@ class NotificationService {
         );
       }
       if (fid.isNotEmpty) {
-        _lastFid = fid;
+        _deviceUnregistration.updateFid(fid);
         await _register?.call(fid);
       }
     } catch (error) {
@@ -227,7 +248,7 @@ class NotificationService {
 
   Future<void> _dangKyFid(String fid) async {
     if (fid.isEmpty) return;
-    _lastFid = fid;
+    _deviceUnregistration.updateFid(fid);
     if (_fidCompleter != null && !_fidCompleter!.isCompleted) {
       _fidCompleter!.complete(fid);
     }
@@ -239,14 +260,10 @@ class NotificationService {
   }
 
   Future<void> unregisterDevice() async {
-    final fid = _lastFid;
-    if (fid == null || fid.isEmpty) return;
-    try {
-      await _unregister?.call(fid);
-      _lastFid = null;
-    } catch (error) {
-      debugPrint('Không hủy đăng ký thiết bị: $error');
-    }
+    await _deviceUnregistration.unregister(
+      send: (fid) async => _unregister?.call(fid),
+      onError: (error) => debugPrint('Không hủy đăng ký thiết bị: $error'),
+    );
   }
 
   String get ungDung => _ungDung;

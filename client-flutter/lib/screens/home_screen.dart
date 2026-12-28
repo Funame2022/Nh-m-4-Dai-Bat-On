@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ui_effects.dart';
 import 'bao_nghi_screen.dart';
 import 'children_screen.dart';
 import 'note_bao_mau_screen.dart';
@@ -15,14 +16,18 @@ import 'student_pass_screen.dart';
 
 /// Khung chính với BottomAppBar + FAB (+) trung tâm (giống ảnh mẫu 2, 3, 4)
 class HomeScreen extends StatefulWidget {
-  final bool isDark;
-  final Future<void> Function() onToggleTheme;
+  final ThemeMode themeMode;
+  final Future<void> Function(ThemeMode)? onThemeModeChanged;
+  final bool? isDark;
+  final Future<void> Function()? onToggleTheme;
   final VoidCallback onLogout;
 
   const HomeScreen({
     super.key,
-    required this.isDark,
-    required this.onToggleTheme,
+    this.themeMode = ThemeMode.system,
+    this.onThemeModeChanged,
+    this.isDark,
+    this.onToggleTheme,
     required this.onLogout,
   });
 
@@ -73,12 +78,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _handleSessionExpired() async {
     await ApiService.logout(keepRemembered: true);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    showAppError(context, const SessionExpiredException());
     widget.onLogout();
   }
 
@@ -132,10 +132,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _openQuickActions() async {
-    List<dynamic> children = [];
+    late final List<dynamic> children;
     try {
       children = await ApiService.getChildren();
-    } catch (_) {}
+    } catch (error) {
+      if (mounted) showAppError(context, error);
+      return;
+    }
     if (!mounted) return;
 
     showModalBottomSheet(
@@ -166,7 +169,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 14),
+                  if (first == null)
+                    const ListTile(
+                      leading: Icon(Icons.info_outline_rounded),
+                      title: Text('Chưa có học sinh được liên kết'),
+                      subtitle: Text(
+                        'Hãy liên hệ nhà trường để cập nhật hồ sơ học sinh.',
+                      ),
+                    ),
                   ListTile(
+                    enabled: first != null,
                     leading: CircleAvatar(
                       backgroundColor: AppTheme.warmOrange.withValues(
                         alpha: 0.16,
@@ -182,32 +194,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           ? 'Cho bé ${first['ho_ten']}'
                           : 'Báo nghỉ cho con',
                     ),
-                    onTap: () async {
-                      Navigator.pop(ctx);
-                      if (first == null) return;
-                      final ok = await Navigator.push<bool>(
-                        context,
-                        SmoothPageRoute(
-                          page: BaoNghiScreen(
-                            hocSinhId:
-                                int.tryParse(first['id']?.toString() ?? '') ??
-                                0,
-                            hoTen: first['ho_ten']?.toString() ?? '',
-                          ),
-                        ),
-                      );
-                      if (ok == true && mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Đã gửi đơn báo nghỉ thành công!'),
-                            backgroundColor: AppTheme.emerald,
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-                      }
-                    },
+                    onTap: first == null
+                        ? null
+                        : () async {
+                            Navigator.pop(ctx);
+                            final ok = await Navigator.push<bool>(
+                              context,
+                              SmoothPageRoute(
+                                page: BaoNghiScreen(
+                                  hocSinhId:
+                                      int.tryParse(
+                                        first['id']?.toString() ?? '',
+                                      ) ??
+                                      0,
+                                  hoTen: first['ho_ten']?.toString() ?? '',
+                                ),
+                              ),
+                            );
+                            if (ok == true && mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Đã gửi đơn báo nghỉ thành công!',
+                                  ),
+                                  backgroundColor: AppTheme.emerald,
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            }
+                          },
                   ),
                   ListTile(
+                    enabled: first != null,
                     leading: CircleAvatar(
                       backgroundColor: AppTheme.emerald.withValues(alpha: 0.16),
                       child: const Icon(
@@ -217,21 +235,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                     title: const Text('Nhắn ghi chú tới bảo mẫu'),
                     subtitle: const Text('Dặn dò cho chuyến xe hôm nay'),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      if (first == null) return;
-                      Navigator.push(
-                        context,
-                        SmoothPageRoute(
-                          page: NoteBaoMauScreen(
-                            hocSinhId:
-                                int.tryParse(first['id']?.toString() ?? '') ??
-                                0,
-                            hoTen: first['ho_ten']?.toString() ?? '',
-                          ),
-                        ),
-                      );
-                    },
+                    onTap: first == null
+                        ? null
+                        : () {
+                            Navigator.pop(ctx);
+                            Navigator.push(
+                              context,
+                              SmoothPageRoute(
+                                page: NoteBaoMauScreen(
+                                  hocSinhId:
+                                      int.tryParse(
+                                        first['id']?.toString() ?? '',
+                                      ) ??
+                                      0,
+                                  hoTen: first['ho_ten']?.toString() ?? '',
+                                ),
+                              ),
+                            );
+                          },
                   ),
                   ListTile(
                     leading: CircleAvatar(
@@ -293,6 +314,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         },
       ),
       ProfileScreen(
+        themeMode: widget.themeMode,
+        onThemeModeChanged: widget.onThemeModeChanged,
         isDark: widget.isDark,
         onToggleTheme: widget.onToggleTheme,
         onLogout: widget.onLogout,
@@ -305,8 +328,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       body: IndexedStack(index: _currentIndex, children: screens),
       floatingActionButton: FloatingActionButton(
         onPressed: _openQuickActions,
-        backgroundColor: AppTheme.emerald,
-        foregroundColor: Colors.white,
+        backgroundColor: Theme.of(context).colorScheme.primary,
+        foregroundColor: Theme.of(context).colorScheme.onPrimary,
         shape: const CircleBorder(),
         elevation: 4,
         child: const Icon(Icons.add_rounded, size: 30),
@@ -385,7 +408,8 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppTheme.emerald : Colors.grey;
+    final scheme = Theme.of(context).colorScheme;
+    final color = selected ? scheme.primary : scheme.onSurfaceVariant;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(14),

@@ -61,8 +61,8 @@ class ParentTrackingSocket {
       _connecting = false;
       _subscription = socket.listen(
         _handleMessage,
-        onDone: () => _scheduleReconnect(generation),
-        onError: (Object _) => _scheduleReconnect(generation),
+        onDone: () => _handleSocketEnd(generation, socket),
+        onError: (Object _) => _handleSocketEnd(generation, socket),
         cancelOnError: true,
       );
     } catch (_) {
@@ -87,6 +87,21 @@ class ParentTrackingSocket {
     } on FormatException {
       // Ignore malformed frames and keep the authenticated connection alive.
     }
+  }
+
+  void _handleSocketEnd(int generation, WebSocket socket) {
+    if (!_started || generation != _generation) return;
+    if (socket.closeCode == 4001) {
+      _started = false;
+      _generation++;
+      _reconnectTimer?.cancel();
+      _reconnectTimer = null;
+      _socket = null;
+      _subscription = null;
+      ApiService.onSessionExpired?.call();
+      return;
+    }
+    _scheduleReconnect(generation);
   }
 
   void _scheduleReconnect(int generation) {

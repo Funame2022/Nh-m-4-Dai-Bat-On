@@ -11,4 +11,10 @@ void main() {
     expect(options.messagingSenderId, isNotEmpty);
     expect(NotificationService.instance.isConfigured, isTrue);
   });
+
+  test('mở đúng thông báo từ ID trong payload FCM hoặc inbox', () {
+    expect(notificationIdFromData({'id': 18}), 18);
+    expect(notificationIdFromData({'nguonId': '27'}), 27);
+    expect(notificationIdFromData({'nguonId': '-1'}), isNull);
+  });
 }

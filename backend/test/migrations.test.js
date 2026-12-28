@@ -309,6 +309,58 @@ test('migration chặn email trùng sau khi chuẩn hóa và tạo unique index 
   );
 });
 
+test('bucket tài liệu nhân sự là private và giới hạn đúng định dạng/dung lượng', () => {
+  const migration = fs.readFileSync(
+    path.resolve(__dirname, '../migrations/037_private_staff_credentials_bucket.sql'),
+    'utf8',
+  );
+  assert.match(migration, /staff-credentials/);
+  assert.match(migration, /public = FALSE|public,\s*FALSE/);
+  assert.match(migration, /10485760/);
+  assert.match(migration, /application\/pdf/);
+  assert.match(migration, /image\/heic/);
+});
+
+test('migration hồ sơ tài liệu tài xế có trạng thái, lịch sử, giới hạn dung lượng và RLS', () => {
+  const migration = fs.readFileSync(
+    path.resolve(__dirname, '../migrations/036_driver_profile_documents.sql'),
+    'utf8',
+  );
+  const schema = fs.readFileSync(
+    path.resolve(__dirname, '../schema.sql'),
+    'utf8',
+  );
+
+  for (const sql of [migration, schema]) {
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS tai_xe_ho_so_tai_lieu/);
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS tai_xe_ho_so_tai_lieu_lich_su/);
+    assert.match(sql, /CCCD_TREN[\s\S]*GPLX_TREN/);
+    assert.match(sql, /kich_thuoc BIGINT[\s\S]*10485760/);
+    assert.match(sql, /trang_thai_ho_so/);
+  }
+  assert.match(migration, /ENABLE ROW LEVEL SECURITY/);
+  assert.match(migration, /REVOKE ALL PRIVILEGES[\s\S]*FROM anon, authenticated/);
+});
+
+test('migration đồng bộ hồ sơ nhân sự giữ đầy đủ CCCD, liên hệ khẩn cấp và tài liệu', () => {
+  const migration = fs.readFileSync(
+    path.resolve(__dirname, '../migrations/035_staff_profile_reconciliation.sql'),
+    'utf8',
+  );
+  const schema = fs.readFileSync(
+    path.resolve(__dirname, '../schema.sql'),
+    'utf8',
+  );
+
+  for (const sql of [migration, schema]) {
+    assert.match(sql, /ma_cccd/);
+    assert.match(sql, /nguoi_lien_he_khan_cap/);
+    assert.match(sql, /anh_chan_dung_path/);
+  }
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS gplx_truoc_path TEXT/);
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS chung_chi_so_cuu_path TEXT/);
+});
+
 test('migration chặn học sinh có nhiều phụ huynh và thêm metadata GPS', () => {
   const migration = fs.readFileSync(
     path.resolve(__dirname, '../migrations/011_parent_student_unique_and_gps_precision.sql'),

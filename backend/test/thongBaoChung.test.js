@@ -62,7 +62,12 @@ beforeEach(() => {
 });
 
 function token(id, vaiTro) {
-  return jwt.sign({ id, vaiTro }, process.env.JWT_SECRET, { expiresIn: '1h' });
+  return jwt.sign({
+    id,
+    vaiTro,
+    authVersion: 0,
+    sid: '11111111-1111-4111-8111-111111111111',
+  }, process.env.JWT_SECRET, { expiresIn: '1h' });
 }
 
 async function goi(duongDan, { method = 'GET', id = 10, vaiTro = 'PHU_HUYNH', body } = {}) {
@@ -138,6 +143,7 @@ test('cài đặt sự kiện chỉ nhận loại thuộc vai trò', async () =>
   assert.equal(hopLe.status, 200);
   assert.deepEqual(hopLe.body.preferences, {
     TRIP_STARTED: true,
+    BUS_NEAR_STOP: true,
     STUDENT_BOARDED: true,
     STUDENT_DROPPED_OFF: true,
     TRIP_COMPLETED: true,

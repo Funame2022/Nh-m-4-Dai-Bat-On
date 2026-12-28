@@ -31,6 +31,7 @@ require.cache[duongDanDb] = {
 
 const {
   ganKenhGiamSat,
+  dongPhienNguoiDung,
   phatCapNhatGps,
 } = require('../src/giamSatSocket');
 const { taoOutbox } = require('../src/thongBaoHeThong');
@@ -58,7 +59,12 @@ beforeEach(() => {
 });
 
 function token(id, vaiTro) {
-  return jwt.sign({ id, vaiTro, authVersion: 0 }, process.env.JWT_SECRET, {
+  return jwt.sign({
+    id,
+    vaiTro,
+    authVersion: 0,
+    sid: '11111111-1111-4111-8111-111111111111',
+  }, process.env.JWT_SECRET, {
     expiresIn: '1h',
   });
 }
@@ -169,4 +175,26 @@ test('kênh hộp thư không nhận GPS của chuyến', async () => {
   });
   assert.equal(await khongNhan, true);
   socket.close();
+});
+
+test('thu hồi theo user cũng đóng WebSocket của JWT cũ chưa có sid', async () => {
+  const legacyToken = jwt.sign(
+    { id: 91, vaiTro: 'PHU_HUYNH', authVersion: 0 },
+    process.env.JWT_SECRET,
+    { expiresIn: '1h' },
+  );
+  const legacySocket = moSocket('/api/thong-bao/ws', legacyToken);
+  const legacyConnected = docTin(legacySocket);
+  await choMo(legacySocket);
+  assert.deepEqual(await legacyConnected, { type: 'connected' });
+
+  const userKhac = await ketNoi(92);
+  const biDong = new Promise((resolve) => {
+    legacySocket.once('close', (code) => resolve(code));
+  });
+  dongPhienNguoiDung(91);
+
+  assert.equal(await biDong, 4001);
+  assert.equal(userKhac.readyState, WebSocket.OPEN);
+  userKhac.close();
 });

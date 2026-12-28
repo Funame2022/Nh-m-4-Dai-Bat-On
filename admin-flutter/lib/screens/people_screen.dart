@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../services/api_service.dart';
 import 'account_detail_screen.dart';
@@ -133,16 +133,18 @@ class _ParentTabState extends State<_ParentTab> {
             child: FutureBuilder<List<dynamic>>(
               future: _future,
               builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting)
+                if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator());
-                if (snapshot.hasError)
+                }
+                if (snapshot.hasError) {
                   return ErrorState(error: snapshot.error!, onRetry: _reload);
+                }
                 final items = snapshot.data!;
                 if (items.isEmpty) {
                   return RefreshIndicator(
                     onRefresh: () {
                       _reload();
-                      return finishRefresh(_future);
+                      return finishRefresh(context, _future);
                     },
                     child: emptyScrollableState('Không có phụ huynh'),
                   );
@@ -150,7 +152,7 @@ class _ParentTabState extends State<_ParentTab> {
                 return RefreshIndicator(
                   onRefresh: () {
                     _reload();
-                    return finishRefresh(_future);
+                    return finishRefresh(context, _future);
                   },
                   child: ListView.builder(
                     physics: const AlwaysScrollableScrollPhysics(),
@@ -244,6 +246,9 @@ class _ParentFormDialogState extends State<_ParentFormDialog> {
   late final TextEditingController _name;
   late final TextEditingController _phone;
   late final Set<int> _selected;
+  String? _emailError;
+  String? _passwordError;
+  String? _nameError;
 
   @override
   void initState() {
@@ -271,10 +276,16 @@ class _ParentFormDialogState extends State<_ParentFormDialog> {
   }
 
   void _submit() {
-    if (_name.text.trim().isEmpty ||
-        (widget.item == null &&
-            (_email.text.trim().isEmpty || _password.text.isEmpty))) {
-      showError(context, 'Nhập đủ email, mật khẩu và họ tên');
+    setState(() {
+      _nameError = _name.text.trim().isEmpty ? 'Nhập họ tên.' : null;
+      _emailError = widget.item == null && _email.text.trim().isEmpty
+          ? 'Nhập email.'
+          : null;
+      _passwordError = widget.item == null && _password.text.isEmpty
+          ? 'Nhập mật khẩu.'
+          : null;
+    });
+    if (_nameError != null || _emailError != null || _passwordError != null) {
       return;
     }
     Navigator.pop(context, {
@@ -296,7 +307,8 @@ class _ParentFormDialogState extends State<_ParentFormDialog> {
   Widget build(BuildContext context) {
     final item = widget.item;
     final currentParentId = item == null ? null : intOf(item, 'id');
-    final sortedStudents = List<dynamic>.from(widget.students)..sort((a, b) {
+    final sortedStudents = List<dynamic>.from(widget.students)
+      ..sort((a, b) {
         final studentA = a as Map<String, dynamic>;
         final studentB = b as Map<String, dynamic>;
         final aOwner = _ownerId(studentA);
@@ -317,19 +329,39 @@ class _ParentFormDialogState extends State<_ParentFormDialog> {
               if (item == null)
                 TextField(
                   controller: _email,
-                  decoration: const InputDecoration(labelText: 'Email'),
+                  onChanged: (_) {
+                    if (_emailError != null) {
+                      setState(() => _emailError = null);
+                    }
+                  },
+                  decoration: InputDecoration(
+                    labelText: 'Email',
+                    errorText: _emailError,
+                  ),
                 ),
               if (item == null)
                 TextField(
                   controller: _password,
                   obscureText: true,
-                  decoration: const InputDecoration(
+                  onChanged: (_) {
+                    if (_passwordError != null) {
+                      setState(() => _passwordError = null);
+                    }
+                  },
+                  decoration: InputDecoration(
                     labelText: 'Mật khẩu (8-72 ký tự)',
+                    errorText: _passwordError,
                   ),
                 ),
               TextField(
                 controller: _name,
-                decoration: const InputDecoration(labelText: 'Họ tên'),
+                onChanged: (_) {
+                  if (_nameError != null) setState(() => _nameError = null);
+                },
+                decoration: InputDecoration(
+                  labelText: 'Họ tên',
+                  errorText: _nameError,
+                ),
               ),
               TextField(
                 controller: _phone,
@@ -351,8 +383,8 @@ class _ParentFormDialogState extends State<_ParentFormDialog> {
                           final student = e as Map<String, dynamic>;
                           final id = student['id'] as int;
                           final ownerId = _ownerId(student);
-                          final locked = ownerId != null &&
-                              ownerId != currentParentId;
+                          final locked =
+                              ownerId != null && ownerId != currentParentId;
                           final ownerName = textOf(
                             student,
                             'phu_huynh_ho_ten',
@@ -373,12 +405,12 @@ class _ParentFormDialogState extends State<_ParentFormDialog> {
                             onChanged: locked
                                 ? null
                                 : (checked) => setState(() {
-                                      if (checked == true) {
-                                        _selected.add(id);
-                                      } else {
-                                        _selected.remove(id);
-                                      }
-                                    }),
+                                    if (checked == true) {
+                                      _selected.add(id);
+                                    } else {
+                                      _selected.remove(id);
+                                    }
+                                  }),
                           );
                         }).toList(),
                       ),
@@ -465,16 +497,18 @@ class _StudentTabState extends State<_StudentTab> {
       body: FutureBuilder<List<dynamic>>(
         future: _future,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting)
+          if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
-          if (snapshot.hasError)
+          }
+          if (snapshot.hasError) {
             return ErrorState(error: snapshot.error!, onRetry: _reload);
+          }
           final items = snapshot.data!;
           if (items.isEmpty) {
             return RefreshIndicator(
               onRefresh: () {
                 _reload();
-                return finishRefresh(_future);
+                return finishRefresh(context, _future);
               },
               child: emptyScrollableState('Chưa có học sinh'),
             );
@@ -482,7 +516,7 @@ class _StudentTabState extends State<_StudentTab> {
           return RefreshIndicator(
             onRefresh: () {
               _reload();
-              return finishRefresh(_future);
+              return finishRefresh(context, _future);
             },
             child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
@@ -521,6 +555,9 @@ class _StudentFormDialogState extends State<_StudentFormDialog> {
   final _maHs = TextEditingController();
   final _hoTen = TextEditingController();
   int? _lopId;
+  String? _studentIdError;
+  String? _nameError;
+  String? _classError;
 
   @override
   void initState() {
@@ -536,10 +573,12 @@ class _StudentFormDialogState extends State<_StudentFormDialog> {
   }
 
   void _submit() {
-    if (_maHs.text.trim().isEmpty ||
-        _hoTen.text.trim().isEmpty ||
-        _lopId == null) {
-      showError(context, 'Nhập mã, họ tên và chọn lớp');
+    setState(() {
+      _studentIdError = _maHs.text.trim().isEmpty ? 'Nhập mã học sinh.' : null;
+      _nameError = _hoTen.text.trim().isEmpty ? 'Nhập họ tên.' : null;
+      _classError = _lopId == null ? 'Chọn lớp.' : null;
+    });
+    if (_studentIdError != null || _nameError != null || _classError != null) {
       return;
     }
     Navigator.pop(context, {
@@ -559,16 +598,33 @@ class _StudentFormDialogState extends State<_StudentFormDialog> {
           children: [
             TextField(
               controller: _maHs,
-              decoration: const InputDecoration(labelText: 'Mã học sinh'),
+              onChanged: (_) {
+                if (_studentIdError != null) {
+                  setState(() => _studentIdError = null);
+                }
+              },
+              decoration: InputDecoration(
+                labelText: 'Mã học sinh',
+                errorText: _studentIdError,
+              ),
             ),
             TextField(
               controller: _hoTen,
-              decoration: const InputDecoration(labelText: 'Họ tên'),
+              onChanged: (_) {
+                if (_nameError != null) setState(() => _nameError = null);
+              },
+              decoration: InputDecoration(
+                labelText: 'Họ tên',
+                errorText: _nameError,
+              ),
             ),
             DropdownButtonFormField<int>(
               initialValue: _lopId,
               isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Lớp'),
+              decoration: InputDecoration(
+                labelText: 'Lớp',
+                errorText: _classError,
+              ),
               items: widget.classes.map((e) {
                 final item = e as Map<String, dynamic>;
                 return DropdownMenuItem<int>(
@@ -580,7 +636,10 @@ class _StudentFormDialogState extends State<_StudentFormDialog> {
                   ),
                 );
               }).toList(),
-              onChanged: (v) => setState(() => _lopId = v),
+              onChanged: (v) => setState(() {
+                _lopId = v;
+                _classError = null;
+              }),
             ),
           ],
         ),

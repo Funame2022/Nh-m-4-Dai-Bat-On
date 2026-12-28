@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ui_effects.dart';
 
 /// Màn hình Nhắn tin một chiều tới bảo mẫu (ghi chú cho chuyến hôm nay) — yêu cầu Đề 7
 class NoteBaoMauScreen extends StatefulWidget {
@@ -20,32 +23,60 @@ class NoteBaoMauScreen extends StatefulWidget {
   State<NoteBaoMauScreen> createState() => _NoteBaoMauScreenState();
 }
 
-class _NoteBaoMauScreenState extends State<NoteBaoMauScreen> {
+class _NoteBaoMauScreenState extends State<NoteBaoMauScreen>
+    with WidgetsBindingObserver {
   final _formKey = GlobalKey<FormState>();
   final _noteController = TextEditingController();
   List<Map<String, String>> _notes = [];
   bool _loading = true;
   bool _sending = false;
+  bool _refreshing = false;
+  String? _loadError;
+  Timer? _retryTimer;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadNotes();
+    _retryTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      _loadNotes();
+    });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _retryTimer?.cancel();
     _noteController.dispose();
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _loadNotes();
+  }
+
   Future<void> _loadNotes() async {
-    final data = await ApiService.getNotesForChild(widget.hocSinhId);
-    if (!mounted) return;
-    setState(() {
-      _notes = data;
-      _loading = false;
-    });
+    if (_refreshing) return;
+    _refreshing = true;
+    try {
+      final data = await ApiService.getNotesForChild(widget.hocSinhId);
+      if (!mounted) return;
+      setState(() {
+        _notes = data;
+        _loadError = null;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = error.toString();
+        _loading = false;
+      });
+    } finally {
+      _refreshing = false;
+    }
   }
 
   Future<void> _sendNote() async {
@@ -53,28 +84,30 @@ class _NoteBaoMauScreenState extends State<NoteBaoMauScreen> {
     setState(() => _sending = true);
 
     final text = _noteController.text.trim();
-    final synced = await ApiService.addNoteForChild(
-      widget.hocSinhId,
-      text,
-      widget.tenTuyen != null ? 'Bảo mẫu (${widget.tenTuyen})' : 'Bảo mẫu xe',
-    );
-    if (!mounted) return;
-    _noteController.clear();
-    setState(() => _sending = false);
-    await _loadNotes();
-    if (!mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          synced
-              ? 'Đã gửi ghi chú tới bảo mẫu trên hệ thống!'
-              : 'Đã lưu ghi chú cho chuyến hôm nay',
+    try {
+      final synced = await ApiService.addNoteForChild(
+        widget.hocSinhId,
+        text,
+        widget.tenTuyen != null ? 'Bảo mẫu (${widget.tenTuyen})' : 'Bảo mẫu xe',
+      );
+      if (!mounted) return;
+      _noteController.clear();
+      await _loadNotes();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            synced ? 'Đã gửi ghi chú tới bảo mẫu trên hệ thống!' : 'Đã lưu trên thiết bị; ứng dụng sẽ tự gửi lại khi kết nối được khôi phục.',
+          ),
+          backgroundColor: AppTheme.emerald,
+          behavior: SnackBarBehavior.floating,
         ),
-        backgroundColor: AppTheme.emerald,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+      );
+    } catch (error) {
+      if (mounted) showAppError(context, error);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 
   Future<void> _confirmDelete(int index) async {
@@ -98,9 +131,17 @@ class _NoteBaoMauScreenState extends State<NoteBaoMauScreen> {
     );
     if (ok != true || !mounted) return;
     final removed = _notes[index];
-    await ApiService.deleteNoteForChild(widget.hocSinhId, index);
-    if (!mounted) return;
-    setState(() => _notes.removeAt(index));
+    try {
+      await ApiService.deleteNoteForChild(
+        widget.hocSinhId,
+        Map<String, String>.from(removed),
+      );
+      if (!mounted) return;
+      setState(() => _notes.removeAt(index));
+    } catch (error) {
+      if (mounted) showAppError(context, error);
+      return;
+    }
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -109,12 +150,16 @@ class _NoteBaoMauScreenState extends State<NoteBaoMauScreen> {
         action: SnackBarAction(
           label: 'Hoàn tác',
           onPressed: () async {
-            await ApiService.addNoteForChild(
-              widget.hocSinhId,
-              removed['noiDung'] ?? '',
-              removed['nguoiNhan'] ?? 'Bảo mẫu',
-            );
-            if (mounted) _loadNotes();
+            try {
+              await ApiService.addNoteForChild(
+                widget.hocSinhId,
+                removed['noiDung'] ?? '',
+                removed['nguoiNhan'] ?? 'Bảo mẫu',
+              );
+              if (mounted) _loadNotes();
+            } catch (error) {
+              if (mounted) showAppError(context, error);
+            }
           },
         ),
       ),
@@ -246,6 +291,22 @@ class _NoteBaoMauScreenState extends State<NoteBaoMauScreen> {
                   child: Center(child: CircularProgressIndicator()),
                 ),
               )
+            else if (_loadError != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    children: [
+                      Text(_loadError!, textAlign: TextAlign.center),
+                      const SizedBox(height: 10),
+                      OutlinedButton(
+                        onPressed: _loadNotes,
+                        child: const Text('Thử tải lại'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
             else if (_notes.isEmpty)
               SliverToBoxAdapter(
                 child: Padding(
@@ -292,6 +353,17 @@ class _NoteBaoMauScreenState extends State<NoteBaoMauScreen> {
                               '${note['nguoiNhan'] ?? ''} · ${_formatTime(note['thoiGian'] ?? '')}',
                               style: const TextStyle(fontSize: 12),
                             ),
+                            if (!isSynced &&
+                                (note['syncError'] ?? '').isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                note['syncError']!,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: scheme.error,
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 4),
                             Container(
                               padding: const EdgeInsets.symmetric(

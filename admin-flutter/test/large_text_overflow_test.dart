@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:buscare_admin/screens/admin_shell.dart';
 import 'package:buscare_admin/screens/login_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -98,9 +98,8 @@ Future<void> _pumpLargeText(
   await tester.pumpWidget(
     MaterialApp(
       builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(
-          context,
-        ).copyWith(textScaler: TextScaler.linear(scale)),
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(scale)),
         child: child!,
       ),
       home: home,
@@ -131,8 +130,8 @@ void main() {
       await _pumpLargeText(
         tester,
         AdminShell(
-          isDark: false,
-          onToggleTheme: () {},
+          themeMode: ThemeMode.system,
+          onThemeModeChanged: (_) async {},
           onLogout: () async {},
         ),
         size: const Size(338, 720),
@@ -148,8 +147,8 @@ void main() {
       await _pumpLargeText(
         tester,
         AdminShell(
-          isDark: false,
-          onToggleTheme: () {},
+          themeMode: ThemeMode.system,
+          onThemeModeChanged: (_) async {},
           onLogout: () async {},
         ),
         size: const Size(338, 720),
@@ -168,8 +167,8 @@ void main() {
       await _pumpLargeText(
         tester,
         AdminShell(
-          isDark: false,
-          onToggleTheme: () {},
+          themeMode: ThemeMode.system,
+          onThemeModeChanged: (_) async {},
           onLogout: () async {},
         ),
         size: const Size(338, 720),
@@ -195,8 +194,8 @@ void main() {
       await _pumpLargeText(
         tester,
         AdminShell(
-          isDark: false,
-          onToggleTheme: () {},
+          themeMode: ThemeMode.system,
+          onThemeModeChanged: (_) async {},
           onLogout: () async {},
         ),
         size: const Size(338, 720),
@@ -220,8 +219,8 @@ void main() {
       await _pumpLargeText(
         tester,
         AdminShell(
-          isDark: false,
-          onToggleTheme: () {},
+          themeMode: ThemeMode.system,
+          onThemeModeChanged: (_) async {},
           onLogout: () async {},
         ),
         size: const Size(320, 640),

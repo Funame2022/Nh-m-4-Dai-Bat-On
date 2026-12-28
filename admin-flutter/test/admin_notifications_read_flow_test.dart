@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:buscare_admin/screens/admin_notifications_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -79,6 +79,60 @@ void main() {
       expect(markOneRequests, 1);
       expect(find.text('Chi tiết thông báo'), findsOneWidget);
       expect(find.byIcon(Icons.circle), findsNothing);
+      expect(tester.takeException(), isNull);
+    }, () => client);
+  });
+
+  testWidgets('deep link tải thông báo cũ không nằm trong 50 mục gần nhất', (
+    tester,
+  ) async {
+    var directRequestCount = 0;
+    var markReadCount = 0;
+    final client = MockClient((request) async {
+      if (request.method == 'GET' && request.url.path == '/api/thong-bao') {
+        return _json({
+          'notifications': [
+            {
+              'id': 51,
+              'tieu_de': 'Thông báo gần đây',
+              'noi_dung': 'Nội dung mới.',
+              'tao_luc': '2026-12-16T03:00:00.000Z',
+              'da_doc_luc': '2026-12-16T03:10:00.000Z',
+            },
+          ],
+          'unreadCount': 1,
+        });
+      }
+      if (request.method == 'GET' && request.url.path == '/api/thong-bao/1') {
+        directRequestCount++;
+        return _json({
+          'id': 1,
+          'tieu_de': 'Thông báo cũ',
+          'noi_dung': 'Nội dung của thông báo cũ.',
+          'tao_luc': '2026-12-01T03:00:00.000Z',
+          'da_doc_luc': null,
+        });
+      }
+      if (request.method == 'PATCH' &&
+          request.url.path == '/api/thong-bao/1/doc') {
+        markReadCount++;
+        return _json({'id': 1, 'da_doc_luc': '2026-12-16T03:10:00.000Z'});
+      }
+      return _json([]);
+    });
+    addTearDown(client.close);
+
+    await http.runWithClient(() async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AdminNotificationsScreen(initialNotificationId: 1),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(directRequestCount, 1);
+      expect(markReadCount, 1);
+      expect(find.text('Chi tiết thông báo'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }, () => client);
   });

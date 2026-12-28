@@ -5,11 +5,17 @@ const LOI_FID_VINH_VIEN = new Set([
   'messaging/invalid-registration-token',
   'messaging/invalid-recipient',
   'UNREGISTERED',
+  'NotRegistered',
+  'NOT_REGISTERED',
+  'InvalidRegistration',
+  'MismatchSenderId',
 ]);
 
 function laLoiVinhVien(error) {
-  const code = String(error?.code || error?.errorInfo?.code || '');
-  return LOI_FID_VINH_VIEN.has(code);
+  const code = String(error?.code || error?.errorInfo?.code || '').trim();
+  if (LOI_FID_VINH_VIEN.has(code)) return true;
+  const message = String(error?.message || '').trim();
+  return LOI_FID_VINH_VIEN.has(message) || /\b(NotRegistered|UNREGISTERED)\b/i.test(message);
 }
 
 function tinhThoiGianCho(soLanThu) {

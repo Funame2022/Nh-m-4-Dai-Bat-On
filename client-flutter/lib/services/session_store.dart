@@ -4,14 +4,9 @@ import 'token_storage.dart';
 
 class RememberedAccount {
   final String email;
-  final String password;
   final String role;
 
-  const RememberedAccount({
-    required this.email,
-    required this.password,
-    required this.role,
-  });
+  const RememberedAccount({required this.email, required this.role});
 }
 
 class SessionStore {
@@ -26,20 +21,19 @@ class SessionStore {
 
   Future<void> saveRemembered({
     required String email,
-    required String password,
     required String role,
   }) async {
     await secure.write(emailKey, email);
-    await secure.write(passwordKey, password);
     await secure.write(roleKey, role);
+    await secure.delete(passwordKey);
   }
 
   Future<RememberedAccount?> readRemembered() async {
+    await secure.delete(passwordKey);
     final email = await secure.read(emailKey);
     if (email == null || email.isEmpty) return null;
     return RememberedAccount(
       email: email,
-      password: await secure.read(passwordKey) ?? '',
       role: await secure.read(roleKey) ?? '',
     );
   }

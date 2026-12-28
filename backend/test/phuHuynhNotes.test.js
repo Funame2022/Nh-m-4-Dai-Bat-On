@@ -144,7 +144,12 @@ beforeEach(() => {
 async function call(path, { method = 'GET', body } = {}) {
   const headers = {
     Authorization: `Bearer ${jwt.sign(
-      { id: 10, vaiTro: 'PHU_HUYNH' },
+      {
+        id: 10,
+        vaiTro: 'PHU_HUYNH',
+        authVersion: 0,
+        sid: '11111111-1111-4111-8111-111111111111',
+      },
       process.env.JWT_SECRET,
     )}`,
   };

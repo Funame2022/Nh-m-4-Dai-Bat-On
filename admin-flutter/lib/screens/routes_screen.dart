@@ -1,10 +1,11 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../services/api_service.dart';
 import '../widgets/scheduled_time_field.dart';
 import '../widgets/stop_map_picker.dart';
+import '../widgets/route_stops_map_screen.dart';
+import '../widgets/trip_date_field.dart';
 import 'common.dart';
-import 'fleet_screen.dart' show InputField, showInputDialog;
 
 List<dynamic> _uniqueById(List<dynamic> items) {
   final ids = <int>{};
@@ -112,16 +113,18 @@ class _RoutesScreenState extends State<RoutesScreen> {
       body: FutureBuilder<List<dynamic>>(
         future: _future,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting)
+          if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
-          if (snapshot.hasError)
+          }
+          if (snapshot.hasError) {
             return ErrorState(error: snapshot.error!, onRetry: _reload);
+          }
           final items = snapshot.data!;
           if (items.isEmpty) {
             return RefreshIndicator(
               onRefresh: () {
                 _reload();
-                return finishRefresh(_future);
+                return finishRefresh(context, _future);
               },
               child: emptyScrollableState('Chưa có tuyến'),
             );
@@ -129,7 +132,7 @@ class _RoutesScreenState extends State<RoutesScreen> {
           return RefreshIndicator(
             onRefresh: () {
               _reload();
-              return finishRefresh(_future);
+              return finishRefresh(context, _future);
             },
             child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
@@ -194,6 +197,9 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
   int? _xeId;
   int? _taiXeId;
   int? _baoMauId;
+  String? _nameError;
+  String? _vehicleError;
+  String? _driverError;
 
   @override
   void initState() {
@@ -223,8 +229,12 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
   }
 
   void _submit() {
-    if (_ten.text.trim().isEmpty || _xeId == null || _taiXeId == null) {
-      showError(context, 'Nhập tên tuyến, chọn xe và tài xế');
+    setState(() {
+      _nameError = _ten.text.trim().isEmpty ? 'Nhập tên tuyến.' : null;
+      _vehicleError = _xeId == null ? 'Chọn xe.' : null;
+      _driverError = _taiXeId == null ? 'Chọn tài xế.' : null;
+    });
+    if (_nameError != null || _vehicleError != null || _driverError != null) {
       return;
     }
     Navigator.pop(context, {
@@ -245,13 +255,22 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
           children: [
             TextField(
               controller: _ten,
-              decoration: const InputDecoration(labelText: 'Tên tuyến'),
+              onChanged: (_) {
+                if (_nameError != null) setState(() => _nameError = null);
+              },
+              decoration: InputDecoration(
+                labelText: 'Tên tuyến',
+                errorText: _nameError,
+              ),
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<int>(
               initialValue: _xeId,
               isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Xe'),
+              decoration: InputDecoration(
+                labelText: 'Xe',
+                errorText: _vehicleError,
+              ),
               items: widget.xe.map((e) {
                 final item = e as Map<String, dynamic>;
                 return DropdownMenuItem<int>(
@@ -263,14 +282,18 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
                   ),
                 );
               }).toList(),
-              onChanged: (v) => setState(() => _xeId = v),
+              onChanged: (v) => setState(() {
+                _xeId = v;
+                _vehicleError = null;
+              }),
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<int>(
               initialValue: _taiXeId,
               isExpanded: true,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Tài xế đang hoạt động',
+                errorText: _driverError,
               ),
               items: widget.taiXe.map((e) {
                 final item = e as Map<String, dynamic>;
@@ -284,7 +307,10 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
                   ),
                 );
               }).toList(),
-              onChanged: (v) => setState(() => _taiXeId = v),
+              onChanged: (v) => setState(() {
+                _taiXeId = v;
+                _driverError = null;
+              }),
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<int?>(
@@ -342,12 +368,21 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   late Future<List<dynamic>> _stops;
   late Future<List<dynamic>> _roster;
   late Future<List<dynamic>> _trips;
+  Future<Map<String, dynamic>>? _routeDirectionsFuture;
   List<Map<String, dynamic>> _stopItems = [];
   String _stopDirection = 'DON_SANG';
   String _direction = 'DON_SANG';
-  String? _tripDay;
+  DateTime _tripDate = DateTime(
+    DateTime.now().year,
+    DateTime.now().month,
+    DateTime.now().day,
+  );
+  Map<String, dynamic>? _preview;
+  bool _loadingPreview = false;
+  bool _creatingTrip = false;
 
   int get _routeId => intOf(widget.route, 'id')!;
+  String get _tripDay => formatIsoDate(_tripDate);
 
   @override
   void initState() {
@@ -362,9 +397,33 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   }
 
   void _reload() {
+    _routeDirectionsFuture = null;
     _stops = _loadStops();
     _roster = ApiService.list('/api/quan-ly/dang-ky-tuyen?tuyenId=$_routeId');
     _trips = ApiService.tripsToday(_tripDay);
+    _loadingPreview = true;
+    _loadPreview(_tripDay, _direction);
+  }
+
+  Future<void> _loadPreview(String ngay, String chieu) async {
+    try {
+      final data = await ApiService.tripReadiness(
+        _routeId,
+        ngay: ngay,
+        chieu: chieu,
+      );
+      if (!mounted || ngay != _tripDay || chieu != _direction) return;
+      setState(() {
+        _preview = data;
+        _loadingPreview = false;
+      });
+    } catch (_) {
+      if (!mounted || ngay != _tripDay || chieu != _direction) return;
+      setState(() {
+        _preview = null;
+        _loadingPreview = false;
+      });
+    }
   }
 
   Future<List<dynamic>> _loadStops() async {
@@ -384,7 +443,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   Future<void> _refreshDetails() {
     setState(_reload);
-    return finishRefresh(Future.wait([_stops, _roster, _trips]));
+    return finishRefresh(context, Future.wait([_stops, _roster, _trips]));
   }
 
   Future<void> _addStop() async {
@@ -395,9 +454,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final nextOrder = _stopItems.isEmpty
         ? 1
         : (_stopItems
-                    .map((item) => intOf(item, 'thu_tu') ?? 0)
-                    .fold<int>(0, (a, b) => a > b ? a : b) +
-                1);
+                  .map((item) => intOf(item, 'thu_tu') ?? 0)
+                  .fold<int>(0, (a, b) => a > b ? a : b) +
+              1);
     final data = await showDialog<Map<String, String>>(
       context: context,
       builder: (_) => _AddStopDialog(
@@ -446,14 +505,28 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
   }
 
-  Future<void> _showRouteMap() async {
-    try {
-      final stops = await _stops;
-      if (!mounted) return;
-      await showRouteStopsMap(context, stops);
-    } catch (e) {
-      if (mounted) showError(context, e);
+  Future<Map<String, dynamic>> _loadRouteDirections({bool force = false}) {
+    if (force || _routeDirectionsFuture == null) {
+      _routeDirectionsFuture = ApiService.routeDirections(_routeId);
     }
+    return _routeDirectionsFuture!;
+  }
+
+  Future<void> _showRouteMap() async {
+    if (!mounted) return;
+    await showRouteStopsMap(
+      context,
+      routeId: _routeId,
+      routeName: textOf(widget.route, 'ten_tuyen'),
+      stopsFuture: _stops,
+      loadDirections: _loadRouteDirections,
+      reloadStops: () => ApiService.list(
+        '/api/quan-ly/tuyen/$_routeId/diem-dung?chieu=$_stopDirection',
+      ),
+      tripsFuture: _trips,
+      direction: _direction,
+      stopDirection: _stopDirection,
+    );
   }
 
   Future<void> _openAssign() async {
@@ -477,6 +550,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     int? hocSinhId;
     int? diemDungId = (stops.first as Map<String, dynamic>)['id'] as int;
     String direction = _direction;
+    String? assignmentError;
     if (!mounted) return;
     final ok = await showDialog<bool>(
       context: context,
@@ -502,7 +576,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                       ),
                     );
                   }).toList(),
-                  onChanged: (v) => setDialogState(() => hocSinhId = v),
+                  onChanged: (v) => setDialogState(() {
+                    hocSinhId = v;
+                    assignmentError = null;
+                  }),
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<int>(
@@ -520,7 +597,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                       ),
                     );
                   }).toList(),
-                  onChanged: (v) => setDialogState(() => diemDungId = v),
+                  onChanged: (v) => setDialogState(() {
+                    diemDungId = v;
+                    assignmentError = null;
+                  }),
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
@@ -539,6 +619,21 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                   onChanged: (v) =>
                       setDialogState(() => direction = v ?? 'DON_SANG'),
                 ),
+                if (assignmentError != null) ...[
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        assignmentError!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -550,7 +645,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             FilledButton(
               onPressed: () {
                 if (hocSinhId == null || diemDungId == null) {
-                  showError(context, 'Chọn học sinh và điểm dừng');
+                  setDialogState(
+                    () => assignmentError = 'Chọn học sinh và điểm dừng.',
+                  );
                   return;
                 }
                 _direction = direction;
@@ -582,33 +679,215 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
   }
 
+  void _setTripDate(DateTime date) {
+    final normalized = DateTime(date.year, date.month, date.day);
+    if (normalized == _tripDate) return;
+    setState(() {
+      _tripDate = normalized;
+      _reload();
+    });
+  }
+
+  Future<void> _pickTripDate() async {
+    final picked = await showTripDatePickerDialog(
+      context,
+      initialDate: _tripDate,
+    );
+    if (picked != null) _setTripDate(picked);
+  }
+
+  Future<void> _resolveTripStaffing(Map<String, dynamic> trip) async {
+    final tripId = intOf(trip, 'id');
+    if (tripId == null) return;
+    List<dynamic> results;
+    try {
+      results = await Future.wait([
+        ApiService.tripStaffingHistory(tripId),
+        ApiService.list('/api/quan-ly/bao-mau'),
+      ]);
+    } catch (error) {
+      if (mounted) showError(context, error);
+      return;
+    }
+    if (!mounted) return;
+    final history = results[0] as List<dynamic>;
+    final caregivers = (results[1] as List<dynamic>)
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .where((item) => boolOf(item, 'dang_hoat_dong', true))
+        .toList();
+    final latest = history.isEmpty
+        ? null
+        : Map<String, dynamic>.from(history.first as Map);
+    final reasonController = TextEditingController();
+    var mode = 'DRIVER_ONLY';
+    int? caregiverId;
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Xử lý nhân sự chuyến'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (latest?['trang_thai'] == 'PENDING') ...[
+                  const Text(
+                    'Báo cáo đang chờ xử lý',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(latest?['ly_do']?.toString() ?? ''),
+                  const SizedBox(height: 12),
+                ],
+                DropdownButton<String>(
+                  value: mode,
+                  isExpanded: true,
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'DRIVER_ONLY',
+                      child: Text('Duyệt tài xế tự vận hành'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'REPLACE',
+                      child: Text('Thay bảo mẫu cho chuyến này'),
+                    ),
+                  ],
+                  onChanged: (value) =>
+                      setDialogState(() => mode = value ?? 'DRIVER_ONLY'),
+                ),
+                if (mode == 'REPLACE') ...[
+                  const SizedBox(height: 8),
+                  DropdownButton<int?>(
+                    value: caregiverId,
+                    isExpanded: true,
+                    hint: const Text('Chọn bảo mẫu thay thế'),
+                    items: caregivers
+                        .map(
+                          (item) => DropdownMenuItem<int?>(
+                            value: intOf(item, 'id'),
+                            child: Text(
+                              textOf(item, 'ho_ten'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) =>
+                        setDialogState(() => caregiverId = value),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                TextField(
+                  controller: reasonController,
+                  minLines: 2,
+                  maxLines: 4,
+                  maxLength: 500,
+                  onChanged: (_) => setDialogState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Lý do quyết định (ít nhất 10 ký tự)',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed:
+                  reasonController.text.trim().length < 10 ||
+                      (mode == 'REPLACE' &&
+                          (caregiverId == null || caregivers.isEmpty))
+                  ? null
+                  : () => Navigator.pop(context, {
+                      'mode': mode,
+                      'baoMauId': caregiverId,
+                      'lyDo': reasonController.text.trim(),
+                    }),
+              child: const Text('Lưu quyết định'),
+            ),
+          ],
+        ),
+      ),
+    );
+    reasonController.dispose();
+    if (result == null || !mounted) return;
+    try {
+      await ApiService.resolveTripStaffing(
+        tripId,
+        mode: result['mode'] as String,
+        baoMauId: result['baoMauId'] as int?,
+        lyDo: result['lyDo'] as String,
+      );
+      if (!mounted) return;
+      showSuccess(context, 'Đã lưu quyết định nhân sự cho chuyến');
+      setState(_reload);
+    } catch (error) {
+      if (mounted) showError(context, error);
+    }
+  }
+
   Future<void> _createTrip() async {
-    final data = await showInputDialog(context, 'Tạo chuyến', const [
-      InputField('ngay', 'Ngày (YYYY-MM-DD, trống = hôm nay)'),
-    ]);
-    if (data == null) return;
-    final ngay = data['ngay']!.trim();
-    _tripDay = ngay.isEmpty ? null : ngay;
+    final picked = await showDialog<DateTime>(
+      context: context,
+      builder: (_) => _CreateTripDialog(
+        initialDate: _tripDate,
+        routeName: textOf(widget.route, 'ten_tuyen'),
+        direction: _direction,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final ngay = formatIsoDate(picked);
+    setState(() {
+      _tripDate = picked;
+      _creatingTrip = true;
+      _reload();
+    });
     try {
       await ApiService.request(
         'POST',
         '/api/quan-ly/chuyen-di',
-        body: {
-          'tuyenId': _routeId,
-          'ngay': ngay.isEmpty ? null : ngay,
-          'chieu': _direction,
-        },
+        body: {'tuyenId': _routeId, 'ngay': ngay, 'chieu': _direction},
       );
       if (!mounted) return;
+      setState(() {
+        _creatingTrip = false;
+        _reload();
+      });
       showSuccess(context, 'Đã tạo chuyến');
-      setState(_reload);
     } catch (e) {
       if (!mounted) return;
-      if (e is ApiException && e.statusCode == 409) {
-        setState(_reload);
-        return;
-      }
+      setState(() {
+        _creatingTrip = false;
+        _reload();
+      });
       showError(context, e);
+    }
+  }
+
+  Future<void> _finalizeTrip(Map<String, dynamic> trip) async {
+    final ok = await confirmAction(
+      context,
+      title: 'Chốt chuyến',
+      message:
+          'Lưu cố định thứ tự điểm dừng và danh sách học sinh của chuyến này. '
+          'Cấu hình chỉ được mở lại để chỉnh cho các chuyến sau khi chuyến hoàn tất.',
+    );
+    if (ok != true) return;
+    final id = intOf(trip, 'id');
+    if (id == null) return;
+    try {
+      await ApiService.finalizeTrip(id);
+      if (!mounted) return;
+      showSuccess(context, 'Đã chốt chuyến và khóa cấu hình');
+      setState(_reload);
+    } catch (e) {
+      if (mounted) showError(context, e);
     }
   }
 
@@ -658,7 +937,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final moved = _stopItems.removeAt(oldIndex);
     _stopItems.insert(newIndex, moved);
     setState(() {
-      _stopItems = _stopItems.asMap().entries
+      _stopItems = _stopItems
+          .asMap()
+          .entries
           .map((entry) => {...entry.value, 'thu_tu': entry.key + 1})
           .toList();
     });
@@ -764,151 +1045,153 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                         margin: const EdgeInsets.only(bottom: 8),
                         child: IntrinsicHeight(
                           child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            SizedBox(
-                              width: 30,
-                              child: Column(
-                                children: [
-                                  Container(
-                                    width: 12,
-                                    height: 12,
-                                    margin: const EdgeInsets.only(top: 18),
-                                    decoration: BoxDecoration(
-                                      color: index == 0
-                                          ? Theme.of(context)
-                                                .colorScheme
-                                                .primary
-                                          : Theme.of(context)
-                                                .colorScheme
-                                                .primaryContainer,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .primary,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SizedBox(
+                                width: 30,
+                                child: Column(
+                                  children: [
+                                    Container(
+                                      width: 12,
+                                      height: 12,
+                                      margin: const EdgeInsets.only(top: 18),
+                                      decoration: BoxDecoration(
+                                        color: index == 0
+                                            ? Theme.of(context)
+                                                  .colorScheme
+                                                  .primary
+                                            : Theme.of(context)
+                                                  .colorScheme
+                                                  .primaryContainer,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primary,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  Expanded(
-                                    child: Container(
-                                      width: 2,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .primary
-                                          .withValues(alpha: 0.35),
+                                    Expanded(
+                                      child: Container(
+                                        width: 2,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary
+                                            .withValues(alpha: 0.35),
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
-                            Expanded(
-                              child: Card(
-                                margin: EdgeInsets.zero,
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(20),
-                                  onTap: () => _openStopForm(stop: item),
-                                  child: Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      12,
-                                      10,
-                                      4,
-                                      10,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        CircleAvatar(
-                                          radius: 15,
-                                          child: Text(
-                                            '${index + 1}',
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w700,
+                              Expanded(
+                                child: Card(
+                                  margin: EdgeInsets.zero,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(20),
+                                    onTap: () => _openStopForm(stop: item),
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        12,
+                                        10,
+                                        4,
+                                        10,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          CircleAvatar(
+                                            radius: 15,
+                                            child: Text(
+                                              '${index + 1}',
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w700,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                textOf(item, 'ten'),
-                                                maxLines: 1,
-                                                overflow:
-                                                    TextOverflow.ellipsis,
-                                                style: Theme.of(context)
-                                                    .textTheme
-                                                    .titleSmall,
-                                              ),
-                                              const SizedBox(height: 3),
-                                              Text(
-                                                gio.isEmpty
-                                                    ? 'Chưa có giờ dự kiến'
-                                                    : 'Giờ dự kiến: $gio',
-                                                style: Theme.of(context)
-                                                    .textTheme
-                                                    .bodyMedium,
-                                              ),
-                                              Text(
-                                                nhanViTri,
-                                                maxLines: 2,
-                                                overflow:
-                                                    TextOverflow.ellipsis,
-                                                style: Theme.of(context)
-                                                    .textTheme
-                                                    .bodySmall,
-                                              ),
-                                            ],
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  textOf(item, 'ten'),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .titleSmall,
+                                                ),
+                                                const SizedBox(height: 3),
+                                                Text(
+                                                  gio.isEmpty
+                                                      ? 'Chưa có giờ dự kiến'
+                                                      : 'Giờ dự kiến: $gio',
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .bodyMedium,
+                                                ),
+                                                Text(
+                                                  nhanViTri,
+                                                  maxLines: 2,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .bodySmall,
+                                                ),
+                                              ],
+                                            ),
                                           ),
-                                        ),
-                                        IconButton(
-                                          tooltip: 'Sửa điểm dừng',
-                                          onPressed: () =>
-                                              _openStopForm(stop: item),
-                                          icon: const Icon(Icons.edit_outlined),
-                                        ),
-                                        ReorderableDragStartListener(
-                                          index: index,
-                                          child: const Padding(
-                                            padding: EdgeInsets.all(8),
-                                            child: Icon(Icons.drag_handle),
+                                          IconButton(
+                                            tooltip: 'Sửa điểm dừng',
+                                            onPressed: () =>
+                                                _openStopForm(stop: item),
+                                            icon: const Icon(
+                                              Icons.edit_outlined,
+                                            ),
                                           ),
-                                        ),
-                                        IconButton(
-                                          tooltip: 'Xóa điểm dừng',
-                                          icon: const Icon(
-                                            Icons.delete_outline,
+                                          ReorderableDragStartListener(
+                                            index: index,
+                                            child: const Padding(
+                                              padding: EdgeInsets.all(8),
+                                              child: Icon(Icons.drag_handle),
+                                            ),
                                           ),
-                                          onPressed: () async {
-                                            if (!await confirmAction(
-                                              context,
-                                              title: 'Xóa điểm dừng',
-                                              message: textOf(item, 'ten'),
-                                            )) {
-                                              return;
-                                            }
-                                            try {
-                                              await ApiService.request(
-                                                'DELETE',
-                                                '/api/quan-ly/tuyen/$_routeId/diem-dung/${item['id']}',
-                                              );
-                                              setState(_reload);
-                                            } catch (e) {
-                                              if (context.mounted) {
-                                                showError(context, e);
+                                          IconButton(
+                                            tooltip: 'Xóa điểm dừng',
+                                            icon: const Icon(
+                                              Icons.delete_outline,
+                                            ),
+                                            onPressed: () async {
+                                              if (!await confirmAction(
+                                                context,
+                                                title: 'Xóa điểm dừng',
+                                                message: textOf(item, 'ten'),
+                                              )) {
+                                                return;
                                               }
-                                            }
-                                          },
-                                        ),
-                                      ],
+                                              try {
+                                                await ApiService.request(
+                                                  'DELETE',
+                                                  '/api/quan-ly/tuyen/$_routeId/diem-dung/${item['id']}',
+                                                );
+                                                setState(_reload);
+                                              } catch (e) {
+                                                if (context.mounted) {
+                                                  showError(context, e);
+                                                }
+                                              }
+                                            },
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
                           ),
                         ),
                       );
@@ -964,7 +1247,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Danh sách phân công được khóa khi tuyến đang có chuyến chạy.',
+                    'Sau khi quản lý chốt chuyến, không thể đổi phân công, '
+                    'điểm dừng hoặc thứ tự cho tới khi chuyến hoàn tất.',
                     textAlign: TextAlign.start,
                   ),
                 ],
@@ -975,16 +1259,19 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           FutureBuilder<List<dynamic>>(
             future: _roster,
             builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting)
+              if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Center(child: CircularProgressIndicator());
-              if (snapshot.hasError)
+              }
+              if (snapshot.hasError) {
                 return ErrorState(
                   error: snapshot.error!,
                   onRetry: () => setState(_reload),
                 );
+              }
               final items = snapshot.data!;
-              if (items.isEmpty)
+              if (items.isEmpty) {
                 return const EmptyState(message: 'Chưa phân công học sinh');
+              }
               return Column(
                 children: items.map((e) {
                   final item = e as Map<String, dynamic>;
@@ -1002,8 +1289,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                             context,
                             title: 'Bỏ phân công',
                             message: textOf(item, 'ho_ten'),
-                          ))
+                          )) {
                             return;
+                          }
                           try {
                             await ApiService.request(
                               'DELETE',
@@ -1026,6 +1314,88 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     );
   }
 
+  String _directionLabel(String direction) =>
+      direction == 'TRA_CHIEU' ? 'Trả chiều' : 'Đón sáng';
+
+  String _tripStatusLabel(Map<String, dynamic>? trip) {
+    if (trip == null) return 'Chưa tạo';
+    if (trip['chot_luc'] != null) return 'Đã chốt';
+    switch (textOf(trip, 'trang_thai')) {
+      case 'CHUA_CHAY':
+        return 'Chưa chốt';
+      case 'DANG_CHAY':
+        return 'Đang chạy';
+      case 'HOAN_THANH':
+        return 'Hoàn thành';
+      default:
+        return textOf(trip, 'trang_thai');
+    }
+  }
+
+  Widget _tripCalendarHeader() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'Ngày trước',
+            onPressed: () =>
+                _setTripDate(_tripDate.subtract(const Duration(days: 1))),
+            icon: const Icon(Icons.chevron_left),
+          ),
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: _pickTripDate,
+              icon: const Icon(Icons.calendar_today_outlined),
+              label: Text(
+                formatVnDate(_tripDate),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Ngày sau',
+            onPressed: () =>
+                _setTripDate(_tripDate.add(const Duration(days: 1))),
+            icon: const Icon(Icons.chevron_right),
+          ),
+          TextButton(
+            onPressed: () {
+              final now = DateTime.now();
+              _setTripDate(DateTime(now.year, now.month, now.day));
+            },
+            child: const Text('Hôm nay'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _previewMessages(List<dynamic> items, Color color) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final raw in items)
+          if (raw is Map)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('• ', style: TextStyle(color: color)),
+                  Expanded(
+                    child: Text(
+                      raw['thongDiep']?.toString() ?? '',
+                      style: TextStyle(color: color),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
+
   Widget _tripTab() {
     return FutureBuilder<List<dynamic>>(
       future: _trips,
@@ -1039,68 +1409,268 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             onRetry: () => setState(_reload),
           );
         }
-        final chuyens = snapshot.data!.where((raw) {
+        final chuyens = (snapshot.data ?? []).where((raw) {
           final trip = raw as Map<String, dynamic>;
           return intOf(trip, 'tuyen_id') == _routeId &&
               textOf(trip, 'chieu') == _direction;
         }).toList();
-        final daCoChuyen = chuyens.isNotEmpty;
-        final chuyen = daCoChuyen
-            ? chuyens.first as Map<String, dynamic>
+        final chuyen = chuyens.isEmpty
+            ? null
+            : Map<String, dynamic>.from(chuyens.first as Map);
+        final daCoChuyen = chuyen != null;
+        final preview = _preview;
+        final coTheTao = preview?['coTheTao'] != false;
+        final lyDo = (preview?['lyDo'] as List?) ?? const [];
+        final canhBao = (preview?['canhBao'] as List?) ?? const [];
+        final thongTin = preview?['thongTin'] is Map
+            ? Map<String, dynamic>.from(
+                (preview?['thongTin'] as Map?) ?? const {},
+              )
             : null;
-        return Center(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  daCoChuyen ? Icons.directions_bus : Icons.today,
-                  size: 64,
-                  color: Colors.teal,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Chuyến ${_direction == 'DON_SANG' ? 'đón sáng' : 'trả chiều'} '
-                  'cho ${textOf(widget.route, 'ten_tuyen')}',
-                  textAlign: TextAlign.center,
-                ),
-                if (chuyen != null) ...[
-                  const SizedBox(height: 12),
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.event_available),
-                      title: Text(textOf(chuyen, 'trang_thai')),
-                      subtitle: Text(
-                        'Ngày ${textOf(chuyen, 'ngay')} • ${textOf(chuyen, 'chieu')}',
+        final colors = Theme.of(context).colorScheme;
+
+        return Column(
+          children: [
+            _tripCalendarHeader(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'DON_SANG', label: Text('Đón sáng')),
+                  ButtonSegment(value: 'TRA_CHIEU', label: Text('Trả chiều')),
+                ],
+                selected: {_direction},
+                onSelectionChanged: (selected) {
+                  if (selected.isEmpty) return;
+                  final next = selected.first;
+                  if (next == _direction) return;
+                  setState(() {
+                    _direction = next;
+                    _reload();
+                  });
+                },
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Chuyến ${_directionLabel(_direction)} cho '
+                      '${textOf(widget.route, 'ten_tuyen')}',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 12),
+                    Card(
+                      child: ListTile(
+                        leading: Icon(
+                          daCoChuyen ? Icons.directions_bus : Icons.today,
+                        ),
+                        title: Text(
+                          daCoChuyen
+                              ? _tripStatusLabel(chuyen)
+                              : 'Chưa tạo chuyến',
+                        ),
+                        subtitle: Text(
+                          chuyen != null
+                              ? 'Ngày ${textOf(chuyen, 'ngay')} • '
+                                    '${_directionLabel(textOf(chuyen, 'chieu'))} • '
+                                    '${textOf(chuyen, 'trang_thai')}'
+                              : 'Chưa có chuyến cho ${formatVnDate(_tripDate)}.',
+                        ),
                       ),
                     ),
-                  ),
-                ] else ...[
-                  const SizedBox(height: 8),
-                  const Text('Chưa có chuyến cho ngày đang xem.'),
-                ],
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  initialValue: _direction,
-                  decoration: const InputDecoration(labelText: 'Chiều'),
-                  items: const [
-                    DropdownMenuItem(value: 'DON_SANG', child: Text('Đón sáng')),
-                    DropdownMenuItem(value: 'TRA_CHIEU', child: Text('Trả chiều')),
+                    if (chuyen != null) ...[
+                      const SizedBox(height: 8),
+                      if (chuyen['chot_luc'] == null &&
+                          textOf(chuyen, 'trang_thai') == 'CHUA_CHAY')
+                        FilledButton.icon(
+                          onPressed: () => _finalizeTrip(chuyen),
+                          icon: const Icon(Icons.lock_outline),
+                          label: const Text('Chốt chuyến và khóa cấu hình'),
+                        )
+                      else if (chuyen['chot_luc'] != null)
+                        const Text(
+                          'Chuyến đã chốt; cấu hình và phân công đang bị khóa.',
+                          textAlign: TextAlign.center,
+                        ),
+                      if (chuyen['chot_luc'] != null &&
+                          textOf(chuyen, 'trang_thai') == 'CHUA_CHAY')
+                        OutlinedButton.icon(
+                          onPressed: () => _resolveTripStaffing(chuyen),
+                          icon: const Icon(Icons.manage_accounts_outlined),
+                          label: const Text('Xử lý vắng / thay bảo mẫu'),
+                        ),
+                    ],
+                    const SizedBox(height: 12),
+                    if (!daCoChuyen && _loadingPreview)
+                      const LinearProgressIndicator()
+                    else if (!daCoChuyen && preview != null) ...[
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    coTheTao
+                                        ? Icons.fact_check_outlined
+                                        : Icons.warning_amber_rounded,
+                                    color: coTheTao
+                                        ? colors.primary
+                                        : colors.error,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      coTheTao
+                                          ? 'Sẵn sàng tạo chuyến'
+                                          : 'Chưa thể tạo chuyến',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (thongTin != null) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Xe ${textOf(thongTin, 'bienSo', '—')} • '
+                                  'Tài xế ${textOf(thongTin, 'tenTaiXe', '—')}',
+                                ),
+                                Text(
+                                  'Bảo mẫu ${textOf(thongTin, 'tenBaoMau', '—')} • '
+                                  '${thongTin['soDiemDung'] ?? 0} điểm dừng'
+                                  ' (${thongTin['soDiemDungCoToaDo'] ?? 0} có tọa độ) • '
+                                  '${thongTin['soHocSinh'] ?? 0} học sinh',
+                                ),
+                              ],
+                              _previewMessages(lyDo, colors.error),
+                              _previewMessages(canhBao, colors.tertiary),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    FilledButton.icon(
+                      onPressed: _creatingTrip || daCoChuyen || !coTheTao
+                          ? null
+                          : _createTrip,
+                      icon: _creatingTrip
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.add),
+                      label: Text(
+                        _creatingTrip ? 'Đang tạo chuyến...' : 'Tạo chuyến',
+                      ),
+                    ),
                   ],
-                  onChanged: (v) => setState(() => _direction = v ?? 'DON_SANG'),
                 ),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: daCoChuyen ? null : _createTrip,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Tạo chuyến'),
-                ),
-              ],
+              ),
             ),
-          ),
+          ],
         );
       },
+    );
+  }
+}
+
+class _CreateTripDialog extends StatefulWidget {
+  final DateTime initialDate;
+  final String routeName;
+  final String direction;
+
+  const _CreateTripDialog({
+    required this.initialDate,
+    required this.routeName,
+    required this.direction,
+  });
+
+  @override
+  State<_CreateTripDialog> createState() => _CreateTripDialogState();
+}
+
+class _CreateTripDialogState extends State<_CreateTripDialog> {
+  late final TextEditingController _dateController;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _dateController = TextEditingController(
+      text: formatVnDate(widget.initialDate),
+    );
+  }
+
+  @override
+  void dispose() {
+    _dateController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final parsed = parseVnDate(_dateController.text);
+    if (parsed == null) {
+      setState(() {
+        _error = 'Nhập ngày theo định dạng DD/MM/YYYY hợp lệ.';
+      });
+      return;
+    }
+    Navigator.pop(context, parsed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final direction = widget.direction == 'TRA_CHIEU'
+        ? 'Trả chiều'
+        : 'Đón sáng';
+    return AlertDialog(
+      title: const Text('Tạo chuyến'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '${widget.routeName} • $direction',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 12),
+            TripDateField(
+              controller: _dateController,
+              errorText: _error,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              onPicked: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Nhập DD/MM/YYYY hoặc chọn lịch ở biểu tượng bên phải.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Hủy'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Tạo chuyến')),
+      ],
     );
   }
 }
@@ -1129,6 +1699,8 @@ class _AddStopDialogState extends State<_AddStopDialog> {
   StopMapSelection? _selection;
   TimeOfDay? _gioDon;
   TimeOfDay? _gioTra;
+  String? _nameError;
+  String? _locationError;
 
   @override
   void initState() {
@@ -1177,30 +1749,47 @@ class _AddStopDialogState extends State<_AddStopDialog> {
   }
 
   Future<void> _pickOnMap() async {
-    final selected = await widget.pickLocation(
-      context,
-      initialLat: _selection?.position.latitude ??
-          double.tryParse(_stopText('vi_do')),
-      initialLng: _selection?.position.longitude ??
-          double.tryParse(_stopText('kinh_do')),
-    );
-    if (selected == null || !mounted) return;
-    setState(() => _selection = selected);
+    try {
+      final selected = await widget.pickLocation(
+        context,
+        initialLat:
+            _selection?.position.latitude ??
+            double.tryParse(_stopText('vi_do')),
+        initialLng:
+            _selection?.position.longitude ??
+            double.tryParse(_stopText('kinh_do')),
+      );
+      if (selected == null || !mounted) return;
+      setState(() {
+        _selection = selected;
+        _locationError = null;
+      });
+    } catch (error) {
+      if (mounted) showError(context, error);
+    }
   }
 
   void _submit() {
-    if (_name.text.trim().isEmpty) {
-      showError(context, 'Vui lòng nhập tên điểm dừng.');
-      return;
-    }
     final stop = widget.stop;
     final selection = _selection;
-    final viDo = selection?.position.latitude ??
-        double.tryParse(_stopText('vi_do'));
-    final kinhDo = selection?.position.longitude ??
-        double.tryParse(_stopText('kinh_do'));
-    if ((selection == null && stop == null) || viDo == null || kinhDo == null) {
-      showError(context, 'Vui lòng chọn vị trí trên bản đồ.');
+    final latitude =
+        selection?.position.latitude ?? double.tryParse(_stopText('vi_do'));
+    final longitude =
+        selection?.position.longitude ?? double.tryParse(_stopText('kinh_do'));
+    final nameError = _name.text.trim().isEmpty
+        ? 'Vui lòng nhập tên điểm dừng.'
+        : null;
+    final locationError =
+        (selection == null && stop == null) ||
+            latitude == null ||
+            longitude == null
+        ? 'Vui lòng chọn vị trí trên bản đồ.'
+        : null;
+    if (nameError != null || locationError != null) {
+      setState(() {
+        _nameError = nameError;
+        _locationError = locationError;
+      });
       return;
     }
     final placeId = selection?.placeId?.trim().isNotEmpty == true
@@ -1212,8 +1801,8 @@ class _AddStopDialogState extends State<_AddStopDialog> {
     final data = <String, String>{
       'thuTu': stop == null ? '' : (intOf(stop, 'thu_tu')?.toString() ?? ''),
       'ten': _name.text.trim(),
-      'viDo': viDo.toStringAsFixed(6),
-      'kinhDo': kinhDo.toStringAsFixed(6),
+      'viDo': latitude!.toStringAsFixed(6),
+      'kinhDo': longitude!.toStringAsFixed(6),
       'gioDon': _timeText(_gioDon),
       'gioTra': _timeText(_gioTra),
     };
@@ -1225,7 +1814,8 @@ class _AddStopDialogState extends State<_AddStopDialog> {
   @override
   Widget build(BuildContext context) {
     final stop = widget.stop;
-    final address = _selection?.displayText ??
+    final address =
+        _selection?.displayText ??
         (_stopText('dia_chi').isNotEmpty
             ? _stopText('dia_chi')
             : 'Chưa chọn vị trí trên bản đồ');
@@ -1253,7 +1843,13 @@ class _AddStopDialogState extends State<_AddStopDialog> {
               padding: const EdgeInsets.only(bottom: 10),
               child: TextField(
                 controller: _name,
-                decoration: const InputDecoration(labelText: 'Tên điểm dừng'),
+                onChanged: (_) {
+                  if (_nameError != null) setState(() => _nameError = null);
+                },
+                decoration: InputDecoration(
+                  labelText: 'Tên điểm dừng',
+                  errorText: _nameError,
+                ),
               ),
             ),
             SizedBox(
@@ -1272,11 +1868,39 @@ class _AddStopDialogState extends State<_AddStopDialog> {
                   address,
                   key: const ValueKey('selected-stop-address'),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    color: _locationError == null
+                        ? Theme.of(context).colorScheme.onSurfaceVariant
+                        : Theme.of(context).colorScheme.error,
                   ),
                 ),
               ),
             ),
+            if (_locationError != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.error_outline,
+                        size: 16,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          _locationError!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ScheduledTimeField(
               controller: _donController,
               initialTime: _gioDon,

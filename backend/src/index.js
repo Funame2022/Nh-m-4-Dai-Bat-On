@@ -8,8 +8,21 @@ const { apDungMigrations } = require('./migrations');
 const { ganMaLoiChoPhanHoi, guiLoi } = require('./apiErrors');
 const { batDauOutboxNeuCauHinh } = require('./outboxWorker');
 const { batDauWorkerCanhBao } = require('./routeAlertWorker');
+const { khoiDongDonDepBaoMat } = require('./authSecurity');
 
 const app = express();
+const trustProxyHops = process.env.TRUST_PROXY_HOPS === undefined
+  ? (process.env.NODE_ENV === 'production' ? 1 : 0)
+  : Number(process.env.TRUST_PROXY_HOPS);
+if (
+  !Number.isInteger(trustProxyHops) ||
+  trustProxyHops < 0 ||
+  trustProxyHops > 5
+) {
+  throw new Error('TRUST_PROXY_HOPS phải là số nguyên từ 0 đến 5');
+}
+app.set('trust proxy', trustProxyHops);
+app.disable('x-powered-by');
 app.use(cors());
 app.use(express.json());
 app.use(ganMaLoiChoPhanHoi);
@@ -69,6 +82,7 @@ apDungMigrations(pool)
   .then(() => {
     batDauOutboxNeuCauHinh(pool);
     batDauWorkerCanhBao(pool);
+    khoiDongDonDepBaoMat();
     server.listen(PORT, () => console.log('Server dang chay tai cong ' + PORT));
   })
   .catch(async (error) => {

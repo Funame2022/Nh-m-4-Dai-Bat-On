@@ -22,6 +22,7 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   const migrationParentNotes = [];
   const migrationPartialDelivery = [];
   const migrationVehicleSweep = [];
+  const migrationStaffing = [];
   const client = {
     async query(sql, params = []) {
       if (sql.includes('pg_advisory_lock')) cacKhoa.push(`lock:${params[0]}`);
@@ -55,6 +56,9 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
       if (sql.includes("'PARTIAL'")) migrationPartialDelivery.push(sql);
       if (sql.includes('CREATE TABLE IF NOT EXISTS xac_nhan_quet_xe')) {
         migrationVehicleSweep.push(sql);
+      }
+      if (sql.includes('CREATE TABLE IF NOT EXISTS chuyen_di_quyet_dinh_nhan_su')) {
+        migrationStaffing.push(sql);
       }
       if (sql.includes('INSERT INTO schema_migrations')) daApDung.add(params[0]);
       return { rows: [] };
@@ -143,6 +147,11 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   assert.equal(migrationVehicleSweep.length, 1);
   assert.match(migrationVehicleSweep[0], /UNIQUE \(chuyen_di_id, vai_tro\)/);
   assert.match(migrationVehicleSweep[0], /vai_tro <> 'QUAN_LY'.*ly_do_ngoai_le IS NULL/s);
+  assert.equal(migrationStaffing.length, 1);
+  assert.match(migrationStaffing[0], /'PENDING', 'REPLACED', 'DRIVER_ONLY'/);
+  assert.match(migrationStaffing[0], /uq_chuyen_di_nhan_su_pending/);
+  assert.match(migrationStaffing[0], /uq_ma_qr_hoc_sinh_active_owner/);
+  assert.match(migrationStaffing[0], /row_number\(\) OVER[\s\S]*PARTITION BY phu_huynh_id, hoc_sinh_id/);
   const migrationFiles = fs
     .readdirSync(path.resolve(__dirname, '../migrations'))
     .filter((file) => /^\d+_.*\.sql$/.test(file));
@@ -200,6 +209,10 @@ test('schema.sql dong bo rang buoc composite va trigger bao ve diem danh', () =>
   assert.match(schema, /CREATE TABLE IF NOT EXISTS su_vu_lech_tuyen/);
   assert.match(schema, /CREATE TABLE IF NOT EXISTS quyet_dinh_tuyen/);
   assert.match(schema, /CREATE TABLE IF NOT EXISTS nhat_ky_kiem_toan/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS chuyen_di_quyet_dinh_nhan_su/);
+  assert.match(schema, /uq_chuyen_di_nhan_su_pending/);
+  assert.match(schema, /uq_ma_qr_hoc_sinh_active_owner/);
+  assert.match(schema, /ALTER TABLE chuyen_di_quyet_dinh_nhan_su ENABLE ROW LEVEL SECURITY/);
 });
 
 test('notification migrations retain legacy event types already stored in settings', () => {
@@ -259,6 +272,27 @@ test('finalized trips may be deleted while their updates remain protected', () =
   assert.match(migration, /OLD\.trang_thai = 'DANG_CHAY' AND NEW\.trang_thai = 'HOAN_THANH'/);
   assert.match(migration, /IF OLD\.chot_luc IS NOT NULL THEN/);
   assert.match(migration, /Khong the sua cau hinh chuyen da duoc quan ly chot/);
+});
+
+test('auth session migration stores private metadata and locks new tables with RLS', () => {
+  const migration = fs.readFileSync(
+    path.resolve(__dirname, '../migrations/032_auth_sessions_and_security_events.sql'),
+    'utf8',
+  );
+  const schema = fs.readFileSync(path.resolve(__dirname, '../schema.sql'), 'utf8');
+
+  for (const sql of [migration, schema]) {
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS phien_dang_nhap/);
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS su_kien_bao_mat/);
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS gioi_han_dang_nhap/);
+    assert.match(sql, /ALTER TABLE phien_dang_nhap ENABLE ROW LEVEL SECURITY/);
+    assert.match(sql, /ALTER TABLE su_kien_bao_mat ENABLE ROW LEVEL SECURITY/);
+    assert.match(sql, /ALTER TABLE gioi_han_dang_nhap ENABLE ROW LEVEL SECURITY/);
+    assert.match(sql, /FROM anon, authenticated/);
+  }
+  assert.match(migration, /REFERENCES nguoi_dung\(id\) ON DELETE CASCADE/);
+  assert.match(migration, /khoa_bam TEXT PRIMARY KEY CHECK/);
+  assert.doesNotMatch(migration, /(?:^|\s)(email|mat_khau_hash|jwt|token)\s+(text|varchar)/i);
 });
 
 test('migration chặn email trùng sau khi chuẩn hóa và tạo unique index không phân biệt hoa thường', () => {

@@ -1,6 +1,6 @@
 const jwt = require('jsonwebtoken');
-const { truyVan } = require('../db');
 const { guiLoi } = require('../apiErrors');
+const { truyVan } = require('../db');
 
 async function xacThuc(req, res, next) {
   const header = req.headers.authorization || '';
@@ -15,18 +15,18 @@ async function xacThuc(req, res, next) {
   }
 
   try {
-    // Chỉ đọc hai cột cần thiết, không bao giờ trả hash mật khẩu.
-    const kq = await truyVan(`
-      SELECT vai_tro, dang_hoat_dong, auth_version
-      FROM nguoi_dung
-      WHERE id = $1 AND vai_tro = $2 AND dang_hoat_dong = TRUE
-    `, [nguoiDung.id, nguoiDung.vaiTro]);
-    const hienTai = kq.rows[0];
+    const result = await truyVan(
+      `SELECT vai_tro, dang_hoat_dong, auth_version
+       FROM nguoi_dung
+       WHERE id = $1 AND vai_tro = $2 AND dang_hoat_dong = TRUE`,
+      [nguoiDung.id, nguoiDung.vaiTro],
+    );
+    const current = result.rows[0];
     if (
-      !hienTai ||
-      hienTai.dang_hoat_dong !== true ||
-      hienTai.vai_tro !== nguoiDung.vaiTro ||
-      Number(hienTai.auth_version ?? 0) !== Number(nguoiDung.authVersion ?? 0)
+      !current ||
+      current.dang_hoat_dong !== true ||
+      current.vai_tro !== nguoiDung.vaiTro ||
+      Number(current.auth_version ?? 0) !== Number(nguoiDung.authVersion ?? 0)
     ) {
       return guiLoi(
         res,

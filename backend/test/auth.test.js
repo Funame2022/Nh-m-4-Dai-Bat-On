@@ -7,6 +7,8 @@ const jwt = require('jsonwebtoken');
 process.env.JWT_SECRET = 'khoa-thu-nghiem';
 
 const hienTai = { truyVan: async () => ({ rows: [] }) };
+const SESSION_ID = '11111111-1111-4111-8111-111111111111';
+const gioiHanDangNhapGia = { soLanThatBai: 0, biChanDen: null };
 const xacThucGia = {
   coTaiKhoan: true,
   dangHoatDong: true,
@@ -16,9 +18,30 @@ const xacThucGia = {
 };
 const fakeDb = {
   truyVan: (sql, params) => {
+    if (/SELECT MAX\(bi_chan_den\)/.test(sql)) {
+      return Promise.resolve({ rows: [{ bi_chan_den: gioiHanDangNhapGia.biChanDen }] });
+    }
+    if (/INSERT INTO gioi_han_dang_nhap/.test(sql)) {
+      gioiHanDangNhapGia.soLanThatBai += 1;
+      if (gioiHanDangNhapGia.soLanThatBai >= 5) {
+        gioiHanDangNhapGia.biChanDen = new Date(Date.now() + 15 * 60 * 1000);
+      }
+      return Promise.resolve({ rows: [] });
+    }
+    if (/DELETE FROM gioi_han_dang_nhap/.test(sql)) {
+      gioiHanDangNhapGia.soLanThatBai = 0;
+      gioiHanDangNhapGia.biChanDen = null;
+      return Promise.resolve({ rows: [] });
+    }
     if (/SELECT vai_tro, dang_hoat_dong, auth_version\s+FROM nguoi_dung/.test(sql)) {
       if (xacThucGia.loi) return Promise.reject(xacThucGia.loi);
-      if (!xacThucGia.coTaiKhoan) return Promise.resolve({ rows: [] });
+      if (
+        !xacThucGia.coTaiKhoan ||
+        !xacThucGia.dangHoatDong ||
+        (xacThucGia.vaiTro && xacThucGia.vaiTro !== params[1])
+      ) {
+        return Promise.resolve({ rows: [] });
+      }
       return Promise.resolve({
         rows: [{
           vai_tro: xacThucGia.vaiTro || params[1],
@@ -39,7 +62,12 @@ require.cache[duongDanDb] = {
 };
 
 const authRouter = require('../src/routes/auth');
-const TOKEN = jwt.sign({ id: 4, vaiTro: 'QUAN_LY' }, process.env.JWT_SECRET);
+const TOKEN = jwt.sign({
+  id: 4,
+  vaiTro: 'QUAN_LY',
+  authVersion: 0,
+  sid: SESSION_ID,
+}, process.env.JWT_SECRET);
 const matKhauCu = 'MatKhauCu123!';
 let hashCu;
 let server;
@@ -62,6 +90,8 @@ after(async () => {
 });
 
 beforeEach(() => {
+  gioiHanDangNhapGia.soLanThatBai = 0;
+  gioiHanDangNhapGia.biChanDen = null;
   hienTai.truyVan = async () => ({ rows: [] });
   xacThucGia.coTaiKhoan = true;
   xacThucGia.dangHoatDong = true;
@@ -135,9 +165,13 @@ test('PATCH /mat-khau kiểm tra mật khẩu mới và chỉ lưu hash sau khi 
   const cacLenh = [];
   hienTai.truyVan = async (sql, params) => {
     cacLenh.push({ sql, params });
-    return /SELECT mat_khau_hash/.test(sql)
-      ? { rows: [{ mat_khau_hash: hashCu }] }
-      : { rows: [] };
+    if (/SELECT mat_khau_hash/.test(sql)) {
+      return { rows: [{ mat_khau_hash: hashCu }] };
+    }
+    if (/WITH doi_mat_khau AS/.test(sql)) {
+      return { rows: [{ nguoi_dung_id: 4, phien_ids: [] }] };
+    }
+    return { rows: [] };
   };
 
   const inputSai = await goi('/api/auth/mat-khau', {
@@ -154,16 +188,18 @@ test('PATCH /mat-khau kiểm tra mật khẩu mới và chỉ lưu hash sau khi 
 
   assert.equal(ketQua.status, 200);
   assert.equal(cacLenh.length, 2);
-  assert.match(cacLenh[1].sql, /UPDATE nguoi_dung SET mat_khau_hash/);
+  assert.match(cacLenh[1].sql, /UPDATE nguoi_dung\s+SET mat_khau_hash/);
   assert.equal(cacLenh[1].params[1], 4);
   assert.notEqual(cacLenh[1].params[0], 'MatKhauMoi123!');
   assert.equal(await bcrypt.compare('MatKhauMoi123!', cacLenh[1].params[0]), true);
 });
 
 test('đăng nhập không tiết lộ tài khoản có tồn tại khi sai mật khẩu', async () => {
-  let truyVanGoi;
+  let truyVanGoiTaiKhoan;
   hienTai.truyVan = async (sql, params) => {
-    truyVanGoi = { sql, params };
+    if (/SELECT \* FROM nguoi_dung/.test(sql)) {
+      truyVanGoiTaiKhoan = { sql, params };
+    }
     return { rows: [] };
   };
 
@@ -177,14 +213,86 @@ test('đăng nhập không tiết lộ tài khoản có tồn tại khi sai mậ
   const body = await response.json();
   assert.equal(body.maLoi, 'SAI_THONG_TIN_DANG_NHAP');
   assert.equal(body.loi, 'Email hoặc mật khẩu không đúng.');
-  assert.equal(truyVanGoi.params[0], 'da-vo-hieu@example.com');
-  assert.doesNotMatch(truyVanGoi.sql, /dang_hoat_dong/);
+  assert.equal(truyVanGoiTaiKhoan.params[0], 'da-vo-hieu@example.com');
+  assert.doesNotMatch(truyVanGoiTaiKhoan.sql, /dang_hoat_dong/);
+});
+
+test('đăng nhập thành công tạo phiên mới và JWT chỉ mang sid, không lộ metadata nhạy cảm', async () => {
+  let paramsTaoPhien;
+  hienTai.truyVan = async (sql, params) => {
+    if (/SELECT \* FROM nguoi_dung/.test(sql)) {
+      return {
+        rows: [{
+          id: 12,
+          email: 'admin@example.com',
+          mat_khau_hash: hashCu,
+          ho_ten: 'Admin',
+          vai_tro: 'QUAN_LY',
+          auth_version: 3,
+          dang_hoat_dong: true,
+        }],
+      };
+    }
+    if (/WITH phien AS/.test(sql)) paramsTaoPhien = params;
+    return { rows: [] };
+  };
+
+  const response = await fetch(baseUrl + '/api/auth/dang-nhap', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'admin@example.com',
+      matKhau: matKhauCu,
+      ungDung: 'ADMIN',
+      nenTang: 'android',
+    }),
+  });
+  const body = await response.json();
+  const claims = jwt.decode(body.token);
+
+  assert.equal(response.status, 200);
+  assert.match(claims.sid, /^[0-9a-f-]{36}$/i);
+  assert.equal(claims.authVersion, 3);
+  assert.equal(paramsTaoPhien[0], claims.sid);
+  assert.equal(paramsTaoPhien[1], 12);
+  assert.equal(paramsTaoPhien[2], 3);
+  assert.equal(paramsTaoPhien[3], 'ADMIN');
+  assert.equal(paramsTaoPhien[4], 'android');
+  assert.equal(paramsTaoPhien[5], null);
+  assert.equal(paramsTaoPhien[6], null);
+  assert.match(paramsTaoPhien[7], /^[0-9a-f]{64}$/);
+  assert.equal(paramsTaoPhien.includes('admin@example.com'), false);
+  assert.equal(paramsTaoPhien.includes(matKhauCu), false);
+});
+
+test('đăng nhập bị giới hạn sau năm lần sai và trả Retry-After', async () => {
+  hienTai.truyVan = async () => ({ rows: [] });
+  async function dangNhap() {
+    const response = await fetch(baseUrl + '/api/auth/dang-nhap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'limited@example.com',
+        matKhau: 'sai-mat-khau',
+        ungDung: 'CLIENT',
+      }),
+    });
+    return response;
+  }
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    assert.equal((await dangNhap()).status, 401);
+  }
+  const limited = await dangNhap();
+  assert.equal(limited.status, 429);
+  assert.equal((await limited.json()).maLoi, 'DANG_NHAP_BI_GIOI_HAN');
+  assert.ok(Number(limited.headers.get('retry-after')) > 0);
 });
 
 test('đăng nhập chuẩn hóa email trước khi truy vấn', async () => {
   let thamSo;
-  hienTai.truyVan = async (_sql, params) => {
-    thamSo = params;
+  hienTai.truyVan = async (sql, params) => {
+    if (/SELECT \* FROM nguoi_dung/.test(sql)) thamSo = params;
     return { rows: [] };
   };
 
@@ -204,7 +312,7 @@ test('đăng nhập chuẩn hóa email trước khi truy vấn', async () => {
 test('đăng nhập tìm được email legacy có chữ hoa và khoảng trắng', async () => {
   let sqlTruyVan;
   hienTai.truyVan = async (sql, [email]) => {
-    sqlTruyVan = sql;
+    if (/SELECT \* FROM nguoi_dung/.test(sql)) sqlTruyVan = sql;
     if (!/lower\(btrim\(email\)\)\s*=\s*\$1/.test(sql) || email !== 'admin@example.com') {
       return { rows: [] };
     }
@@ -395,6 +503,86 @@ test('token còn hạn của tài khoản đang hoạt động vẫn được ch
 
   assert.equal(kq.status, 200);
   assert.equal(kq.body.id, 4);
+});
+
+test('JWT legacy không có sid vẫn dùng được qua auth_version hiện có', async () => {
+  const statements = [];
+  hienTai.truyVan = async (sql) => {
+    statements.push(sql);
+    return { rows: [] };
+  };
+  const legacyToken = jwt.sign(
+    { id: 4, vaiTro: 'QUAN_LY', authVersion: 0 },
+    process.env.JWT_SECRET,
+  );
+  const legacyResponse = await fetch(baseUrl + '/api/auth/toi', {
+    headers: { Authorization: `Bearer ${legacyToken}` },
+  });
+  assert.equal(legacyResponse.status, 200);
+  assert.equal(
+    statements.some((sql) => /phien_dang_nhap/.test(sql)),
+    false,
+    'middleware không được truy vấn bảng phiên trên mỗi request',
+  );
+});
+
+test('lịch sử phiên chỉ truy vấn user hiện tại và giới hạn phân trang', async () => {
+  let truyVanGoi;
+  hienTai.truyVan = async (sql, params) => {
+    if (/SELECT s\.id::text, s\.ung_dung/.test(sql)) {
+      truyVanGoi = { sql, params };
+      return {
+        rows: [
+          { id: SESSION_ID, hien_tai: true },
+          { id: '22222222-2222-4222-8222-222222222222', hien_tai: false },
+        ],
+      };
+    }
+    return { rows: [] };
+  };
+
+  const response = await fetch(
+    `${baseUrl}/api/auth/phien-dang-nhap?page=1&limit=1`,
+    { headers: { Authorization: `Bearer ${TOKEN}` } },
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(truyVanGoi.params[0], 4);
+  assert.equal(truyVanGoi.params[1], SESSION_ID);
+  assert.equal(truyVanGoi.params[2], 2);
+  assert.equal(truyVanGoi.params[3], 0);
+  assert.match(truyVanGoi.sql, /WHERE s\.nguoi_dung_id = \$1/);
+  assert.equal(body.items.length, 1);
+  assert.equal(body.hasMore, true);
+});
+
+test('đăng xuất mọi thiết bị tăng auth_version và ghi nhận phiên bị thu hồi', async () => {
+  let sqlThuHoi;
+  hienTai.truyVan = async (sql, params) => {
+    if (/WITH cap_nhat_tai_khoan AS/.test(sql)) {
+      sqlThuHoi = { sql, params };
+      return {
+        rows: [{ id: 4, auth_version: 1, so_phien_thu_hoi: 3 }],
+      };
+    }
+    return { rows: [] };
+  };
+  const response = await fetch(
+    `${baseUrl}/api/auth/dang-xuat-khac`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}` },
+    },
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(sqlThuHoi.params, [4]);
+  assert.match(sqlThuHoi.sql, /auth_version = auth_version \+ 1/);
+  assert.match(sqlThuHoi.sql, /WHERE nguoi_dung_id = \$1 AND thu_hoi_luc IS NULL/);
+  assert.equal(body.canDangNhapLai, true);
+  assert.equal(body.soPhienThuHoi, 3);
 });
 
 test('token cũ mất hiệu lực khi vai trò tài khoản đã thay đổi', async () => {

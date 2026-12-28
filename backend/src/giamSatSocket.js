@@ -64,19 +64,17 @@ function ganKenhGiamSat(server) {
     }
 
     try {
-      // Cùng kiểm tra với middleware HTTP: phiên phải còn hiệu lực và quyền
-      // hiện tại phải khớp với thông tin trong token.
-      const xacThuc = await truyVan(`
+      const current = await truyVan(`
         SELECT vai_tro, dang_hoat_dong, auth_version
         FROM nguoi_dung
         WHERE id = $1 AND vai_tro = $2 AND dang_hoat_dong = TRUE
       `, [nguoiDung.id, nguoiDung.vaiTro]);
-      const hienTai = xacThuc.rows[0];
+      const account = current.rows[0];
       if (
-        !hienTai ||
-        hienTai.dang_hoat_dong !== true ||
-        hienTai.vai_tro !== nguoiDung.vaiTro ||
-        Number(hienTai.auth_version ?? 0) !== Number(nguoiDung.authVersion ?? 0)
+        !account ||
+        account.dang_hoat_dong !== true ||
+        account.vai_tro !== nguoiDung.vaiTro ||
+        Number(account.auth_version ?? 0) !== Number(nguoiDung.authVersion ?? 0)
       ) {
         guiTuChoi(socket);
         return;
@@ -143,19 +141,32 @@ function ganKenhGiamSat(server) {
 
     if (socket.destroyed) return;
     webSocketServer.handleUpgrade(request, socket, head, (client) => {
-      webSocketServer.emit('connection', client, request, { phuHuynhScope, hopThuScope });
+      webSocketServer.emit('connection', client, request, {
+        phuHuynhScope,
+        hopThuScope,
+        sessionId: nguoiDung.sid,
+        userId: Number(nguoiDung.id),
+      });
     });
   };
 
   const ketNoiPhuHuynh = new Map();
   const ketNoiHopThu = new Map();
+  const ketNoiPhien = new Map();
   webSocketServer.on('connection', (client, _request, scope) => {
     if (scope?.phuHuynhScope) ketNoiPhuHuynh.set(client, scope.phuHuynhScope);
     if (scope?.hopThuScope) ketNoiHopThu.set(client, scope.hopThuScope);
+    if (scope?.sessionId) {
+      ketNoiPhien.set(client, {
+        sessionId: scope.sessionId,
+        userId: scope.userId,
+      });
+    }
     client.send(JSON.stringify({ type: 'connected' }));
     client.on('close', () => {
       ketNoiPhuHuynh.delete(client);
       ketNoiHopThu.delete(client);
+      ketNoiPhien.delete(client);
     });
   });
   server.on('upgrade', xuLyNangCap);
@@ -187,6 +198,19 @@ function ganKenhGiamSat(server) {
         client.send(thongDiep, (error) => {
           if (error) client.terminate();
         });
+      }
+    },
+    dongCacPhien(sessionIds) {
+      const sessionSet = new Set(sessionIds);
+      for (const [client, session] of ketNoiPhien) {
+        if (sessionSet.has(session.sessionId)) client.close(4001, 'Session revoked');
+      }
+    },
+    dongPhienNguoiDung(userId) {
+      for (const [client, session] of ketNoiPhien) {
+        if (session.userId === Number(userId)) {
+          client.close(4001, 'Session revoked');
+        }
       }
     },
     dong() {
@@ -271,8 +295,20 @@ function phatSuKienAdminHienTai(type, data) {
   kenhDangHoatDong.phatSuKienAdmin(type, data);
 }
 
+function dongCacPhienHienTai(sessionIds) {
+  if (!kenhDangHoatDong) return;
+  kenhDangHoatDong.dongCacPhien(sessionIds);
+}
+
+function dongPhienNguoiDungHienTai(userId) {
+  if (!kenhDangHoatDong) return;
+  kenhDangHoatDong.dongPhienNguoiDung(userId);
+}
+
 module.exports = {
   ganKenhGiamSat,
   phatCapNhatGps: phatCapNhatGpsHienTai,
   phatSuKienAdmin: phatSuKienAdminHienTai,
+  dongCacPhien: dongCacPhienHienTai,
+  dongPhienNguoiDung: dongPhienNguoiDungHienTai,
 };

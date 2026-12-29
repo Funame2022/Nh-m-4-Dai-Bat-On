@@ -600,6 +600,44 @@ class ApiService {
     );
   }
 
+  static Future<Map<String, dynamic>> getLoginHistory({
+    int page = 1,
+    String? status,
+  }) async {
+    final query = <String>[
+      'page=$page',
+      'limit=20',
+      if (status != null) 'status=${Uri.encodeQueryComponent(status)}',
+    ].join('&');
+    final decoded = await _goiApi('GET', '/api/auth/lich-su-dang-nhap?$query');
+    if (decoded is Map<String, dynamic>) return decoded;
+    throw const ApiException(
+      'Máy chủ trả về lịch sử đăng nhập không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> getSecurityAlerts() async {
+    final decoded = await _goiApi('GET', '/api/auth/canh-bao-bao-mat');
+    if (decoded is Map<String, dynamic>) return decoded;
+    throw const ApiException(
+      'Máy chủ trả về cảnh báo bảo mật không hợp lệ.',
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<void> revokeLoginSession(String sessionId) async {
+    await _goiApi('DELETE', '/api/auth/phien-dang-nhap/$sessionId');
+  }
+
+  static Future<void> acknowledgeSecurityAlert(
+    int alertId, {
+    required bool reported,
+  }) async {
+    final action = reported ? 'bao-cao' : 'xac-nhan';
+    await _goiApi('POST', '/api/auth/canh-bao-bao-mat/$alertId/$action');
+  }
+
   static Future<void> revokeAllLoginSessions() async {
     await _goiApi('POST', '/api/auth/dang-xuat-khac');
   }

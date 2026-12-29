@@ -33,6 +33,19 @@ const fakeDb = {
       gioiHanDangNhapGia.biChanDen = null;
       return Promise.resolve({ rows: [] });
     }
+    if (/FROM phien_dang_nhap\s+WHERE id = \$1 AND nguoi_dung_id = \$2/.test(sql)) {
+      return Promise.resolve({
+        rows: [{
+          id: params[0],
+          thu_hoi_luc: null,
+          het_han_luc: new Date(Date.now() + 60 * 60 * 1000),
+          lan_hoat_dong_luc: new Date(),
+        }],
+      });
+    }
+    if (/UPDATE phien_dang_nhap\s+SET lan_hoat_dong_luc/.test(sql)) {
+      return Promise.resolve({ rows: [] });
+    }
     if (/SELECT vai_tro, dang_hoat_dong, auth_version\s+FROM nguoi_dung/.test(sql)) {
       if (xacThucGia.loi) return Promise.reject(xacThucGia.loi);
       if (
@@ -577,6 +590,79 @@ test('lịch sử phiên chỉ truy vấn user hiện tại và giới hạn ph�
   assert.match(truyVanGoi.sql, /WHERE s\.nguoi_dung_id = \$1/);
   assert.equal(body.items.length, 1);
   assert.equal(body.hasMore, true);
+});
+
+test('thu hồi một phiên chỉ cập nhật phiên thuộc tài khoản hiện tại', async () => {
+  let revokeSql;
+  let revokeParams;
+  hienTai.truyVan = async (sql, params) => {
+    if (/WITH thu_hoi AS/.test(sql)) {
+      revokeSql = sql;
+      revokeParams = params;
+      return { rows: [{ id: SESSION_ID }] };
+    }
+    return { rows: [] };
+  };
+
+  const response = await fetch(
+    `${baseUrl}/api/auth/phien-dang-nhap/${SESSION_ID}`,
+    {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${TOKEN}` },
+    },
+  );
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(revokeParams, [SESSION_ID, 4]);
+  assert.match(revokeSql, /nguoi_dung_id = \$2/);
+  assert.match(revokeSql, /THU_HOI_TU_XA/);
+  assert.deepEqual(socketCalls.revokedSessionIds, [SESSION_ID]);
+});
+
+test('lịch sử đăng nhập lọc theo tài khoản và trạng thái', async () => {
+  let historyParams;
+  hienTai.truyVan = async (sql, params) => {
+    if (/FROM su_kien_bao_mat/.test(sql)) {
+      historyParams = params;
+      return {
+        rows: [{ id: 12, trang_thai: 'THAT_BAI', loai: 'DANG_NHAP_THAT_BAI' }],
+      };
+    }
+    return { rows: [] };
+  };
+
+  const response = await fetch(
+    `${baseUrl}/api/auth/lich-su-dang-nhap?status=THAT_BAI&page=1&limit=20`,
+    { headers: { Authorization: `Bearer ${TOKEN}` } },
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(historyParams[0], 4);
+  assert.equal(historyParams[1], 'THAT_BAI');
+  assert.equal(body.items.length, 1);
+});
+
+test('cảnh báo bảo mật chỉ được cập nhật bởi chủ tài khoản', async () => {
+  let alertParams;
+  hienTai.truyVan = async (sql, params) => {
+    if (/UPDATE canh_bao_bao_mat/.test(sql)) {
+      alertParams = params;
+      return { rows: [{ id: 7, trang_thai: 'DA_XAC_NHAN' }] };
+    }
+    return { rows: [] };
+  };
+
+  const response = await fetch(
+    `${baseUrl}/api/auth/canh-bao-bao-mat/7/xac-nhan`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}` },
+    },
+  );
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(alertParams, ['DA_XAC_NHAN', 7, 4]);
 });
 
 test('đăng xuất mọi thiết bị tăng auth_version và ghi nhận phiên bị thu hồi', async () => {

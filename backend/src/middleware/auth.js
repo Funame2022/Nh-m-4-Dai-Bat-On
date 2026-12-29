@@ -35,6 +35,39 @@ async function xacThuc(req, res, next) {
         'Tài khoản không còn hoạt động hoặc quyền đã thay đổi.',
       );
     }
+    if (nguoiDung.sid) {
+      const sessionResult = await truyVan(
+        `SELECT id, thu_hoi_luc, het_han_luc, lan_hoat_dong_luc
+         FROM phien_dang_nhap
+         WHERE id = $1 AND nguoi_dung_id = $2`,
+        [nguoiDung.sid, nguoiDung.id],
+      );
+      const session = sessionResult.rows[0];
+      if (
+        !session ||
+        session.thu_hoi_luc ||
+        new Date(session.het_han_luc).getTime() <= Date.now()
+      ) {
+        return guiLoi(
+          res,
+          401,
+          'PHIEN_KHONG_HOP_LE',
+          'Phiên đăng nhập không còn hiệu lực.',
+        );
+      }
+      if (
+        !session.lan_hoat_dong_luc ||
+        Date.now() - new Date(session.lan_hoat_dong_luc).getTime() >= 5 * 60 * 1000
+      ) {
+        await truyVan(
+          `UPDATE phien_dang_nhap
+           SET lan_hoat_dong_luc = NOW()
+           WHERE id = $1 AND thu_hoi_luc IS NULL
+             AND het_han_luc > NOW()`,
+          [nguoiDung.sid],
+        );
+      }
+    }
     req.nguoiDung = nguoiDung;
     return next();
   } catch (e) {

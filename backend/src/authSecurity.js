@@ -66,8 +66,11 @@ async function ghiNhanDangNhapThatBai({
     [keys, WINDOW_MINUTES, MAX_FAILURES, BLOCK_MINUTES],
   );
   await truyVan(
-    `INSERT INTO su_kien_bao_mat (nguoi_dung_id, loai, ung_dung, ip_bam)
-     VALUES ($1, 'DANG_NHAP_THAT_BAI', $2, $3)`,
+    `INSERT INTO su_kien_bao_mat
+       (nguoi_dung_id, loai, trang_thai, ung_dung, ip_bam,
+        phuong_thuc_xac_thuc, muc_rui_ro, ma_loi)
+     VALUES ($1, 'DANG_NHAP_THAT_BAI', 'THAT_BAI', $2, $3,
+             'MAT_KHAU', 'TRUNG_BINH', 'SAI_THONG_TIN_DANG_NHAP')`,
     [userId ?? null, app ?? null, ipHash],
   );
 }

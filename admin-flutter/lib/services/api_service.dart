@@ -171,6 +171,45 @@ class ApiService {
     );
   }
 
+  static Future<Map<String, dynamic>> getLoginHistory({
+    int page = 1,
+    String? status,
+  }) async {
+    final query = <String>[
+      'page=$page',
+      'limit=20',
+      if (status != null) 'status=${Uri.encodeQueryComponent(status)}',
+    ].join('&');
+    final data = await request('GET', '/api/auth/lich-su-dang-nhap?$query');
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về lịch sử đăng nhập không hợp lệ.',
+      statusCode: null,
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> getSecurityAlerts() async {
+    final data = await request('GET', '/api/auth/canh-bao-bao-mat');
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về cảnh báo bảo mật không hợp lệ.',
+      statusCode: null,
+      code: 'PHAN_HOI_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<void> revokeLoginSession(String sessionId) =>
+      request('DELETE', '/api/auth/phien-dang-nhap/$sessionId');
+
+  static Future<void> acknowledgeSecurityAlert(
+    int alertId, {
+    required bool reported,
+  }) {
+    final action = reported ? 'bao-cao' : 'xac-nhan';
+    return request('POST', '/api/auth/canh-bao-bao-mat/$alertId/$action');
+  }
+
   static Future<void> revokeAllLoginSessions() =>
       request('POST', '/api/auth/dang-xuat-khac');
 
@@ -197,13 +236,151 @@ class ApiService {
       'GET',
       '/api/quan-ly/tai-xe/$driverId/ho-so-tai-lieu/$documentId/view-url',
     );
-    if (data is Map<String, dynamic>) return data;
+    if (data is Map<String, dynamic>) {
+      final rawUrl = data['signedUrl']?.toString();
+      if (rawUrl == null || rawUrl.isEmpty) {
+        throw const ApiException(
+          'Máy chủ không trả về link xem tài liệu.',
+          code: 'LINK_TAI_LIEU_KHONG_HOP_LE',
+        );
+      }
+      final uri = Uri.tryParse(rawUrl);
+      if (uri == null) {
+        throw const ApiException(
+          'Máy chủ trả về link xem tài liệu không hợp lệ.',
+          code: 'LINK_TAI_LIEU_KHONG_HOP_LE',
+        );
+      }
+      return {
+        ...data,
+        'signedUrl': uri.hasScheme
+            ? uri.toString()
+            : Uri.parse(baseUrl).resolveUri(uri).toString(),
+      };
+    }
     throw const ApiException(
       'Máy chủ không trả về link xem tài liệu.',
       statusCode: null,
       code: 'LINK_TAI_LIEU_KHONG_HOP_LE',
     );
   }
+
+  static Future<Map<String, dynamic>> requestDriverDocumentOcr({
+    required int driverId,
+    required int documentId,
+  }) async {
+    final data = await request(
+      'POST',
+      '/api/quan-ly/tai-xe/$driverId/ho-so-tai-lieu/$documentId/ocr',
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ không tạo được yêu cầu OCR.',
+      code: 'OCR_JOB_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> getDriverOcrJob({
+    required int driverId,
+    required String jobId,
+  }) async {
+    final data = await request(
+      'GET',
+      '/api/quan-ly/tai-xe/$driverId/ho-so-tai-lieu/ocr-jobs/$jobId',
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ trả về trạng thái OCR không hợp lệ.',
+      code: 'OCR_JOB_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<void> confirmDriverOcrFields({
+    required int driverId,
+    required String jobId,
+    required List<String> fields,
+  }) async {
+    await request(
+      'POST',
+      '/api/quan-ly/tai-xe/$driverId/ocr-jobs/$jobId/xac-nhan',
+      body: {'fields': fields},
+    );
+  }
+
+  static Future<void> saveDriverManualFields({
+    required int driverId,
+    required Map<String, Map<String, String>> fields,
+    int? sourceDocumentId,
+  }) async {
+    await request(
+      'PUT',
+      '/api/quan-ly/tai-xe/$driverId/ho-so-truong',
+      body: {'fields': fields, 'documentId': ?sourceDocumentId},
+    );
+  }
+
+  static Future<void> saveDriverDocumentManualFields({
+    required int driverId,
+    required int documentId,
+    required Map<String, Map<String, String>> fields,
+  }) async {
+    await request(
+      'POST',
+      '/api/quan-ly/tai-xe/$driverId/ho-so-tai-lieu/$documentId/truong-manual',
+      body: {'fields': fields},
+    );
+  }
+
+  static Future<Map<String, dynamic>> submitDriverProfileForReview(
+    int driverId,
+  ) async {
+    final data = await request(
+      'POST',
+      '/api/quan-ly/tai-xe/$driverId/gui-duyet-ho-so',
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ không trả về trạng thái gửi duyệt hợp lệ.',
+      code: 'HO_SO_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<Map<String, dynamic>> reviewDriverProfile({
+    required int driverId,
+    required String decision,
+    String? reason,
+  }) async {
+    final data = await request(
+      'POST',
+      '/api/quan-ly/tai-xe/$driverId/duyet-ho-so',
+      body: {'quyetDinh': decision, 'lyDo': ?reason},
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ không trả về kết quả duyệt hợp lệ.',
+      code: 'HO_SO_KHONG_HOP_LE',
+    );
+  }
+
+  static Future<void> setDriverDocumentExpiryPolicy({
+    required String policyCode,
+    required int validDays,
+    required String dateAnchor,
+  }) async {
+    await request(
+      'PUT',
+      '/api/quan-ly/tai-xe/ho-so-tai-lieu/cau-hinh-han',
+      body: {
+        'maCauHinh': policyCode,
+        'soNgayHieuLuc': validDays,
+        'mocNgay': dateAnchor,
+        'xacNhan': true,
+      },
+    );
+  }
+
+  static Future<List<dynamic>> getDriverDocumentExpiryPolicies() async =>
+      list('/api/quan-ly/tai-xe/cau-hinh-han');
 
   static Future<Map<String, dynamic>> uploadDriverCredential({
     required int driverId,
@@ -214,6 +391,10 @@ class ApiService {
     String? documentNumber,
     String? issuedDate,
     String? expiryDate,
+    String? sampleDate,
+    String? signedDate,
+    int? tripId,
+    bool confirmConfiguredExpiry = false,
   }) async {
     final extension = fileName.contains('.')
         ? fileName.split('.').last.toLowerCase()
@@ -227,6 +408,7 @@ class ApiService {
         'kichThuoc': bytes.length,
         'tenGoc': fileName,
         'ext': extension,
+        'chuyenDiId': ?tripId,
       },
     );
     if (signedData is! Map<String, dynamic>) {
@@ -280,6 +462,10 @@ class ApiService {
         'soTaiLieu': documentNumber,
         'ngayCap': issuedDate,
         'hanSuDung': expiryDate,
+        'ngayLayMau': sampleDate,
+        'ngayKy': signedDate,
+        'chuyenDiId': ?tripId,
+        'xacNhanHanTheoCauHinh': confirmConfiguredExpiry,
       },
     );
     if (confirm is! Map<String, dynamic>) {

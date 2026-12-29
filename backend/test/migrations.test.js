@@ -295,6 +295,19 @@ test('auth session migration stores private metadata and locks new tables with R
   assert.doesNotMatch(migration, /(?:^|\s)(email|mat_khau_hash|jwt|token)\s+(text|varchar)/i);
 });
 
+test('security history migration enriches sessions and adds owned alert records', () => {
+  const migration = fs.readFileSync(
+    path.resolve(__dirname, '../migrations/040_security_history_enrichment.sql'),
+    'utf8',
+  );
+
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS lan_hoat_dong_luc/);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS canh_bao_bao_mat/);
+  assert.match(migration, /REFERENCES nguoi_dung\(id\) ON DELETE CASCADE/);
+  assert.match(migration, /ALTER TABLE canh_bao_bao_mat ENABLE ROW LEVEL SECURITY/);
+  assert.doesNotMatch(migration, /\b(access_token|refresh_token|cookie|mat_khau)\b/i);
+});
+
 test('migration chặn email trùng sau khi chuẩn hóa và tạo unique index không phân biệt hoa thường', () => {
   const migration = fs.readFileSync(
     path.resolve(__dirname, '../migrations/010_case_insensitive_user_email.sql'),

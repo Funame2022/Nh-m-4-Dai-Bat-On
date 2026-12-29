@@ -420,6 +420,11 @@ router.get('/tai-xe', async (req, res) => {
   const kq = await truyVan(`
     SELECT tx.id, tx.nguoi_dung_id, nd.ho_ten, nd.email, nd.sdt, nd.dang_hoat_dong,
       tx.so_gplx, tx.han_gplx, tx.hang_gplx, tx.ngay_cap_gplx,
+      tx.ma_cccd, tx.ngay_cap_cccd, tx.han_cccd, tx.ngay_sinh,
+      tx.que_quan, tx.dia_chi_thuong_tru,
+      tx.nguoi_lien_he_khan_cap, tx.sdt_lien_he_khan_cap,
+      tx.trang_thai_ho_so, tx.ho_so_ly_do, tx.ho_so_phien_ban,
+      tx.ho_so_can_duyet_hai_cap,
       tx.trang_thai_gplx, tx.gplx_xac_minh_luc, tx.gplx_ly_do_tu_choi,
       tx.han_ho_so,
       COALESCE((
@@ -446,13 +451,31 @@ router.post('/tai-xe', async (req, res) => {
   try {
     const {
       email, matKhau, hoTen, sdt, soGplx, hanGplx, hangGplx, ngayCapGplx,
+      maCccd, ngayCapCccd, hanCccd, ngaySinh, queQuan, diaChiThuongTru,
+      nguoiLienHeKhanCap, sdtLienHeKhanCap,
     } = req.body || {};
     const emailChuanHoa = chuanHoaEmail(email);
     const sdtChuanHoa = chuanHoaSdt(sdt);
+    const cacNgay = [hanGplx, ngayCapGplx, ngayCapCccd, hanCccd, ngaySinh];
+    const cacChuoi = [
+      [hoTen, 120],
+      [soGplx, 50],
+      [queQuan, 500],
+      [diaChiThuongTru, 500],
+      [nguoiLienHeKhanCap, 120],
+      [sdtLienHeKhanCap, 20],
+    ];
     if (
       (hangGplx != null && !HANG_GPLX_HOP_LE.has(hangGplx)) ||
-      (ngayCapGplx != null && ngayCapGplx !== '' && !laNgayIsoHopLe(ngayCapGplx)) ||
-      (hanGplx != null && hanGplx !== '' && !laNgayIsoHopLe(hanGplx))
+      cacNgay.some((ngay) => ngay != null && ngay !== '' && !laNgayIsoHopLe(ngay)) ||
+      cacChuoi.some(([value, max]) =>
+        value != null && (typeof value !== 'string' || value.length > max)) ||
+      (hoTen != null && typeof hoTen !== 'string') ||
+      (maCccd != null && maCccd !== '' &&
+        (typeof maCccd !== 'string' || !/^\d{9,12}$/.test(maCccd))) ||
+      (sdtLienHeKhanCap != null &&
+        sdtLienHeKhanCap !== '' &&
+        !/^[+0-9 ()-]{7,20}$/.test(sdtLienHeKhanCap))
     ) {
       return res.status(400).json({ loi: 'Thông tin giấy phép lái xe không hợp lệ.' });
     }
@@ -466,22 +489,78 @@ router.post('/tai-xe', async (req, res) => {
     const hash = await bcrypt.hash(matKhau, 10);
     const kq = await trongGiaoDich(async (client) => {
       const nd = await client.query(
-        `INSERT INTO nguoi_dung (email, mat_khau_hash, ho_ten, sdt, vai_tro)
-         VALUES ($1, $2, $3, $4, 'TAI_XE') RETURNING id, email, ho_ten, sdt`,
-        [emailChuanHoa, hash, hoTen, sdtChuanHoa]
+        `INSERT INTO nguoi_dung
+           (email, mat_khau_hash, ho_ten, sdt, vai_tro, dang_hoat_dong)
+         VALUES ($1, $2, $3, $4, 'TAI_XE', FALSE)
+         RETURNING id, email, ho_ten, sdt`,
+        [emailChuanHoa, hash, hoTen?.trim() || 'Chưa xác minh danh tính', sdtChuanHoa]
       );
       const tx = await client.query(
         `INSERT INTO tai_xe
-           (nguoi_dung_id, so_gplx, han_gplx, hang_gplx, ngay_cap_gplx)
-         VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-        [nd.rows[0].id, soGplx, hanGplx || null, hangGplx || null, ngayCapGplx || null]
+           (nguoi_dung_id, so_gplx, han_gplx, hang_gplx, ngay_cap_gplx,
+            ma_cccd, ngay_sinh, que_quan, dia_chi_thuong_tru,
+            ngay_cap_cccd, han_cccd,
+            nguoi_lien_he_khan_cap, sdt_lien_he_khan_cap,
+            trang_thai_ho_so, ho_so_tao_boi_id, ho_so_cap_nhat_boi_id,
+            ho_so_can_duyet_hai_cap)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+                 'DRAFT', $14, $14, TRUE)
+         RETURNING *`,
+        [
+          nd.rows[0].id,
+          soGplx?.trim() || null,
+          hanGplx || null,
+          hangGplx || null,
+          ngayCapGplx || null,
+          maCccd || null,
+          ngaySinh || null,
+          queQuan?.trim() || null,
+          diaChiThuongTru?.trim() || null,
+          ngayCapCccd || null,
+          hanCccd || null,
+          nguoiLienHeKhanCap?.trim() || null,
+          sdtLienHeKhanCap?.trim() || null,
+          req.nguoiDung.id,
+        ]
       );
+      const sourceFields = [
+        ['ho_ten', hoTen],
+        ['ma_cccd', maCccd],
+        ['han_cccd', hanCccd],
+        ['ngay_sinh', ngaySinh],
+        ['que_quan', queQuan],
+        ['dia_chi_thuong_tru', diaChiThuongTru],
+        ['so_gplx', soGplx],
+        ['hang_gplx', hangGplx],
+        ['ngay_cap_gplx', ngayCapGplx],
+        ['han_gplx', hanGplx],
+        ['nguoi_lien_he_khan_cap', nguoiLienHeKhanCap],
+        ['sdt_lien_he_khan_cap', sdtLienHeKhanCap],
+      ].filter(([, value]) => value != null && String(value).trim() !== '');
+      for (const [field] of sourceFields) {
+        await client.query(`
+          INSERT INTO tai_xe_ho_so_truong_nguon
+            (tai_xe_id, ten_truong, nguon, ly_do_nhap_tay, cap_nhat_boi_id)
+          VALUES ($1, $2, 'MANUAL', 'Nhập khi tạo bản nháp; cần đối chiếu hồ sơ gốc.', $3)
+        `, [tx.rows[0].id, field, req.nguoiDung.id]);
+      }
       await client.query(
         `INSERT INTO tai_xe_gplx_lich_su
            (tai_xe_id, trang_thai, hang_gplx, han_gplx, nguoi_thuc_hien_id, ghi_chu)
          VALUES ($1, 'CHO_XAC_MINH', $2, $3, $4, 'Tạo hồ sơ mới; cần đối chiếu giấy phép.')`,
         [tx.rows[0].id, hangGplx || null, hanGplx || null, req.nguoiDung.id],
       );
+      await client.query(`
+        INSERT INTO tai_xe_ho_so_audit
+          (tai_xe_id, su_kien, chi_tiet, nguoi_thuc_hien_id)
+        VALUES ($1, 'TAO_NHAP', jsonb_build_object(
+          'nguonTruong', $2::jsonb
+        ), $3)
+      `, [
+        tx.rows[0].id,
+        JSON.stringify(sourceFields.map(([field]) => field)),
+        req.nguoiDung.id,
+      ]);
       return { ...tx.rows[0], ...nd.rows[0], id: tx.rows[0].id, nguoi_dung_id: nd.rows[0].id };
     });
     res.status(201).json(kq);
@@ -495,48 +574,185 @@ router.put('/tai-xe/:id', async (req, res) => {
   try {
     const {
       hoTen, sdt, soGplx, hanGplx, hangGplx, ngayCapGplx,
+      maCccd, ngayCapCccd, hanCccd, ngaySinh, queQuan, diaChiThuongTru,
+      nguoiLienHeKhanCap, sdtLienHeKhanCap,
     } = req.body;
     if (
       (hangGplx != null && !HANG_GPLX_HOP_LE.has(hangGplx)) ||
+      (hoTen != null && (typeof hoTen !== 'string' || hoTen.trim().length === 0)) ||
       (ngayCapGplx != null && ngayCapGplx !== '' && !laNgayIsoHopLe(ngayCapGplx)) ||
-      (hanGplx != null && hanGplx !== '' && !laNgayIsoHopLe(hanGplx))
+      (hanGplx != null && hanGplx !== '' && !laNgayIsoHopLe(hanGplx)) ||
+      (ngaySinh != null && ngaySinh !== '' && !laNgayIsoHopLe(ngaySinh)) ||
+      (ngayCapCccd != null && ngayCapCccd !== '' && !laNgayIsoHopLe(ngayCapCccd)) ||
+      (hanCccd != null && hanCccd !== '' && !laNgayIsoHopLe(hanCccd)) ||
+      (maCccd != null && maCccd !== '' &&
+        (typeof maCccd !== 'string' || !/^\d{9,12}$/.test(maCccd))) ||
+      [
+        [hoTen, 120],
+        [soGplx, 50],
+        [queQuan, 500],
+        [diaChiThuongTru, 500],
+        [nguoiLienHeKhanCap, 120],
+        [sdtLienHeKhanCap, 20],
+      ].some(([value, max]) =>
+        value != null && (typeof value !== 'string' || value.length > max)) ||
+      (sdtLienHeKhanCap != null &&
+        sdtLienHeKhanCap !== '' &&
+        !/^[+0-9 ()-]{7,20}$/.test(sdtLienHeKhanCap))
     ) {
       return res.status(400).json({ loi: 'Thông tin giấy phép lái xe không hợp lệ.' });
     }
     const kq = await trongGiaoDich(async (client) => {
       const hienTai = await client.query(
-        'SELECT * FROM tai_xe WHERE id = $1 FOR UPDATE',
+        `SELECT tx.*, nd.ho_ten, nd.sdt
+         FROM tai_xe tx
+         JOIN nguoi_dung nd ON nd.id = tx.nguoi_dung_id
+         WHERE tx.id = $1
+         FOR UPDATE OF tx, nd`,
         [req.params.id],
       );
       if (!hienTai.rows[0]) throw loiKhongTimThay('tài xế');
+      const current = hienTai.rows[0];
+      const next = {
+        hoTen: hoTen === undefined ? current.ho_ten : hoTen,
+        sdt: sdt === undefined ? current.sdt : sdt,
+        soGplx: soGplx === undefined ? current.so_gplx : soGplx?.trim() || null,
+        hanGplx: hanGplx === undefined ? current.han_gplx : hanGplx || null,
+        hangGplx: hangGplx === undefined ? current.hang_gplx : hangGplx || null,
+        ngayCapGplx: ngayCapGplx === undefined ? current.ngay_cap_gplx : ngayCapGplx || null,
+        maCccd: maCccd === undefined ? current.ma_cccd : maCccd || null,
+        ngayCapCccd: ngayCapCccd === undefined
+          ? current.ngay_cap_cccd
+          : ngayCapCccd || null,
+        hanCccd: hanCccd === undefined ? current.han_cccd : hanCccd || null,
+        ngaySinh: ngaySinh === undefined ? current.ngay_sinh : ngaySinh || null,
+        queQuan: queQuan === undefined ? current.que_quan : queQuan?.trim() || null,
+        diaChiThuongTru: diaChiThuongTru === undefined
+          ? current.dia_chi_thuong_tru
+          : diaChiThuongTru?.trim() || null,
+        nguoiLienHeKhanCap: nguoiLienHeKhanCap === undefined
+          ? current.nguoi_lien_he_khan_cap
+          : nguoiLienHeKhanCap?.trim() || null,
+        sdtLienHeKhanCap: sdtLienHeKhanCap === undefined
+          ? current.sdt_lien_he_khan_cap
+          : sdtLienHeKhanCap?.trim() || null,
+      };
       const thayDoiGplx =
-        hienTai.rows[0].so_gplx !== soGplx ||
-        String(hienTai.rows[0].han_gplx ?? '') !== String(hanGplx ?? '') ||
-        String(hienTai.rows[0].hang_gplx ?? '') !== String(hangGplx ?? '') ||
-        String(hienTai.rows[0].ngay_cap_gplx ?? '') !== String(ngayCapGplx ?? '');
+        current.so_gplx !== next.soGplx ||
+        String(current.han_gplx ?? '') !== String(next.hanGplx ?? '') ||
+        String(current.hang_gplx ?? '') !== String(next.hangGplx ?? '') ||
+        String(current.ngay_cap_gplx ?? '') !== String(next.ngayCapGplx ?? '');
+      const thayDoiTruong = thayDoiGplx ||
+        current.ma_cccd !== next.maCccd ||
+        String(current.ngay_cap_cccd ?? '') !== String(next.ngayCapCccd ?? '') ||
+        String(current.han_cccd ?? '') !== String(next.hanCccd ?? '') ||
+        String(current.ngay_sinh ?? '') !== String(next.ngaySinh ?? '') ||
+        current.que_quan !== next.queQuan ||
+        current.dia_chi_thuong_tru !== next.diaChiThuongTru ||
+        current.nguoi_lien_he_khan_cap !== next.nguoiLienHeKhanCap ||
+        current.sdt_lien_he_khan_cap !== next.sdtLienHeKhanCap ||
+        (hoTen !== undefined && hoTen !== current.ho_ten) ||
+        (sdt !== undefined && sdt !== current.sdt);
       const tx = await client.query(
         `UPDATE tai_xe
          SET so_gplx = $1, han_gplx = $2, hang_gplx = $3, ngay_cap_gplx = $4,
-             trang_thai_gplx = CASE WHEN $5 THEN 'CHO_XAC_MINH' ELSE trang_thai_gplx END,
-             gplx_xac_minh_luc = CASE WHEN $5 THEN NULL ELSE gplx_xac_minh_luc END,
-             gplx_xac_minh_boi_id = CASE WHEN $5 THEN NULL ELSE gplx_xac_minh_boi_id END,
-             gplx_ly_do_tu_choi = CASE WHEN $5 THEN NULL ELSE gplx_ly_do_tu_choi END
-         WHERE id = $6 RETURNING *`,
+             ma_cccd = $5, ngay_cap_cccd = $6, han_cccd = $7,
+             ngay_sinh = $8, que_quan = $9, dia_chi_thuong_tru = $10,
+             nguoi_lien_he_khan_cap = $11, sdt_lien_he_khan_cap = $12,
+             trang_thai_gplx = CASE WHEN $13 THEN 'CHO_XAC_MINH' ELSE trang_thai_gplx END,
+             gplx_xac_minh_luc = CASE WHEN $13 THEN NULL ELSE gplx_xac_minh_luc END,
+             gplx_xac_minh_boi_id = CASE WHEN $13 THEN NULL ELSE gplx_xac_minh_boi_id END,
+             gplx_ly_do_tu_choi = CASE WHEN $13 THEN NULL ELSE gplx_ly_do_tu_choi END,
+             trang_thai_ho_so = CASE
+               WHEN $14 AND trang_thai_ho_so IN ('ACTIVE', 'DAT') THEN 'SUSPENDED'
+               WHEN $14 THEN 'DRAFT'
+               ELSE trang_thai_ho_so
+             END,
+             ho_so_ly_do = CASE WHEN $14 THEN 'Thông tin hồ sơ thay đổi; cần duyệt lại.' ELSE ho_so_ly_do END,
+             ho_so_phien_ban = ho_so_phien_ban + CASE WHEN $14 THEN 1 ELSE 0 END,
+             ho_so_cap_nhat_boi_id = CASE WHEN $14 THEN $15 ELSE ho_so_cap_nhat_boi_id END,
+             ho_so_cap_nhat_luc = CASE WHEN $14 THEN NOW() ELSE ho_so_cap_nhat_luc END,
+             ho_so_can_duyet_hai_cap = CASE WHEN $14 THEN TRUE ELSE ho_so_can_duyet_hai_cap END,
+             ho_so_gui_duyet_luc = CASE WHEN $14 THEN NULL ELSE ho_so_gui_duyet_luc END
+         WHERE id = $16 RETURNING *`,
         [
-          soGplx, hanGplx || null, hangGplx || null, ngayCapGplx || null,
-          thayDoiGplx, req.params.id,
+          next.soGplx,
+          next.hanGplx,
+          next.hangGplx,
+          next.ngayCapGplx,
+          next.maCccd,
+          next.ngayCapCccd,
+          next.hanCccd,
+          next.ngaySinh,
+          next.queQuan,
+          next.diaChiThuongTru,
+          next.nguoiLienHeKhanCap,
+          next.sdtLienHeKhanCap,
+          thayDoiGplx,
+          thayDoiTruong,
+          req.nguoiDung.id,
+          req.params.id,
         ]
       );
       await client.query(
         'UPDATE nguoi_dung SET ho_ten = $1, sdt = $2 WHERE id = $3',
-        [hoTen, sdt, tx.rows[0].nguoi_dung_id]
+        [next.hoTen, next.sdt, tx.rows[0].nguoi_dung_id]
       );
-      if (thayDoiGplx) {
+      if (thayDoiTruong) {
+        await client.query(`
+          UPDATE nguoi_dung
+          SET dang_hoat_dong = FALSE,
+              auth_version = auth_version + CASE WHEN dang_hoat_dong THEN 1 ELSE 0 END
+          WHERE id = $1
+        `, [tx.rows[0].nguoi_dung_id]);
+        const fields = [
+          ['ho_ten', current.ho_ten, next.hoTen],
+          ['ma_cccd', current.ma_cccd, next.maCccd],
+          ['han_cccd', current.han_cccd, next.hanCccd],
+          ['ngay_sinh', current.ngay_sinh, next.ngaySinh],
+          ['que_quan', current.que_quan, next.queQuan],
+          ['dia_chi_thuong_tru', current.dia_chi_thuong_tru, next.diaChiThuongTru],
+          ['so_gplx', current.so_gplx, next.soGplx],
+          ['hang_gplx', current.hang_gplx, next.hangGplx],
+          ['ngay_cap_gplx', current.ngay_cap_gplx, next.ngayCapGplx],
+          ['han_gplx', current.han_gplx, next.hanGplx],
+          ['nguoi_lien_he_khan_cap', current.nguoi_lien_he_khan_cap, next.nguoiLienHeKhanCap],
+          ['sdt_lien_he_khan_cap', current.sdt_lien_he_khan_cap, next.sdtLienHeKhanCap],
+        ];
+        for (const [field, oldValue, newValue] of fields) {
+          if (String(oldValue ?? '') === String(newValue ?? '')) continue;
+          await client.query(`
+            INSERT INTO tai_xe_ho_so_truong_nguon
+              (tai_xe_id, ten_truong, nguon, ly_do_nhap_tay, cap_nhat_boi_id)
+            VALUES ($1, $2, 'MANUAL', 'Admin cập nhật; cần đối chiếu hồ sơ gốc.', $3)
+            ON CONFLICT (tai_xe_id, ten_truong) DO UPDATE
+            SET nguon = 'MANUAL',
+                do_tin_cay = NULL,
+                phien_ban_tai_lieu_id = NULL,
+                ly_do_nhap_tay = EXCLUDED.ly_do_nhap_tay,
+                cap_nhat_boi_id = EXCLUDED.cap_nhat_boi_id,
+                cap_nhat_luc = NOW()
+          `, [req.params.id, field, req.nguoiDung.id]);
+        }
+        await client.query(`
+          INSERT INTO tai_xe_ho_so_audit
+            (tai_xe_id, su_kien, chi_tiet, nguoi_thuc_hien_id)
+          VALUES ($1, 'SUA_TRUONG', jsonb_build_object('soTruongThayDoi', $2), $3)
+        `, [
+          req.params.id,
+          [
+            'ho_ten', 'ma_cccd', 'ngay_sinh', 'que_quan',
+            'dia_chi_thuong_tru', 'so_gplx', 'hang_gplx',
+            'ngay_cap_gplx', 'han_gplx',
+            'nguoi_lien_he_khan_cap', 'sdt_lien_he_khan_cap',
+          ],
+          req.nguoiDung.id,
+        ]);
         await client.query(
           `INSERT INTO tai_xe_gplx_lich_su
              (tai_xe_id, trang_thai, hang_gplx, han_gplx, nguoi_thuc_hien_id, ghi_chu)
            VALUES ($1, 'CHO_XAC_MINH', $2, $3, $4, 'Cập nhật thông tin giấy phép; yêu cầu xác minh lại.')`,
-          [req.params.id, hangGplx || null, hanGplx || null, req.nguoiDung.id],
+          [req.params.id, next.hangGplx, next.hanGplx, req.nguoiDung.id],
         );
       }
       return tx.rows[0];
@@ -577,9 +793,9 @@ router.post('/tai-xe/:id/xac-minh-gplx', async (req, res) => {
           !hoSo.so_gplx ||
           !HANG_GPLX_HOP_LE.has(hoSo.hang_gplx) ||
           !hoSo.han_gplx ||
-          String(hoSo.han_gplx).slice(0, 10) < new Date().toISOString().slice(0, 10) ||
+          new Date(hoSo.han_gplx).toISOString().slice(0, 10) < new Date().toISOString().slice(0, 10) ||
           (hoSo.ngay_cap_gplx &&
-            String(hoSo.ngay_cap_gplx).slice(0, 10) > new Date().toISOString().slice(0, 10))
+            new Date(hoSo.ngay_cap_gplx).toISOString().slice(0, 10) > new Date().toISOString().slice(0, 10))
         )
       ) {
         return {
@@ -599,10 +815,11 @@ router.post('/tai-xe/:id/xac-minh-gplx', async (req, res) => {
         `INSERT INTO tai_xe_gplx_lich_su
            (tai_xe_id, trang_thai, hang_gplx, han_gplx, nguoi_thuc_hien_id, ghi_chu)
          VALUES ($1, $2, $3, $4, $5, $6)`,
-        [
-          req.params.id, trangThai, hoSo.hang_gplx, hoSo.han_gplx,
-          req.nguoiDung.id, ghiChu.trim() || null,
-        ],
+         [
+           req.params.id, trangThai, hoSo.hang_gplx,
+           hoSo.han_gplx ? new Date(hoSo.han_gplx).toISOString().slice(0, 10) : null,
+           req.nguoiDung.id, ghiChu.trim() || null,
+         ],
       );
       return capNhat.rows[0];
     });
@@ -915,15 +1132,28 @@ async function moKhoaTheoHoSo(req, res, bangHoSo, vaiTro) {
   }
 
   try {
-    const kq = await truyVan(
-      `UPDATE nguoi_dung
-       SET dang_hoat_dong = TRUE,
-           auth_version = auth_version + CASE WHEN dang_hoat_dong THEN 0 ELSE 1 END
-       WHERE id = (SELECT nguoi_dung_id FROM ${bangHoSo} WHERE id = $1)
-         AND vai_tro = $2
-       RETURNING id, email, ho_ten, vai_tro, dang_hoat_dong`,
-      [Number(id), vaiTro],
-    );
+    const kq = await trongGiaoDich(async (client) => {
+      if (bangHoSo === 'tai_xe') {
+        const profile = await client.query(`
+          SELECT trang_thai_ho_so FROM tai_xe WHERE id = $1 FOR UPDATE
+        `, [Number(id)]);
+        if (!profile.rows[0]) return { rows: [] };
+        if (profile.rows[0].trang_thai_ho_so !== 'ACTIVE') {
+          const loi = new Error('Chỉ mở khóa được tài xế có hồ sơ đã duyệt và đang hoạt động.');
+          loi.trangThai = 409;
+          throw loi;
+        }
+      }
+      return client.query(
+        `UPDATE nguoi_dung
+         SET dang_hoat_dong = TRUE,
+             auth_version = auth_version + CASE WHEN dang_hoat_dong THEN 0 ELSE 1 END
+         WHERE id = (SELECT nguoi_dung_id FROM ${bangHoSo} WHERE id = $1)
+           AND vai_tro = $2
+         RETURNING id, email, ho_ten, vai_tro, dang_hoat_dong`,
+        [Number(id), vaiTro],
+      );
+    });
     if (!kq.rows[0]) {
       return guiLoi(
         res,
@@ -965,15 +1195,32 @@ router.patch('/tai-khoan/:nguoiDungId/mo-khoa', async (req, res) => {
   }
 
   try {
-    const kq = await truyVan(
-      `UPDATE nguoi_dung
-       SET dang_hoat_dong = TRUE,
-           auth_version = auth_version + CASE WHEN dang_hoat_dong THEN 0 ELSE 1 END
-       WHERE id = $1
-         AND vai_tro IN ('TAI_XE', 'BAO_MAU', 'PHU_HUYNH')
-       RETURNING id, email, ho_ten, vai_tro, dang_hoat_dong`,
-      [Number(nguoiDungId)],
-    );
+    const kq = await trongGiaoDich(async (client) => {
+      const profile = await client.query(`
+        SELECT nd.vai_tro, tx.trang_thai_ho_so
+        FROM nguoi_dung nd
+        LEFT JOIN tai_xe tx ON tx.nguoi_dung_id = nd.id
+        WHERE nd.id = $1
+        FOR UPDATE OF nd
+      `, [Number(nguoiDungId)]);
+      if (
+        profile.rows[0]?.vai_tro === 'TAI_XE' &&
+        profile.rows[0].trang_thai_ho_so !== 'ACTIVE'
+      ) {
+        const loi = new Error('Chỉ mở khóa được tài xế có hồ sơ đã duyệt và đang hoạt động.');
+        loi.trangThai = 409;
+        throw loi;
+      }
+      return client.query(
+        `UPDATE nguoi_dung
+         SET dang_hoat_dong = TRUE,
+             auth_version = auth_version + CASE WHEN dang_hoat_dong THEN 0 ELSE 1 END
+         WHERE id = $1
+           AND vai_tro IN ('TAI_XE', 'BAO_MAU', 'PHU_HUYNH')
+         RETURNING id, email, ho_ten, vai_tro, dang_hoat_dong`,
+        [Number(nguoiDungId)],
+      );
+    });
     if (!kq.rows[0]) {
       return guiLoi(
         res,

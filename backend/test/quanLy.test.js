@@ -14,7 +14,7 @@ const hienTai = {
 const fakeDb = {
   truyVan: (sql, params) => {
     if (/SELECT vai_tro, dang_hoat_dong, auth_version\s+FROM nguoi_dung/.test(sql)) {
-      return Promise.resolve({ rows: [{ vai_tro: params[1], dang_hoat_dong: true }] });
+      return Promise.resolve({ rows: [{ vai_tro: params[1], dang_hoat_dong: true, auth_version: 0 }] });
     }
     return hienTai.truyVan(sql, params);
   },
@@ -1005,6 +1005,8 @@ test('POST /tai-xe voi mat khau hop le tao tai khoan va ho so trong cung giao di
         return { rows: [{ id: 3, nguoi_dung_id: 11, so_gplx: 'GPLX1', han_gplx: null }] };
       }
       if (/INSERT INTO tai_xe_gplx_lich_su/.test(sql)) return { rows: [] };
+      if (/INSERT INTO tai_xe_ho_so_truong_nguon/.test(sql)) return { rows: [] };
+      if (/INSERT INTO tai_xe_ho_so_audit/.test(sql)) return { rows: [] };
       throw new Error(`SQL khong mong doi: ${sql}`);
     },
   });
@@ -1023,8 +1025,10 @@ test('POST /tai-xe voi mat khau hop le tao tai khoan va ho so trong cung giao di
   assert.equal(kq.status, 201);
   assert.equal(kq.body.id, 3);
   assert.equal(kq.body.nguoi_dung_id, 11);
-  assert.equal(cacLenh.length, 3);
+  assert.equal(cacLenh.length, 6);
   assert.ok(cacLenh.some(({ sql }) => /INSERT INTO tai_xe_gplx_lich_su/.test(sql)));
+  assert.ok(cacLenh.some(({ sql }) => /INSERT INTO tai_xe_ho_so_truong_nguon/.test(sql)));
+  assert.ok(cacLenh.some(({ sql }) => /INSERT INTO tai_xe_ho_so_audit/.test(sql)));
   assert.notEqual(cacLenh[0].params[1], '123456');
 });
 
@@ -1125,18 +1129,29 @@ test('DELETE /tai-xe vo hieu hoa tai khoan thay vi xoa cung du lieu lich su', as
 test('PATCH mo-khoa cap nhat tai khoan theo nguoi_dung.id va chi vai tro nhan su/phu huynh', async () => {
   const cacLenh = [];
   const vaiTro = ['TAI_XE', 'BAO_MAU', 'PHU_HUYNH'];
-  hienTai.truyVan = async (sql, params) => {
-    cacLenh.push({ sql, params });
-    return {
-      rows: [{
-        id: params[0],
-        email: `${params[0]}@example.com`,
-        ho_ten: 'Tài khoản thử nghiệm',
-        vai_tro: vaiTro[cacLenh.length - 1],
-        dang_hoat_dong: true,
-      }],
-    };
-  };
+  const rolesById = new Map([[11, vaiTro[0]], [30, vaiTro[1]], [40, vaiTro[2]]]);
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/SELECT nd\.vai_tro, tx\.trang_thai_ho_so/.test(sql)) {
+        return {
+          rows: [{
+            vai_tro: rolesById.get(params[0]),
+            trang_thai_ho_so: rolesById.get(params[0]) === 'TAI_XE' ? 'ACTIVE' : null,
+          }],
+        };
+      }
+      return {
+        rows: [{
+          id: params[0],
+          email: `${params[0]}@example.com`,
+          ho_ten: 'Tài khoản thử nghiệm',
+          vai_tro: rolesById.get(params[0]),
+          dang_hoat_dong: true,
+        }],
+      };
+    },
+  });
 
   for (const id of [11, 30, 40]) {
     const kq = await goi(`/api/quan-ly/tai-khoan/${id}/mo-khoa`, {
@@ -1148,18 +1163,25 @@ test('PATCH mo-khoa cap nhat tai khoan theo nguoi_dung.id va chi vai tro nhan su
     assert.equal(kq.body.thongBao, 'Đã mở khóa tài khoản.');
   }
 
-  assert.deepEqual(cacLenh.map(({ params }) => params), [[11], [30], [40]]);
+  assert.deepEqual(
+    cacLenh.filter(({ sql }) => /UPDATE nguoi_dung/.test(sql))
+      .map(({ params }) => params),
+    [[11], [30], [40]],
+  );
   assert.ok(cacLenh.every(({ sql }) =>
-    /UPDATE nguoi_dung[\s\S]*dang_hoat_dong = TRUE[\s\S]*vai_tro IN \('TAI_XE', 'BAO_MAU', 'PHU_HUYNH'\)/.test(sql),
+    /SELECT nd\.vai_tro, tx\.trang_thai_ho_so/.test(sql) ||
+      /UPDATE nguoi_dung[\s\S]*dang_hoat_dong = TRUE[\s\S]*vai_tro IN \('TAI_XE', 'BAO_MAU', 'PHU_HUYNH'\)/.test(sql),
   ));
 });
 
 test('PATCH mo-khoa tu choi id sai, tai khoan khong ton tai va nguoi khong co quyen', async () => {
   let soLanGoiDb = 0;
-  hienTai.truyVan = async () => {
-    soLanGoiDb += 1;
-    return { rows: [] };
-  };
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async () => {
+      soLanGoiDb += 1;
+      return { rows: [] };
+    },
+  });
 
   const idSai = await goi('/api/quan-ly/tai-khoan/0/mo-khoa', {
     method: 'PATCH',
@@ -1188,24 +1210,58 @@ test('PATCH mo-khoa tu choi id sai, tai khoan khong ton tai va nguoi khong co qu
   assert.equal(khongTonTai.body.maLoi, 'KHONG_TIM_THAY_TAI_KHOAN');
   assert.equal(khongCoQuyen.status, 403);
   assert.equal(khongCoQuyen.body.maLoi, 'KHONG_CO_QUYEN');
-  assert.equal(soLanGoiDb, 1);
+  assert.equal(soLanGoiDb, 2);
+});
+
+test('PATCH mo-khoa chặn tài xế chưa được duyệt ở cả hai endpoint', async () => {
+  const statements = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql) => {
+      statements.push(sql);
+      if (/SELECT (?:nd\.vai_tro, tx\.trang_thai_ho_so|trang_thai_ho_so FROM tai_xe)/.test(sql)) {
+        return {
+          rows: [{
+            vai_tro: 'TAI_XE',
+            trang_thai_ho_so: 'DRAFT',
+          }],
+        };
+      }
+      return { rows: [] };
+    },
+  });
+
+  const byProfile = await goi('/api/quan-ly/tai-xe/3/mo-khoa', {
+    method: 'PATCH',
+  });
+  const byAccount = await goi('/api/quan-ly/tai-khoan/11/mo-khoa', {
+    method: 'PATCH',
+  });
+
+  assert.equal(byProfile.status, 409);
+  assert.equal(byAccount.status, 409);
+  assert.equal(statements.filter((sql) => /UPDATE nguoi_dung/.test(sql)).length, 0);
 });
 
 test('PATCH mo-khoa theo ID ho so tai xe va bao mau, khong phu thuoc nguoi_dung_id tu client', async () => {
   const daGoi = [];
-  hienTai.truyVan = async (sql, params) => {
-    daGoi.push({ sql, params });
-    const taiXe = sql.includes('FROM tai_xe');
-    return {
-      rows: [{
-        id: taiXe ? 11 : 30,
-        email: taiXe ? 'driver@example.com' : 'caregiver@example.com',
-        ho_ten: 'Tài khoản thử nghiệm',
-        vai_tro: taiXe ? 'TAI_XE' : 'BAO_MAU',
-        dang_hoat_dong: true,
-      }],
-    };
-  };
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      daGoi.push({ sql, params });
+      if (/SELECT trang_thai_ho_so FROM tai_xe/.test(sql)) {
+        return { rows: [{ trang_thai_ho_so: 'ACTIVE' }] };
+      }
+      const taiXe = sql.includes('FROM tai_xe');
+      return {
+        rows: [{
+          id: taiXe ? 11 : 30,
+          email: taiXe ? 'driver@example.com' : 'caregiver@example.com',
+          ho_ten: 'Tài khoản thử nghiệm',
+          vai_tro: taiXe ? 'TAI_XE' : 'BAO_MAU',
+          dang_hoat_dong: true,
+        }],
+      };
+    },
+  });
 
   for (const [path, profileId, table, role, accountId] of [
     ['/api/quan-ly/tai-xe/3/mo-khoa', 3, 'tai_xe', 'TAI_XE', 11],
@@ -1216,17 +1272,20 @@ test('PATCH mo-khoa theo ID ho so tai xe va bao mau, khong phu thuoc nguoi_dung_
     assert.equal(kq.status, 200);
     assert.equal(kq.body.taiKhoan.id, accountId);
     assert.equal(kq.body.taiKhoan.vai_tro, role);
-    assert.equal(daGoi.at(-1).params[0], profileId);
-    assert.equal(daGoi.at(-1).params[1], role);
-    assert.match(daGoi.at(-1).sql, new RegExp(`FROM ${table}`));
-    assert.match(daGoi.at(-1).sql, /auth_version = auth_version \+ CASE/);
+    const update = daGoi.findLast(({ sql }) => /UPDATE nguoi_dung/.test(sql));
+    assert.equal(update.params[0], profileId);
+    assert.equal(update.params[1], role);
+    assert.match(update.sql, new RegExp(`FROM ${table}`));
+    assert.match(update.sql, /auth_version = auth_version \+ CASE/);
   }
 
   let soLanTruyVan = 0;
-  hienTai.truyVan = async () => {
-    soLanTruyVan += 1;
-    return { rows: [] };
-  };
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async () => {
+      soLanTruyVan += 1;
+      return { rows: [] };
+    },
+  });
   const idSai = await goi('/api/quan-ly/tai-xe/0/mo-khoa', {
     method: 'PATCH',
   });

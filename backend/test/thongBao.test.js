@@ -16,7 +16,7 @@ require.cache[duongDanDb] = {
   exports: {
     truyVan: (sql, params) => {
       if (/SELECT vai_tro, dang_hoat_dong, auth_version\s+FROM nguoi_dung/.test(sql)) {
-        return Promise.resolve({ rows: [{ vai_tro: params[1], dang_hoat_dong: true }] });
+        return Promise.resolve({ rows: [{ vai_tro: params[1], dang_hoat_dong: true, auth_version: 0 }] });
       }
       return hienTai.truyVan(sql, params);
     },

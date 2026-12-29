@@ -20,9 +20,11 @@ dependencies:
   geolocator: 14.2.0
   mobile_scanner: ^7.5.1
   file_picker: ^13.6.3
+  image_picker: ^1.1.2
 
   material_ui: any
   cupertino_ui: any
+  url_launcher: ^6.3.3
 dev_dependencies:
   flutter_test:
     sdk: flutter

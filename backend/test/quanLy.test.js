@@ -1038,6 +1038,67 @@ test('POST /tai-xe voi mat khau hop le tao tai khoan va ho so trong cung giao di
   assert.notEqual(cacLenh[0].params[1], '123456');
 });
 
+test('PUT /tai-xe/:id sửa thông tin và ép kiểu danh sách trường audit', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      cacLenh.push({ sql, params });
+      if (/SELECT tx\.\*, nd\.ho_ten, nd\.sdt/.test(sql)) {
+        return {
+          rows: [{
+            id: 3,
+            nguoi_dung_id: 11,
+            ho_ten: 'Tài Xế',
+            sdt: '0901000001',
+            so_gplx: 'GPLX1',
+            han_gplx: '2999-12-31',
+            hang_gplx: 'D2',
+            ngay_cap_gplx: '2020-01-01',
+            ma_cccd: null,
+            ngay_cap_cccd: null,
+            han_cccd: null,
+            ngay_sinh: null,
+            que_quan: null,
+            dia_chi_thuong_tru: null,
+            nguoi_lien_he_khan_cap: null,
+            sdt_lien_he_khan_cap: null,
+            trang_thai_gplx: 'CHO_XAC_MINH',
+            trang_thai_ho_so: 'DRAFT',
+          }],
+        };
+      }
+      if (/UPDATE tai_xe/.test(sql)) {
+        return {
+          rows: [{
+            id: 3,
+            nguoi_dung_id: 11,
+            trang_thai_gplx: 'CHO_XAC_MINH',
+          }],
+        };
+      }
+      return { rows: [] };
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/tai-xe/3', {
+    method: 'PUT',
+    body: JSON.stringify({
+      hoTen: 'Tài Xế',
+      sdt: '0901000002',
+      soGplx: 'GPLX1',
+      hanGplx: '2999-12-31',
+      hangGplx: 'D2',
+      ngayCapGplx: '2020-01-01',
+    }),
+  });
+
+  assert.equal(kq.status, 200);
+  const audit = cacLenh.find(({ sql }) =>
+    /INSERT INTO tai_xe_ho_so_audit/.test(sql));
+  assert.ok(audit);
+  assert.match(audit.sql, /to_jsonb\(\$2::text\[\]\)/);
+});
+
 test('POST /tai-xe/:id/xac-minh-gplx ghi trạng thái và lịch sử khi GPLX hợp lệ', async () => {
   const cacLenh = [];
   hienTai.trongGiaoDich = async (callback) => callback({

@@ -753,7 +753,12 @@ router.put('/tai-xe/:id', async (req, res) => {
         await client.query(`
           INSERT INTO tai_xe_ho_so_audit
             (tai_xe_id, su_kien, chi_tiet, nguoi_thuc_hien_id)
-          VALUES ($1, 'SUA_TRUONG', jsonb_build_object('soTruongThayDoi', $2), $3)
+          VALUES (
+            $1,
+            'SUA_TRUONG',
+            jsonb_build_object('soTruongThayDoi', to_jsonb($2::text[])),
+            $3
+          )
         `, [
           req.params.id,
           [

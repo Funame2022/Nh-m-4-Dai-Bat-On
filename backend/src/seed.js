@@ -117,7 +117,7 @@ async function napDuLieuMau(matKhau) {
 
     const xe = await client.query(`
       INSERT INTO xe (bien_so, suc_chua, han_dang_kiem)
-      VALUES ('51B-246.89', 29, '2027-06-30')
+      VALUES ('DEMO-001', 29, '2027-06-30')
       ON CONFLICT (bien_so) DO UPDATE
         SET suc_chua = EXCLUDED.suc_chua, han_dang_kiem = EXCLUDED.han_dang_kiem
       RETURNING id

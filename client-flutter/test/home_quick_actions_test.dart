@@ -50,7 +50,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 100));
         }
 
-        await tester.tap(find.byType(FloatingActionButton));
+        await tester.tap(find.byTooltip('Thao tác nhanh'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
 

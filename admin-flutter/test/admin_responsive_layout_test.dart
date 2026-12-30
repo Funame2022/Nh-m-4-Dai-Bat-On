@@ -24,6 +24,44 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
   });
 
+  testWidgets('header Admin giữ tối đa hai nhóm thao tác trên màn hẹp', (
+    tester,
+  ) async {
+    final client = _emptyClient();
+    addTearDown(client.close);
+
+    await http.runWithClient(() async {
+      await _pumpShell(tester, const Size(320, 568));
+      expect(find.byTooltip('Thông báo'), findsOneWidget);
+      expect(find.byTooltip('Tài khoản và cài đặt'), findsOneWidget);
+      expect(find.byTooltip('Giao diện'), findsNothing);
+      expect(find.byTooltip('Lịch sử đăng nhập'), findsNothing);
+      expect(find.byTooltip('Đăng xuất'), findsNothing);
+      expect(tester.takeException(), isNull);
+    }, () => client);
+  });
+
+  testWidgets(
+    'Admin dùng NavigationRail và giữ lối vào Chức năng trên tablet',
+    (tester) async {
+      final client = _emptyClient();
+      addTearDown(client.close);
+
+      await http.runWithClient(() async {
+        await _pumpShell(tester, const Size(768, 1024));
+        expect(find.byType(NavigationRail), findsOneWidget);
+        expect(find.byTooltip('Chức năng'), findsOneWidget);
+        await tester.tap(find.byTooltip('Chức năng'));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Tất cả chức năng quản trị.'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      }, () => client);
+    },
+  );
+
   testWidgets('thanh nhanh có đúng bốn biểu tượng và Chức năng ở 320px', (
     tester,
   ) async {

@@ -171,8 +171,36 @@ class _ParentTabState extends State<_ParentTab> {
                             color: active ? Colors.green : Colors.grey,
                           ),
                           title: Text(textOf(item, 'ho_ten')),
-                          subtitle: Text(
-                            '${textOf(item, 'email')} • ${active ? 'Hoạt động' : 'Đã khóa'} • HS: ${linked.isEmpty ? '—' : linked}',
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                textOf(item, 'email'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 4),
+                              Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
+                                children: [
+                                  Chip(
+                                    label: Text(
+                                      active ? 'Hoạt động' : 'Đã khóa',
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                    materialTapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  Text(
+                                    'Học sinh: ${linked.isEmpty ? '—' : linked}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -201,20 +229,15 @@ class _ParentTabState extends State<_ParentTab> {
                                   }
                                 },
                               ),
-                              const SizedBox(width: 4),
-                              IconButton(
-                                tooltip: 'Chi tiết tài khoản',
-                                onPressed: () => Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => AccountDetailScreen(
-                                      type: AccountType.parent,
-                                      account: item,
-                                    ),
-                                  ),
-                                ),
-                                icon: const Icon(Icons.chevron_right),
-                              ),
                             ],
+                          ),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => AccountDetailScreen(
+                                type: AccountType.parent,
+                                account: item,
+                              ),
+                            ),
                           ),
                         ),
                       );

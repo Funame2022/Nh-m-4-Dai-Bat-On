@@ -26,6 +26,12 @@ function query(sql, params = []) {
       rows: [{ vai_tro: 'PHU_HUYNH', dang_hoat_dong: true, auth_version: 0 }],
     });
   }
+  if (/FROM phien_dang_nhap\s+WHERE id = \$1 AND nguoi_dung_id = \$2/.test(sql)) {
+    return Promise.resolve({ rows: [{ id: params[0], thu_hoi_luc: null, het_han_luc: new Date(Date.now() + 60 * 60 * 1000), lan_hoat_dong_luc: new Date() }] });
+  }
+  if (/UPDATE phien_dang_nhap\s+SET lan_hoat_dong_luc/.test(sql)) {
+    return Promise.resolve({ rows: [] });
+  }
   if (/FROM phu_huynh_hoc_sinh/.test(sql)) {
     return Promise.resolve({ rows: state.linked ? [{ '?column?': 1 }] : [] });
   }

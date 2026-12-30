@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:file_picker/file_picker.dart';
 
 import '../services/api_service.dart';
 import 'account_detail_screen.dart';
 import 'common.dart';
+import 'driver_documents_screen.dart';
 
 String _gplxStatus(String? status) => switch (status) {
   'DAT' => 'đã xác minh',
@@ -11,6 +11,65 @@ String _gplxStatus(String? status) => switch (status) {
   'BI_THU_HOI' => 'đã thu hồi',
   _ => 'chờ xác minh',
 };
+
+enum _FleetVehicleAction { edit, delete }
+
+enum _FleetAccountAction {
+  edit,
+  toggleStatus,
+  resetPassword,
+  copyEmail,
+  documents,
+  verifyLicense,
+  rejectLicense,
+  revokeLicense,
+  details,
+}
+
+class _FleetMenuItem extends StatelessWidget {
+  const _FleetMenuItem({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Icon(icon, size: 20),
+      const SizedBox(width: 12),
+      Expanded(child: Text(label, overflow: TextOverflow.ellipsis)),
+    ],
+  );
+}
+
+class _FleetStatusChip extends StatelessWidget {
+  const _FleetStatusChip({required this.label, this.color});
+
+  final String label;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final foreground = color ?? scheme.onSurfaceVariant;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: foreground.withValues(alpha: .12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.labelSmall
+              ?.copyWith(color: foreground, fontWeight: FontWeight.w600),
+        ),
+      ),
+    );
+  }
+}
 
 class InputField {
   final String key;
@@ -305,40 +364,96 @@ class _VehicleTabState extends State<_VehicleTab> {
               itemCount: items.length,
               itemBuilder: (context, index) {
                 final item = items[index] as Map<String, dynamic>;
+                final scheme = Theme.of(context).colorScheme;
                 return Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.directions_bus),
-                    title: Text(textOf(item, 'bien_so')),
-                    subtitle: Text(
-                      'Sức chứa ${textOf(item, 'suc_chua')} • GPLX ${textOf(item, 'hang_gplx_yeu_cau', 'chưa khai báo')} • Đăng kiểm ${textOf(item, 'han_dang_kiem', '—')}',
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
                     ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
+                    child: Row(
                       children: [
-                        IconButton(
-                          onPressed: () => _edit(item),
-                          icon: const Icon(Icons.edit_outlined),
+                        CircleAvatar(
+                          backgroundColor: scheme.primaryContainer,
+                          foregroundColor: scheme.onPrimaryContainer,
+                          child: const Icon(Icons.directions_bus),
                         ),
-                        IconButton(
-                          onPressed: () async {
-                            if (!await confirmAction(
-                              context,
-                              title: 'Xóa xe',
-                              message: 'Xóa ${textOf(item, 'bien_so')}?',
-                            )) {
-                              return;
-                            }
-                            try {
-                              await ApiService.request(
-                                'DELETE',
-                                '/api/quan-ly/xe/${item['id']}',
-                              );
-                              _reload();
-                            } catch (e) {
-                              if (context.mounted) showError(context, e);
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                textOf(item, 'bien_so'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 7),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  _FleetStatusChip(
+                                    label: '${textOf(item, 'suc_chua')} chỗ',
+                                    color: scheme.secondary,
+                                  ),
+                                  _FleetStatusChip(
+                                    label:
+                                        'GPLX ${textOf(item, 'hang_gplx_yeu_cau', 'chưa khai báo')}',
+                                  ),
+                                  _FleetStatusChip(
+                                    label:
+                                        'Đăng kiểm ${textOf(item, 'han_dang_kiem', '—')}',
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        PopupMenuButton<_FleetVehicleAction>(
+                          tooltip: 'Thao tác xe',
+                          onSelected: (action) async {
+                            switch (action) {
+                              case _FleetVehicleAction.edit:
+                                await _edit(item);
+                              case _FleetVehicleAction.delete:
+                                if (!await confirmAction(
+                                  context,
+                                  title: 'Xóa xe',
+                                  message: 'Xóa ${textOf(item, 'bien_so')}?',
+                                )) {
+                                  return;
+                                }
+                                try {
+                                  await ApiService.request(
+                                    'DELETE',
+                                    '/api/quan-ly/xe/${item['id']}',
+                                  );
+                                  _reload();
+                                } catch (e) {
+                                  if (context.mounted) showError(context, e);
+                                }
                             }
                           },
-                          icon: const Icon(Icons.delete_outline),
+                          itemBuilder: (context) => const [
+                            PopupMenuItem(
+                              value: _FleetVehicleAction.edit,
+                              child: _FleetMenuItem(
+                                icon: Icons.edit_outlined,
+                                label: 'Sửa xe',
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: _FleetVehicleAction.delete,
+                              child: _FleetMenuItem(
+                                icon: Icons.delete_outline,
+                                label: 'Xóa xe',
+                              ),
+                            ),
+                          ],
+                          icon: const Icon(Icons.more_vert_rounded),
                         ),
                       ],
                     ),
@@ -384,7 +499,7 @@ class _DriverTabState extends State<_DriverTab> {
           InputField('matKhau', 'Mật khẩu (8-72 ký tự)', obscure: true),
         InputField(
           'hoTen',
-          'Họ tên',
+          item == null ? 'Họ tên (có thể để trống để quét CCCD)' : 'Họ tên',
           initial: item == null ? null : textOf(item, 'ho_ten'),
         ),
         InputField(
@@ -466,69 +581,6 @@ class _DriverTabState extends State<_DriverTab> {
       }
       if (!mounted) return;
       showSuccess(context, 'Đã lưu tài xế');
-      _reload();
-    } catch (e) {
-      if (mounted) showError(context, e);
-    }
-  }
-
-  Future<void> _uploadDriverDocument(Map<String, dynamic> item) async {
-    final documentType = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => SimpleDialog(
-        title: const Text('Chọn loại tài liệu'),
-        children: [
-          for (final entry in const {
-            'CCCD_TREN': 'CCCD mặt trước',
-            'CCCD_DUOI': 'CCCD mặt sau',
-            'GPLX_TREN': 'GPLX mặt trước',
-            'GPLX_DUOI': 'GPLX mặt sau',
-            'KHAM_SUCKHOE': 'Giấy khám sức khỏe',
-            'NGHIEPVU_VANTAI': 'Chứng chỉ nghiệp vụ',
-          }.entries)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(dialogContext, entry.key),
-              child: Text(entry.value),
-            ),
-        ],
-      ),
-    );
-    if (documentType == null) return;
-
-    final pickedFiles = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: const ['jpg', 'jpeg', 'png', 'heic', 'pdf'],
-      compressionQuality: 82,
-    );
-    if (pickedFiles.isEmpty) return;
-    final file = pickedFiles.single;
-    final bytes = await file.readAsBytes();
-    if (bytes.length > 10 * 1024 * 1024) {
-      if (mounted) showError(context, 'File vượt quá dung lượng 10 MB.');
-      return;
-    }
-    final extension = file.extension?.toLowerCase() ?? '';
-    final contentType = switch (extension) {
-      'jpg' || 'jpeg' => 'image/jpeg',
-      'png' => 'image/png',
-      'heic' => 'image/heic',
-      'pdf' => 'application/pdf',
-      _ => '',
-    };
-    if (contentType.isEmpty) {
-      if (mounted) showError(context, 'Định dạng file không được hỗ trợ.');
-      return;
-    }
-    try {
-      await ApiService.uploadDriverCredential(
-        driverId: int.parse(item['id'].toString()),
-        documentType: documentType,
-        fileName: file.name,
-        contentType: contentType,
-        bytes: bytes,
-      );
-      if (!mounted) return;
-      showSuccess(context, 'Đã tải tài liệu và gửi chờ xác minh');
       _reload();
     } catch (e) {
       if (mounted) showError(context, e);
@@ -631,31 +683,74 @@ class _DriverTabState extends State<_DriverTab> {
               itemBuilder: (context, index) {
                 final item = items[index] as Map<String, dynamic>;
                 final active = boolOf(item, 'dang_hoat_dong', true);
+                final licenseStatus = item['trang_thai_gplx']?.toString();
+                final scheme = Theme.of(context).colorScheme;
+                final licenseColor = licenseStatus == 'DAT'
+                    ? scheme.primary
+                    : licenseStatus == 'TU_CHOI' ||
+                          licenseStatus == 'BI_THU_HOI'
+                    ? scheme.error
+                    : scheme.tertiary;
                 return Card(
-                  child: ListTile(
-                    leading: Icon(
-                      Icons.person,
-                      color: active ? Colors.green : Colors.grey,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
                     ),
-                    title: Text(textOf(item, 'ho_ten')),
-                    subtitle: Text(
-                      '${textOf(item, 'email')} • ${active ? 'Hoạt động' : 'Đã khóa'} • GPLX ${textOf(item, 'hang_gplx', 'chưa khai báo')} · ${_gplxStatus(item['trang_thai_gplx']?.toString())}',
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
+                    child: Row(
                       children: [
-                        IconButton(
-                          tooltip: 'Tải tài liệu hồ sơ',
-                          onPressed: () => _uploadDriverDocument(item),
-                          icon: const Icon(Icons.upload_file_outlined),
+                        CircleAvatar(
+                          backgroundColor: scheme.primaryContainer,
+                          foregroundColor: scheme.onPrimaryContainer,
+                          child: const Icon(Icons.person_outline_rounded),
                         ),
-                        AccountActionsMenu(
-                          active: active,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                textOf(item, 'ho_ten'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                textOf(item, 'email'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                              const SizedBox(height: 7),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  _FleetStatusChip(
+                                    label: active ? 'Hoạt động' : 'Đã khóa',
+                                    color: active
+                                        ? scheme.primary
+                                        : scheme.onSurfaceVariant,
+                                  ),
+                                  _FleetStatusChip(
+                                    label:
+                                        'GPLX ${textOf(item, 'hang_gplx', 'chưa khai báo')} · ${_gplxStatus(licenseStatus)}',
+                                    color: licenseColor,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        PopupMenuButton<_FleetAccountAction>(
+                          tooltip: 'Thao tác tài khoản',
                           onSelected: (action) async {
                             switch (action) {
-                              case AccountMenuAction.edit:
+                              case _FleetAccountAction.edit:
                                 await _edit(item);
-                              case AccountMenuAction.toggleStatus:
+                              case _FleetAccountAction.toggleStatus:
                                 await toggleAccountLock(
                                   context: context,
                                   account: item,
@@ -665,47 +760,106 @@ class _DriverTabState extends State<_DriverTab> {
                                       '/api/quan-ly/tai-xe/${item['id']}/mo-khoa',
                                   onChanged: _reload,
                                 );
-                              case AccountMenuAction.resetPassword:
+                              case _FleetAccountAction.resetPassword:
                                 await resetAccountPassword(context, item);
-                              case AccountMenuAction.copyEmail:
+                              case _FleetAccountAction.copyEmail:
                                 await copyAccountEmail(context, item);
+                              case _FleetAccountAction.documents:
+                                await Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        DriverDocumentsScreen(driver: item),
+                                  ),
+                                );
+                              case _FleetAccountAction.verifyLicense:
+                                await _setLicenseStatus(item, 'DAT');
+                              case _FleetAccountAction.rejectLicense:
+                                await _setLicenseStatus(item, 'TU_CHOI');
+                              case _FleetAccountAction.revokeLicense:
+                                await _setLicenseStatus(item, 'BI_THU_HOI');
+                              case _FleetAccountAction.details:
+                                await Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => AccountDetailScreen(
+                                      type: AccountType.driver,
+                                      account: item,
+                                    ),
+                                  ),
+                                );
+                                _reload();
                             }
                           },
-                        ),
-                        const SizedBox(width: 4),
-                        PopupMenuButton<String>(
-                          tooltip: 'Cập nhật trạng thái GPLX',
-                          onSelected: (status) =>
-                              _setLicenseStatus(item, status),
                           itemBuilder: (context) => [
-                            if (item['trang_thai_gplx'] != 'DAT')
-                              const PopupMenuItem(
-                                value: 'DAT',
-                                child: Text('Xác minh đạt'),
-                              ),
-                            if (item['trang_thai_gplx'] != 'TU_CHOI')
-                              const PopupMenuItem(
-                                value: 'TU_CHOI',
-                                child: Text('Từ chối'),
-                              ),
-                            if (item['trang_thai_gplx'] == 'DAT')
-                              const PopupMenuItem(
-                                value: 'BI_THU_HOI',
-                                child: Text('Thu hồi xác minh'),
-                              ),
-                          ],
-                        ),
-                        IconButton(
-                          tooltip: 'Chi tiết tài khoản',
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => AccountDetailScreen(
-                                type: AccountType.driver,
-                                account: item,
+                            const PopupMenuItem(
+                              value: _FleetAccountAction.details,
+                              child: _FleetMenuItem(
+                                icon: Icons.badge_outlined,
+                                label: 'Chi tiết tài khoản',
                               ),
                             ),
-                          ),
-                          icon: const Icon(Icons.chevron_right),
+                            const PopupMenuItem(
+                              value: _FleetAccountAction.edit,
+                              child: _FleetMenuItem(
+                                icon: Icons.edit_outlined,
+                                label: 'Sửa thông tin',
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: _FleetAccountAction.toggleStatus,
+                              child: _FleetMenuItem(
+                                icon: active ? Icons.block : Icons.lock_open,
+                                label: active
+                                    ? 'Khóa tài khoản'
+                                    : 'Mở khóa tài khoản',
+                              ),
+                            ),
+                            const PopupMenuItem(
+                              value: _FleetAccountAction.resetPassword,
+                              child: _FleetMenuItem(
+                                icon: Icons.password,
+                                label: 'Đặt lại mật khẩu',
+                              ),
+                            ),
+                            const PopupMenuItem(
+                              value: _FleetAccountAction.copyEmail,
+                              child: _FleetMenuItem(
+                                icon: Icons.content_copy,
+                                label: 'Sao chép email',
+                              ),
+                            ),
+                            const PopupMenuItem(
+                              value: _FleetAccountAction.documents,
+                              child: _FleetMenuItem(
+                                icon: Icons.folder_copy_outlined,
+                                label: 'Hồ sơ giấy tờ & OCR',
+                              ),
+                            ),
+                            if (licenseStatus != 'DAT')
+                              const PopupMenuItem(
+                                value: _FleetAccountAction.verifyLicense,
+                                child: _FleetMenuItem(
+                                  icon: Icons.verified_outlined,
+                                  label: 'Xác minh đạt',
+                                ),
+                              ),
+                            if (licenseStatus != 'TU_CHOI')
+                              const PopupMenuItem(
+                                value: _FleetAccountAction.rejectLicense,
+                                child: _FleetMenuItem(
+                                  icon: Icons.gpp_bad_outlined,
+                                  label: 'Từ chối GPLX',
+                                ),
+                              ),
+                            if (licenseStatus == 'DAT')
+                              const PopupMenuItem(
+                                value: _FleetAccountAction.revokeLicense,
+                                child: _FleetMenuItem(
+                                  icon: Icons.remove_moderator_outlined,
+                                  label: 'Thu hồi xác minh',
+                                ),
+                              ),
+                          ],
+                          icon: const Icon(Icons.more_vert_rounded),
                         ),
                       ],
                     ),
@@ -828,26 +982,56 @@ class _CaregiverTabState extends State<_CaregiverTab> {
               itemBuilder: (context, index) {
                 final item = items[index] as Map<String, dynamic>;
                 final active = boolOf(item, 'dang_hoat_dong', true);
+                final scheme = Theme.of(context).colorScheme;
                 return Card(
-                  child: ListTile(
-                    leading: Icon(
-                      Icons.support_agent,
-                      color: active ? Colors.green : Colors.grey,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
                     ),
-                    title: Text(textOf(item, 'ho_ten')),
-                    subtitle: Text(
-                      '${textOf(item, 'email')} • ${active ? 'Hoạt động' : 'Đã khóa'}',
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
+                    child: Row(
                       children: [
-                        AccountActionsMenu(
-                          active: active,
+                        CircleAvatar(
+                          backgroundColor: scheme.tertiaryContainer,
+                          foregroundColor: scheme.onTertiaryContainer,
+                          child: const Icon(Icons.support_agent_outlined),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                textOf(item, 'ho_ten'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                textOf(item, 'email'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                              const SizedBox(height: 7),
+                              _FleetStatusChip(
+                                label: active ? 'Hoạt động' : 'Đã khóa',
+                                color: active
+                                    ? scheme.primary
+                                    : scheme.onSurfaceVariant,
+                              ),
+                            ],
+                          ),
+                        ),
+                        PopupMenuButton<_FleetAccountAction>(
+                          tooltip: 'Thao tác tài khoản',
                           onSelected: (action) async {
                             switch (action) {
-                              case AccountMenuAction.edit:
+                              case _FleetAccountAction.edit:
                                 await _edit(item);
-                              case AccountMenuAction.toggleStatus:
+                              case _FleetAccountAction.toggleStatus:
                                 await toggleAccountLock(
                                   context: context,
                                   account: item,
@@ -858,25 +1042,63 @@ class _CaregiverTabState extends State<_CaregiverTab> {
                                       '/api/quan-ly/bao-mau/${item['id']}/mo-khoa',
                                   onChanged: _reload,
                                 );
-                              case AccountMenuAction.resetPassword:
+                              case _FleetAccountAction.resetPassword:
                                 await resetAccountPassword(context, item);
-                              case AccountMenuAction.copyEmail:
+                              case _FleetAccountAction.copyEmail:
                                 await copyAccountEmail(context, item);
+                              case _FleetAccountAction.details:
+                                await Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => AccountDetailScreen(
+                                      type: AccountType.caregiver,
+                                      account: item,
+                                    ),
+                                  ),
+                                );
+                              case _:
+                                return;
                             }
                           },
-                        ),
-                        const SizedBox(width: 4),
-                        IconButton(
-                          tooltip: 'Chi tiết tài khoản',
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => AccountDetailScreen(
-                                type: AccountType.caregiver,
-                                account: item,
+                          itemBuilder: (context) => [
+                            const PopupMenuItem(
+                              value: _FleetAccountAction.details,
+                              child: _FleetMenuItem(
+                                icon: Icons.badge_outlined,
+                                label: 'Chi tiết tài khoản',
                               ),
                             ),
-                          ),
-                          icon: const Icon(Icons.chevron_right),
+                            const PopupMenuItem(
+                              value: _FleetAccountAction.edit,
+                              child: _FleetMenuItem(
+                                icon: Icons.edit_outlined,
+                                label: 'Sửa thông tin',
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: _FleetAccountAction.toggleStatus,
+                              child: _FleetMenuItem(
+                                icon: active ? Icons.block : Icons.lock_open,
+                                label: active
+                                    ? 'Khóa tài khoản'
+                                    : 'Mở khóa tài khoản',
+                              ),
+                            ),
+                            const PopupMenuItem(
+                              value: _FleetAccountAction.resetPassword,
+                              child: _FleetMenuItem(
+                                icon: Icons.password,
+                                label: 'Đặt lại mật khẩu',
+                              ),
+                            ),
+                            const PopupMenuItem(
+                              value: _FleetAccountAction.copyEmail,
+                              child: _FleetMenuItem(
+                                icon: Icons.content_copy,
+                                label: 'Sao chép email',
+                              ),
+                            ),
+                          ],
+                          icon: const Icon(Icons.more_vert_rounded),
                         ),
                       ],
                     ),

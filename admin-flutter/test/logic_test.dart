@@ -22,6 +22,49 @@ void main() {
     expect(error.toString(), 'Không có quyền');
   });
 
+  test('ApiService tải tài liệu qua backend vào kho riêng tư', () async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    var uploadRequestSeen = false;
+    final client = MockClient((request) async {
+      if (request.method == 'POST' &&
+          request.url.path.endsWith('/ho-so-tai-lieu/upload-object')) {
+        uploadRequestSeen = true;
+        expect(request.headers['content-type'], 'application/octet-stream');
+        expect(request.headers['x-document-type'], 'GPLX_TREN');
+        expect(request.headers['x-content-type'], 'image/jpeg');
+        expect(request.bodyBytes, [0xff, 0xd8, 0xff, 0x00]);
+        return http.Response(
+          jsonEncode({'objectKey': 'staff-documents/12/GPLX_TREN/test'}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.method == 'POST' &&
+          request.url.path.endsWith('/ho-so-tai-lieu')) {
+        return http.Response(
+          jsonEncode({'id': 99}),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      return http.Response('Unexpected request', 500);
+    });
+    addTearDown(client.close);
+
+    await http.runWithClient(() async {
+      final document = await ApiService.uploadDriverCredential(
+        driverId: 12,
+        documentType: 'GPLX_TREN',
+        fileName: 'license.jpg',
+        contentType: 'image/jpeg',
+        bytes: [0xff, 0xd8, 0xff, 0x00],
+      );
+      expect(document['id'], 99);
+      expect(uploadRequestSeen, isTrue);
+    }, () => client);
+  });
+
   test('ApiService giữ maLoi và thông điệp API trong ApiException', () async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});

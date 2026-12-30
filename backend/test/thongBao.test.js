@@ -18,6 +18,12 @@ require.cache[duongDanDb] = {
       if (/SELECT vai_tro, dang_hoat_dong, auth_version\s+FROM nguoi_dung/.test(sql)) {
         return Promise.resolve({ rows: [{ vai_tro: params[1], dang_hoat_dong: true, auth_version: 0 }] });
       }
+      if (/FROM phien_dang_nhap\s+WHERE id = \$1 AND nguoi_dung_id = \$2/.test(sql)) {
+        return Promise.resolve({ rows: [{ id: params[0], thu_hoi_luc: null, het_han_luc: new Date(Date.now() + 60 * 60 * 1000), lan_hoat_dong_luc: new Date() }] });
+      }
+      if (/UPDATE phien_dang_nhap\s+SET lan_hoat_dong_luc/.test(sql)) {
+        return Promise.resolve({ rows: [] });
+      }
       return hienTai.truyVan(sql, params);
     },
     trongGiaoDich: (callback) => callback({
@@ -64,7 +70,7 @@ beforeEach(() => {
   trangThai.trips = new Map([[7, 'CHUA_CHAY']]);
   trangThai.tripSnapshots = new Map([[
     7,
-    { chot_luc: '2026-11-18T06:00:00.000Z', cau_hinh_chot: { phien_ban: 1 } },
+    { chot_luc: '2026-11-18T06:00:00.000Z', cau_hinh_chot: { phien_ban: 1, tuyen: { tai_xe_id: 1, xe_id: 1, bao_mau_id: 1 } } },
   ]]);
   trangThai.recipients = [
     { phu_huynh_id: 3, hoc_sinh_id: 9, ho_ten: 'An Nguyễn', ten_tuyen: 'Tuyến 1' },
@@ -132,6 +138,31 @@ beforeEach(() => {
           { vai_tro: 'BAO_MAU', nguoi_dung_id: 6 },
         ],
       };
+    }
+    if (/FROM tai_xe tx\s+JOIN nguoi_dung nd/.test(sql)) {
+      return Promise.resolve({
+        rows: [{
+          tai_xe_dang_hoat_dong: true,
+          ho_ten: 'Nguyen Van Tai Xe',
+          so_gplx: '123456789',
+          hang_gplx: 'D2',
+          han_gplx: '2030-01-01',
+          trang_thai_gplx: 'DAT',
+          han_ho_so: '2030-01-01',
+          trang_thai_ho_so: 'ACTIVE',
+          ho_so_ly_do: null,
+          ma_cccd: '123456789012',
+          han_cccd: '2030-01-01',
+          ngay_sinh: '1990-01-01',
+          que_quan: 'Tay Ninh',
+          dia_chi_thuong_tru: '123 Thuong Tru',
+          nguoi_lien_he_khan_cap: 'Nguyen Van B',
+          sdt_lien_he_khan_cap: '0901234567',
+          giay_to_bat_buoc_thieu: [],
+          xe_id: 1,
+          hang_gplx_yeu_cau: 'D2',
+        }],
+      });
     }
     if (/SELECT vai_tro, nguoi_dung_id, ly_do_ngoai_le\s+FROM xac_nhan_quet_xe/.test(sql)) {
       return { rows: [...trangThai.vehicleSweepConfirmations] };
@@ -265,6 +296,41 @@ beforeEach(() => {
       for (const item of items) item.da_doc_luc = '2026-11-18T07:05:00.000Z';
       return { rows: [], rowCount: items.length };
     }
+    if (/FROM tai_xe tx\s+JOIN nguoi_dung nd/.test(sql)) {
+      console.log('MATCHED docTaiXeChoXe, params:', params);
+      return {
+        rows: [{
+          tai_xe_dang_hoat_dong: true,
+          ho_ten: 'Nguyen Van Tai Xe',
+          so_gplx: '123456789',
+          hang_gplx: 'D2',
+          han_gplx: '2030-01-01',
+          trang_thai_gplx: 'DAT',
+          han_ho_so: '2030-01-01',
+          trang_thai_ho_so: 'ACTIVE',
+          ho_so_ly_do: null,
+          ma_cccd: '123456789012',
+          han_cccd: '2030-01-01',
+          ngay_sinh: '1990-01-01',
+          que_quan: 'Tay Ninh',
+          dia_chi_thuong_tru: '123 Thuong Tru',
+          nguoi_lien_he_khan_cap: 'Nguyen Van B',
+          sdt_lien_he_khan_cap: '0901234567',
+          giay_to_bat_buoc_thieu: [],
+          xe_id: 1,
+          hang_gplx_yeu_cau: 'D2',
+        }],
+      };
+    }
+    if (/FROM kiem_tra_xe_chuyen/.test(sql)) {
+      return { rows: [{ cac_muc: { lop_xe: true, den_xe: true, phanh: true, day_an_toan: true, cua_xe: true, thiet_bi_khan_cap: true }, ngoai_le_boi: null, ly_do_ngoai_le: null }] };
+    }
+    if (/SELECT id\s+FROM nguoi_dung\s+WHERE id = ANY/.test(sql)) {
+      return { rows: [{ id: 3 }, { id: 5 }] };
+    }
+    if (/SELECT 1 FROM don_nghi/.test(sql)) {
+      return { rows: [] };
+    }
     return { rows: [] };
   };
 });
@@ -291,8 +357,8 @@ async function call(path, { method = 'GET', role = 'PHU_HUYNH', userId = 3, body
 }
 
 test('bắt đầu chuyến tạo thông báo một lần cho phụ huynh của học sinh được phân công', async () => {
-  const first = await call('/api/van-hanh/chuyen/7/bat-dau', { method: 'POST', role: 'QUAN_LY' });
-  const second = await call('/api/van-hanh/chuyen/7/bat-dau', { method: 'POST', role: 'QUAN_LY' });
+  const first = await call('/api/van-hanh/chuyen/7/bat-dau', { method: 'POST', role: 'TAI_XE', userId: 5 });
+  const second = await call('/api/van-hanh/chuyen/7/bat-dau', { method: 'POST', role: 'TAI_XE', userId: 5 });
 
   assert.equal(first.status, 200);
   assert.equal(second.status, 409);
@@ -425,7 +491,7 @@ test('cài đặt phụ huynh tắt push nhưng vẫn lưu thông báo vào hộ
 });
 
 test('hộp thư chỉ trả dữ liệu của người nhận; đánh dấu đã đọc giới hạn theo chủ sở hữu', async () => {
-  await call('/api/van-hanh/chuyen/7/bat-dau', { method: 'POST', role: 'QUAN_LY' });
+  await call('/api/van-hanh/chuyen/7/bat-dau', { method: 'POST', role: 'TAI_XE', userId: 5 });
 
   const inbox = await call('/api/phu-huynh/thong-bao?limit=50');
   assert.equal(inbox.status, 200);

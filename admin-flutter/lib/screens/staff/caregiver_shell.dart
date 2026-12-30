@@ -37,6 +37,7 @@ class CaregiverShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final useNavigationRail = MediaQuery.sizeOf(context).width >= 720;
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
@@ -66,12 +67,37 @@ class CaregiverShell extends StatelessWidget {
           ],
         ),
       ),
-      body: IndexedStack(index: selectedIndex, children: pages),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: selectedIndex,
-        onDestinationSelected: onTabSelected,
-        destinations: _destinations,
+      body: Row(
+        children: [
+          if (useNavigationRail)
+            SafeArea(
+              bottom: true,
+              child: NavigationRail(
+                selectedIndex: selectedIndex,
+                onDestinationSelected: onTabSelected,
+                labelType: NavigationRailLabelType.all,
+                destinations: [
+                  for (final destination in _destinations)
+                    NavigationRailDestination(
+                      icon: destination.icon,
+                      selectedIcon: destination.selectedIcon,
+                      label: Text(destination.label),
+                    ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: IndexedStack(index: selectedIndex, children: pages),
+          ),
+        ],
       ),
+      bottomNavigationBar: useNavigationRail
+          ? null
+          : NavigationBar(
+              selectedIndex: selectedIndex,
+              onDestinationSelected: onTabSelected,
+              destinations: _destinations,
+            ),
     );
   }
 }

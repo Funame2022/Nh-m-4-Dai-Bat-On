@@ -14,7 +14,6 @@ import 'notifications_screen.dart';
 import 'profile_screen.dart';
 import 'student_pass_screen.dart';
 
-/// Khung chính với BottomAppBar + FAB (+) trung tâm (giống ảnh mẫu 2, 3, 4)
 class HomeScreen extends StatefulWidget {
   final ThemeMode themeMode;
   final Future<void> Function(ThemeMode)? onThemeModeChanged;
@@ -292,6 +291,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final useNavigationRail = MediaQuery.sizeOf(context).width >= 720;
     final screens = [
       ChildrenScreen(
         key: ValueKey('dash_$_profileRefreshKey'),
@@ -325,66 +325,118 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ];
 
     return Scaffold(
-      body: IndexedStack(index: _currentIndex, children: screens),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _openQuickActions,
-        backgroundColor: Theme.of(context).colorScheme.primary,
-        foregroundColor: Theme.of(context).colorScheme.onPrimary,
-        shape: const CircleBorder(),
-        elevation: 4,
-        child: const Icon(Icons.add_rounded, size: 30),
+      body: Row(
+        children: [
+          if (useNavigationRail)
+            SafeArea(
+              top: true,
+              bottom: true,
+              child: NavigationRail(
+                selectedIndex: _currentIndex,
+                onDestinationSelected: (index) =>
+                    setState(() => _currentIndex = index),
+                labelType: NavigationRailLabelType.all,
+                destinations: const [
+                  NavigationRailDestination(
+                    icon: Icon(Icons.home_outlined),
+                    selectedIcon: Icon(Icons.home_rounded),
+                    label: Text('Trang chủ'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.qr_code_2_rounded),
+                    selectedIcon: Icon(Icons.qr_code_rounded),
+                    label: Text('Thẻ QR'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.notifications_outlined),
+                    selectedIcon: Icon(Icons.notifications_rounded),
+                    label: Text('Thông báo'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.person_outline_rounded),
+                    selectedIcon: Icon(Icons.person_rounded),
+                    label: Text('Cá nhân'),
+                  ),
+                ],
+                trailing: Expanded(
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: IconButton(
+                        tooltip: 'Thao tác nhanh',
+                        onPressed: _openQuickActions,
+                        icon: const Icon(Icons.add_circle_outline_rounded),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Expanded(
+            child: IndexedStack(index: _currentIndex, children: screens),
+          ),
+        ],
       ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
-      bottomNavigationBar: BottomAppBar(
-        shape: const CircularNotchedRectangle(),
-        notchMargin: 8,
-        height: 66,
-        padding: EdgeInsets.zero,
-        child: Row(
-          children: [
-            Expanded(
-              child: _NavItem(
-                icon: Icons.home_outlined,
-                activeIcon: Icons.home_rounded,
-                label: 'Trang chủ',
-                selected: _currentIndex == 0,
-                onTap: () => setState(() => _currentIndex = 0),
+      bottomNavigationBar: useNavigationRail
+          ? null
+          : BottomAppBar(
+              height: 68,
+              padding: EdgeInsets.zero,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _NavItem(
+                      icon: Icons.home_outlined,
+                      activeIcon: Icons.home_rounded,
+                      label: 'Trang chủ',
+                      selected: _currentIndex == 0,
+                      onTap: () => setState(() => _currentIndex = 0),
+                    ),
+                  ),
+                  Expanded(
+                    child: _NavItem(
+                      icon: Icons.qr_code_2_rounded,
+                      activeIcon: Icons.qr_code_rounded,
+                      label: 'Thẻ QR',
+                      selected: _currentIndex == 1,
+                      onTap: () => setState(() => _currentIndex = 1),
+                    ),
+                  ),
+                  Expanded(
+                    child: _NavItem(
+                      icon: Icons.notifications_outlined,
+                      activeIcon: Icons.notifications_rounded,
+                      label: 'Thông báo',
+                      badgeCount: _unreadCount,
+                      selected: _currentIndex == 2,
+                      onTap: () {
+                        setState(() => _currentIndex = 2);
+                      },
+                    ),
+                  ),
+                  Expanded(
+                    child: _NavItem(
+                      icon: Icons.person_outline_rounded,
+                      activeIcon: Icons.person_rounded,
+                      label: 'Cá nhân',
+                      selected: _currentIndex == 3,
+                      onTap: () => setState(() => _currentIndex = 3),
+                    ),
+                  ),
+                  Expanded(
+                    child: _NavItem(
+                      icon: Icons.add_circle_outline_rounded,
+                      activeIcon: Icons.add_circle_rounded,
+                      label: 'Thêm',
+                      tooltip: 'Thao tác nhanh',
+                      selected: false,
+                      onTap: _openQuickActions,
+                    ),
+                  ),
+                ],
               ),
             ),
-            Expanded(
-              child: _NavItem(
-                icon: Icons.qr_code_2_rounded,
-                activeIcon: Icons.qr_code_rounded,
-                label: 'Thẻ QR',
-                selected: _currentIndex == 1,
-                onTap: () => setState(() => _currentIndex = 1),
-              ),
-            ),
-            const SizedBox(width: 44), // Space for center FAB
-            Expanded(
-              child: _NavItem(
-                icon: Icons.notifications_outlined,
-                activeIcon: Icons.notifications_rounded,
-                label: 'Thông báo',
-                badgeCount: _unreadCount,
-                selected: _currentIndex == 2,
-                onTap: () {
-                  setState(() => _currentIndex = 2);
-                },
-              ),
-            ),
-            Expanded(
-              child: _NavItem(
-                icon: Icons.person_outline_rounded,
-                activeIcon: Icons.person_rounded,
-                label: 'Cá nhân',
-                selected: _currentIndex == 3,
-                onTap: () => setState(() => _currentIndex = 3),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -393,6 +445,7 @@ class _NavItem extends StatelessWidget {
   final IconData icon;
   final IconData activeIcon;
   final String label;
+  final String? tooltip;
   final bool selected;
   final int badgeCount;
   final VoidCallback onTap;
@@ -403,6 +456,7 @@ class _NavItem extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.tooltip,
     this.badgeCount = 0,
   });
 
@@ -410,36 +464,44 @@ class _NavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final color = selected ? scheme.primary : scheme.onSurfaceVariant;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Badge(
-                isLabelVisible: badgeCount > 0,
-                label: Text('$badgeCount'),
-                child: Icon(
-                  selected ? activeIcon : icon,
-                  color: color,
-                  size: 24,
-                ),
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: tooltip ?? label,
+      child: Tooltip(
+        message: tooltip ?? label,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Badge(
+                    isLabelVisible: badgeCount > 0,
+                    label: Text('$badgeCount'),
+                    child: Icon(
+                      selected ? activeIcon : icon,
+                      color: color,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 11,
+                      fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                maxLines: 1,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 11,
-                  fontWeight: selected ? FontWeight.bold : FontWeight.w500,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

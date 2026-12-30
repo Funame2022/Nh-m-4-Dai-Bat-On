@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -211,14 +213,22 @@ Future<void> copyAccountEmail(
 }
 
 OverlayEntry? _activeErrorEntry;
+Timer? _activeErrorTimer;
 
-void showError(BuildContext context, Object error) {
-  final overlay = Overlay.of(context, rootOverlay: true);
+void _dismissActiveError() {
+  _activeErrorTimer?.cancel();
+  _activeErrorTimer = null;
   final previous = _activeErrorEntry;
   if (previous != null) {
     previous.remove();
     previous.dispose();
+    _activeErrorEntry = null;
   }
+}
+
+void showError(BuildContext context, Object error) {
+  final overlay = Overlay.of(context, rootOverlay: true);
+  _dismissActiveError();
 
   final details = _errorDetails(error);
   late final OverlayEntry entry;
@@ -226,17 +236,19 @@ void showError(BuildContext context, Object error) {
     builder: (_) => _ErrorNotice(
       title: details.title,
       message: details.message,
-      metadata: details.metadata,
+      metadata: const [],
       onDismiss: () {
         if (!identical(_activeErrorEntry, entry)) return;
-        entry.remove();
-        entry.dispose();
-        _activeErrorEntry = null;
+        _dismissActiveError();
       },
     ),
   );
   _activeErrorEntry = entry;
   overlay.insert(entry);
+  _activeErrorTimer = Timer(const Duration(seconds: 4), () {
+    if (!identical(_activeErrorEntry, entry)) return;
+    _dismissActiveError();
+  });
 }
 
 ({String title, String message, List<String> metadata}) _errorDetails(

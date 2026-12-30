@@ -17,6 +17,12 @@ require.cache[duongDanDb] = {
       if (/SELECT vai_tro, dang_hoat_dong, auth_version\s+FROM nguoi_dung/.test(sql)) {
         return Promise.resolve({ rows: [{ vai_tro: params[1], dang_hoat_dong: true, auth_version: 0 }] });
       }
+      if (/FROM phien_dang_nhap\s+WHERE id = \$1 AND nguoi_dung_id = \$2/.test(sql)) {
+        return Promise.resolve({ rows: [{ id: params[0], thu_hoi_luc: null, het_han_luc: new Date(Date.now() + 60 * 60 * 1000), lan_hoat_dong_luc: new Date() }] });
+      }
+      if (/UPDATE phien_dang_nhap\s+SET lan_hoat_dong_luc/.test(sql)) {
+        return Promise.resolve({ rows: [] });
+      }
       return hienTai.truyVan(sql, params);
     },
     trongGiaoDich: async (fn) => fn({ query: hienTai.truyVan }),

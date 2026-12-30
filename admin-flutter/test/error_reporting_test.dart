@@ -34,7 +34,10 @@ void main() {
 
     expect(find.byKey(const ValueKey('app-error-notice')), findsOneWidget);
     expect(find.text('Không thể tải lại danh sách.'), findsOneWidget);
-    expect(find.text('HTTP 503 · Mã lỗi: LOI_HE_THONG'), findsOneWidget);
+    expect(find.text('HTTP 503 · Mã lỗi: LOI_HE_THONG'), findsNothing);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('app-error-notice')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -84,7 +87,6 @@ void main() {
     expect(find.text('Form đang mở'), findsOneWidget);
     expect(find.byKey(const ValueKey('app-error-notice')), findsOneWidget);
     expect(find.text('Không thể lưu dữ liệu.'), findsOneWidget);
-    expect(find.text('HTTP 409 · Mã lỗi: DU_LIEU_TRUNG'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Đóng thông báo lỗi'));
     await tester.pumpAndSettle();

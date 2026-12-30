@@ -211,7 +211,9 @@ void main() {
       });
 
       // Hủy lần đầu: không được có DELETE.
-      await tester.tap(find.byIcon(Icons.delete_outline));
+      await tester.tap(find.byTooltip('Thao tác xe'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Xóa xe'));
       await tester.pumpAndSettle();
       expect(find.text('Xóa xe'), findsOneWidget);
       await tester.tap(find.text('Hủy'));
@@ -219,7 +221,9 @@ void main() {
       expect(calls.where((r) => r.method == 'DELETE'), isEmpty);
 
       // Xác nhận: đúng một DELETE.
-      await tester.tap(find.byIcon(Icons.delete_outline));
+      await tester.tap(find.byTooltip('Thao tác xe'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Xóa xe'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Đồng ý'));
       await tester.pumpAndSettle();
@@ -338,7 +342,7 @@ void main() {
       await _pump(tester, const Scaffold(body: FleetScreen()));
       await tester.tap(find.text('Tài xế'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Cập nhật trạng thái GPLX'));
+      await tester.tap(find.byTooltip('Thao tác tài khoản'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Xác minh đạt'));
       await tester.pumpAndSettle();
@@ -568,6 +572,8 @@ void main() {
         findsOneWidget,
         reason: 'Lỗi từ máy chủ phải hiển thị cho người dùng',
       );
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }, () => client);
   });
@@ -1234,8 +1240,19 @@ void main() {
         await tester.pumpAndSettle();
         expect(dashboardLoads, loadsBefore + 1);
 
+        // Mở lịch sử đăng nhập từ menu tài khoản.
+        await tester.tap(find.byTooltip('Tài khoản và cài đặt'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Lịch sử đăng nhập'));
+        await tester.pumpAndSettle();
+        expect(find.text('Lịch sử đăng nhập'), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+
         // Đổi giao diện.
-        await tester.tap(find.byTooltip('Giao diện'));
+        await tester.tap(find.byTooltip('Tài khoản và cài đặt'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Giao diện'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Tối'));
         await tester.pumpAndSettle();
@@ -1246,7 +1263,9 @@ void main() {
         await tester.pumpAndSettle();
 
         // Đăng xuất.
-        await tester.tap(find.byTooltip('Đăng xuất'));
+        await tester.tap(find.byTooltip('Tài khoản và cài đặt'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Đăng xuất'));
         await tester.pumpAndSettle();
         await tester.tap(
           find.descendant(

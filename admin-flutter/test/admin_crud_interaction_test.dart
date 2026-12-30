@@ -97,7 +97,9 @@ void main() {
           reason: 'Danh sách xe phải tải từ GET /api/quan-ly/xe',
         );
 
-        await tester.tap(find.byIcon(Icons.edit_outlined));
+        await tester.tap(find.byTooltip('Thao tác xe'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Sửa xe'));
         await tester.pumpAndSettle();
         expect(
           tester.takeException(),

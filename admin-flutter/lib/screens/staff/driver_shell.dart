@@ -37,14 +37,40 @@ class DriverShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final useNavigationRail = MediaQuery.sizeOf(context).width >= 720;
     return Scaffold(
       appBar: AppBar(title: const Text('BusCare Tài xế')),
-      body: pages[selectedIndex],
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: selectedIndex,
-        onDestinationSelected: onTabSelected,
-        destinations: _destinations,
+      body: Row(
+        children: [
+          if (useNavigationRail)
+            SafeArea(
+              bottom: true,
+              child: NavigationRail(
+                selectedIndex: selectedIndex,
+                onDestinationSelected: onTabSelected,
+                labelType: NavigationRailLabelType.all,
+                destinations: [
+                  for (final destination in _destinations)
+                    NavigationRailDestination(
+                      icon: destination.icon,
+                      selectedIcon: destination.selectedIcon,
+                      label: Text(destination.label),
+                    ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: IndexedStack(index: selectedIndex, children: pages),
+          ),
+        ],
       ),
+      bottomNavigationBar: useNavigationRail
+          ? null
+          : NavigationBar(
+              selectedIndex: selectedIndex,
+              onDestinationSelected: onTabSelected,
+              destinations: _destinations,
+            ),
     );
   }
 }

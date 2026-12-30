@@ -222,13 +222,51 @@ void main() {
       );
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.byType(FloatingActionButton));
+      expect(find.byType(FloatingActionButton), findsNothing);
+      await tester.tap(find.byTooltip('Thao tác nhanh'));
       await _pumpFrames(tester);
       expect(tester.takeException(), isNull);
       expect(find.text('Thao tác nhanh'), findsOneWidget);
       expect(find.text('Cài đặt nhận thông báo'), findsOneWidget);
     }, () => client);
   });
+
+  testWidgets(
+    'Parent dùng NavigationRail và giữ QR/Thao tác nhanh trên tablet',
+    (tester) async {
+      final client = _client();
+      addTearDown(client.close);
+      tester.view.physicalSize = const Size(768, 1024);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await http.runWithClient(() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.build(Brightness.dark),
+            home: HomeScreen(
+              isDark: true,
+              onToggleTheme: () async {},
+              onLogout: () {},
+            ),
+          ),
+        );
+        await _pumpFrames(tester);
+        expect(find.byType(NavigationRail), findsOneWidget);
+        expect(find.byType(BottomAppBar), findsNothing);
+
+        await tester.tap(find.text('Thẻ QR'));
+        await _pumpFrames(tester);
+        expect(find.text('Thẻ xe buýt & Mã QR'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Thao tác nhanh'));
+        await _pumpFrames(tester);
+        expect(find.text('Thao tác nhanh'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }, () => client);
+    },
+  );
 
   testWidgets('Chi tiết học sinh không overflow ở 1.15', (tester) async {
     final client = _client();
@@ -437,7 +475,8 @@ void main() {
         textScale: 2.0,
       );
       expect(tester.takeException(), isNull);
-      await tester.tap(find.byType(FloatingActionButton));
+      expect(find.byType(FloatingActionButton), findsNothing);
+      await tester.tap(find.byTooltip('Thao tác nhanh'));
       await _pumpFrames(tester);
       expect(tester.takeException(), isNull);
     }, () => client);

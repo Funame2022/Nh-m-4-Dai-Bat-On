@@ -68,6 +68,26 @@ const adminDestinations = [
   ),
 ];
 
+enum _AdminAccountAction { theme, loginHistory, logout }
+
+class _AdminAccountMenuItem extends StatelessWidget {
+  const _AdminAccountMenuItem({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Icon(icon, size: 20),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+    ],
+  );
+}
+
 const defaultQuickDestinationIds = ['dashboard', 'fleet', 'people', 'routes'];
 
 class AdminShell extends StatefulWidget {
@@ -206,6 +226,29 @@ class _AdminShellState extends State<AdminShell> with WidgetsBindingObserver {
     ),
   );
 
+  Future<void> _confirmLogout() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Đăng xuất?'),
+        content: const Text(
+          'Bạn có chắc muốn đăng xuất khỏi tài khoản quản trị?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Đăng xuất'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await widget.onLogout();
+  }
+
   Future<void> _restoreShortcuts() async {
     final saved = await widget.preferences?.getStringList(_shortcutKey);
     if (!mounted || saved == null) return;
@@ -253,6 +296,7 @@ class _AdminShellState extends State<AdminShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final useNavigationRail = MediaQuery.sizeOf(context).width >= 720;
     final screens = [
       const DashboardScreen(),
       const FleetScreen(),
@@ -278,64 +322,104 @@ class _AdminShellState extends State<AdminShell> with WidgetsBindingObserver {
               child: const Icon(Icons.notifications_outlined),
             ),
           ),
-          IconButton(
-            tooltip: 'Giao diện',
-            onPressed: _openThemeSettings,
-            icon: const Icon(Icons.palette_outlined),
-          ),
-          IconButton(
-            tooltip: 'Lịch sử đăng nhập',
-            onPressed: _openLoginHistory,
-            icon: const Icon(Icons.security_outlined),
-          ),
-          IconButton(
-            tooltip: 'Đăng xuất',
-            onPressed: () async {
-              final confirmed = await showDialog<bool>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Đăng xuất?'),
-                  content: const Text(
-                    'Bạn có chắc muốn đăng xuất khỏi tài khoản quản trị?',
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(ctx).pop(false),
-                      child: const Text('Hủy'),
-                    ),
-                    FilledButton(
-                      onPressed: () => Navigator.of(ctx).pop(true),
-                      child: const Text('Đăng xuất'),
-                    ),
-                  ],
-                ),
-              );
-              if (confirmed == true) {
-                await widget.onLogout();
+          PopupMenuButton<_AdminAccountAction>(
+            tooltip: 'Tài khoản và cài đặt',
+            onSelected: (action) async {
+              switch (action) {
+                case _AdminAccountAction.theme:
+                  await _openThemeSettings();
+                case _AdminAccountAction.loginHistory:
+                  await _openLoginHistory();
+                case _AdminAccountAction.logout:
+                  await _confirmLogout();
               }
             },
-            icon: const Icon(Icons.logout),
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: _AdminAccountAction.theme,
+                child: _AdminAccountMenuItem(
+                  icon: Icons.palette_outlined,
+                  label: 'Giao diện',
+                ),
+              ),
+              PopupMenuItem(
+                value: _AdminAccountAction.loginHistory,
+                child: _AdminAccountMenuItem(
+                  icon: Icons.security_outlined,
+                  label: 'Lịch sử đăng nhập',
+                ),
+              ),
+              PopupMenuItem(
+                value: _AdminAccountAction.logout,
+                child: _AdminAccountMenuItem(
+                  icon: Icons.logout,
+                  label: 'Đăng xuất',
+                ),
+              ),
+            ],
+            icon: const Icon(Icons.account_circle_outlined),
           ),
         ],
       ),
       body: SafeArea(
         top: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1200),
-            child: IndexedStack(index: _index, children: screens),
-          ),
+        child: Row(
+          children: [
+            if (useNavigationRail)
+              NavigationRail(
+                backgroundColor: Theme.of(context)
+                    .colorScheme
+                    .surfaceContainerLow,
+                selectedIndex: _index,
+                onDestinationSelected: (index) =>
+                    setState(() => _index = index),
+                labelType: NavigationRailLabelType.all,
+                destinations: [
+                  for (final destination in adminDestinations)
+                    NavigationRailDestination(
+                      icon: Icon(destination.icon),
+                      selectedIcon: Icon(destination.selectedIcon),
+                      label: Text(destination.label),
+                    ),
+                ],
+                trailing: Expanded(
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: IconButton(
+                        tooltip: 'Chức năng',
+                        onPressed: _openFunctions,
+                        icon: const Icon(Icons.apps),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1200),
+                  child: IndexedStack(index: _index, children: screens),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
-      bottomNavigationBar: _QuickNavigationBar(
-        destinations: _quickDestinations,
-        selectedId: _current.id,
-        onSelected: (id) {
-          final index = adminDestinations.indexWhere((item) => item.id == id);
-          if (index >= 0) setState(() => _index = index);
-        },
-        onFunctions: _openFunctions,
-      ),
+      bottomNavigationBar: useNavigationRail
+          ? null
+          : _QuickNavigationBar(
+              destinations: _quickDestinations,
+              selectedId: _current.id,
+              onSelected: (id) {
+                final index = adminDestinations.indexWhere(
+                  (item) => item.id == id,
+                );
+                if (index >= 0) setState(() => _index = index);
+              },
+              onFunctions: _openFunctions,
+            ),
     );
   }
 }

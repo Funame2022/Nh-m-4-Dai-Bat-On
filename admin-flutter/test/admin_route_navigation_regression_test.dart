@@ -459,7 +459,9 @@ void main() {
 
     await http.runWithClient(() async {
       await _pump(tester, const Scaffold(body: FleetScreen()));
-      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await tester.tap(find.byTooltip('Thao tác xe'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sửa xe'));
       await tester.pumpAndSettle();
       expect(find.text('Sửa xe'), findsOneWidget);
 

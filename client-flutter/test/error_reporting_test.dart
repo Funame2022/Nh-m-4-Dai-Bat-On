@@ -50,7 +50,10 @@ void main() {
     expect(find.text('Cửa sổ đang thao tác'), findsOneWidget);
     expect(find.byKey(const ValueKey('app-error-notice')), findsOneWidget);
     expect(find.text('Không có quyền lưu.'), findsOneWidget);
-    expect(find.text('HTTP 403 · Mã lỗi: KHONG_CO_QUYEN'), findsOneWidget);
+    expect(find.text('HTTP 403 · Mã lỗi: KHONG_CO_QUYEN'), findsNothing);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('app-error-notice')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

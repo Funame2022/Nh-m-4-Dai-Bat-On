@@ -400,21 +400,12 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                               ],
                             ),
                             const Spacer(),
-                            Row(
-                              children: [
-                                const Flexible(
-                                  child: Text(
-                                    'BusCare · Đề 07',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Row(
+                            Builder(
+                              builder: (context) {
+                                final compact =
+                                    MediaQuery.textScalerOf(context).scale(1) >
+                                    1.35;
+                                final status = Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Icon(
@@ -425,19 +416,51 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
                                       size: 15,
                                     ),
                                     const SizedBox(width: 4),
-                                    Text(
-                                      _qrUnlocked
-                                          ? 'Đang hoạt động'
-                                          : 'Đã khóa QR',
-                                      maxLines: 1,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 12,
+                                    Flexible(
+                                      child: Text(
+                                        _qrUnlocked
+                                            ? 'Đang hoạt động'
+                                            : 'Đã khóa QR',
+                                        maxLines: compact ? 2 : 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12,
+                                        ),
                                       ),
                                     ),
                                   ],
-                                ),
-                              ],
+                                );
+                                final brand = Text(
+                                  'BusCare · Đề 07',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 11,
+                                  ),
+                                );
+
+                                if (compact) {
+                                  return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      brand,
+                                      const SizedBox(height: 4),
+                                      status,
+                                    ],
+                                  );
+                                }
+
+                                return Row(
+                                  children: [
+                                    Expanded(child: brand),
+                                    const SizedBox(width: 8),
+                                    status,
+                                  ],
+                                );
+                              },
                             ),
                           ],
                         ),
@@ -710,6 +733,6 @@ class _StudentPassScreenState extends State<StudentPassScreen> {
 
   double _cardHeight(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
-    return 168 + (scale - 1) * 160;
+    return 168 + (scale - 1) * 260;
   }
 }

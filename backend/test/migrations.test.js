@@ -355,6 +355,22 @@ test('migration hồ sơ tài liệu tài xế có trạng thái, lịch sử, g
   assert.match(migration, /REVOKE ALL PRIVILEGES[\s\S]*FROM anon, authenticated/);
 });
 
+test('migration OCR lưu lịch sử extraction, provenance và fallback manual', () => {
+  const migration = fs.readFileSync(
+    path.resolve(__dirname, '../migrations/041_driver_ocr_extraction_history.sql'),
+    'utf8',
+  );
+
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS tai_xe_ho_so_ocr_extraction/);
+  assert.match(migration, /source_type VARCHAR\(20\)/);
+  assert.match(migration, /is_manual_override BOOLEAN/);
+  assert.match(migration, /confidence_score NUMERIC/);
+  assert.match(migration, /fallback_required BOOLEAN/);
+  assert.match(migration, /idx_tai_lieu_han_su_dung/);
+  assert.match(migration, /idx_tai_xe_gplx_expiry/);
+  assert.match(migration, /ENABLE ROW LEVEL SECURITY/);
+});
+
 test('migration đồng bộ hồ sơ nhân sự giữ đầy đủ CCCD, liên hệ khẩn cấp và tài liệu', () => {
   const migration = fs.readFileSync(
     path.resolve(__dirname, '../migrations/035_staff_profile_reconciliation.sql'),

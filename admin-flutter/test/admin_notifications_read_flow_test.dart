@@ -19,6 +19,49 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
   });
 
+  testWidgets('header thông báo gọn và không tràn ở màn hình nhỏ', (
+    tester,
+  ) async {
+    final client = MockClient((request) async {
+      if (request.method == 'GET' && request.url.path == '/api/thong-bao') {
+        return _json({'notifications': [], 'unreadCount': 3});
+      }
+      if (request.method == 'GET' &&
+          request.url.path == '/api/thong-bao/van-hanh') {
+        return _json({});
+      }
+      return _json([]);
+    });
+    addTearDown(client.close);
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await http.runWithClient(() async {
+      await tester.pumpWidget(
+        const MaterialApp(home: AdminNotificationsScreen()),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Thông báo'), findsOneWidget);
+      expect(find.byTooltip('Tùy chọn thông báo'), findsOneWidget);
+      expect(find.byTooltip('Tình trạng gửi push'), findsNothing);
+      expect(find.byTooltip('Cài đặt thông báo'), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byTooltip('Tùy chọn thông báo'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tình trạng gửi push'), findsOneWidget);
+      expect(find.text('Cài đặt thông báo'), findsOneWidget);
+
+      await tester.tap(find.text('Tình trạng gửi push'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tổng quan 7 ngày gần nhất'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }, () => client);
+  });
+
   testWidgets('refresh giữ chấm đỏ, mở thông báo mới đánh dấu đúng một mục', (
     tester,
   ) async {
@@ -176,7 +219,8 @@ void main() {
 
       expect(listRequests, greaterThanOrEqualTo(2));
       expect(find.text('Có đơn báo nghỉ mới'), findsOneWidget);
-      expect(find.text('Thông báo (1)'), findsOneWidget);
+      expect(find.text('Thông báo'), findsOneWidget);
+      expect(find.text('1'), findsOneWidget);
     }, () => client);
   });
 
@@ -219,7 +263,8 @@ void main() {
 
       expect(listRequests, 2);
       expect(find.text('Có đơn báo nghỉ mới'), findsOneWidget);
-      expect(find.text('Thông báo (1)'), findsOneWidget);
+      expect(find.text('Thông báo'), findsOneWidget);
+      expect(find.text('1'), findsOneWidget);
     }, () => client);
   });
 }

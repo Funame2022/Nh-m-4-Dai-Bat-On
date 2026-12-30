@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:buscare_admin/screens/staff/driver_shell.dart';
 import 'package:buscare_admin/screens/staff/staff_screens.dart';
 import 'package:buscare_admin/services/driver_location_access.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -16,10 +17,99 @@ http.Response _json(Object data) => http.Response(
   headers: const {'content-type': 'application/json'},
 );
 
+class _CounterPage extends StatefulWidget {
+  const _CounterPage();
+
+  @override
+  State<_CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<_CounterPage> {
+  int _count = 0;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Đếm: $_count'),
+        TextButton(
+          onPressed: () => setState(() => _count++),
+          child: const Text('Tăng'),
+        ),
+      ],
+    ),
+  );
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
+  });
+
+  testWidgets('driver shell giữ trạng thái trang khi chuyển tab', (
+    tester,
+  ) async {
+    var selectedIndex = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) => DriverShell(
+            selectedIndex: selectedIndex,
+            onTabSelected: (index) => setState(() => selectedIndex = index),
+            pages: const [
+              _CounterPage(),
+              _CounterPage(),
+              _CounterPage(),
+              _CounterPage(),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Tăng'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Chuyến').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hôm nay'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Đếm: 1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('driver shell dùng NavigationRail trên tablet', (tester) async {
+    var selectedIndex = 0;
+    tester.view.physicalSize = const Size(768, 1024);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) => DriverShell(
+            selectedIndex: selectedIndex,
+            onTabSelected: (index) => setState(() => selectedIndex = index),
+            pages: const [
+              Text('Hôm nay body'),
+              Text('Chuyến body'),
+              Text('Dẫn đường body'),
+              Text('Tài khoản body'),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+    await tester.tap(find.text('Dẫn đường'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dẫn đường body'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(
@@ -87,6 +177,8 @@ void main() {
         expect(tripRequests, 1);
 
         await tester.tap(find.text('Tài khoản'));
+        await tester.pumpAndSettle();
+        await tester.drag(find.byType(ListView), const Offset(0, -360));
         await tester.pumpAndSettle();
         expect(find.text('Đơn nghỉ phép'), findsOneWidget);
         await tester.tap(find.text('Giao diện'));

@@ -7,6 +7,8 @@ import '../services/notification_service.dart';
 import 'common.dart';
 import 'notification_delivery_screen.dart';
 
+enum _AdminNotificationAction { deliveryReport, settings }
+
 class AdminNotificationsScreen extends StatefulWidget {
   final int? initialNotificationId;
 
@@ -204,24 +206,45 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          _unreadCount > 0 ? 'Thông báo ($_unreadCount)' : 'Thông báo',
-        ),
+        title: const Text('Thông báo'),
         actions: [
-          IconButton(
-            tooltip: 'Tình trạng gửi push',
-            onPressed: _openDeliveryReport,
-            icon: const Icon(Icons.monitor_heart_outlined),
-          ),
-          IconButton(
-            tooltip: 'Cài đặt thông báo',
-            onPressed: _openSettings,
-            icon: const Icon(Icons.tune_rounded),
-          ),
           IconButton(
             tooltip: 'Làm mới',
             onPressed: _reload,
-            icon: const Icon(Icons.refresh_rounded),
+            icon: Badge(
+              isLabelVisible: _unreadCount > 0,
+              label: Text(_unreadCount > 99 ? '99+' : '$_unreadCount'),
+              child: const Icon(Icons.refresh_rounded),
+            ),
+          ),
+          PopupMenuButton<_AdminNotificationAction>(
+            tooltip: 'Tùy chọn thông báo',
+            onSelected: (action) async {
+              switch (action) {
+                case _AdminNotificationAction.deliveryReport:
+                  await _openDeliveryReport();
+                case _AdminNotificationAction.settings:
+                  await _openSettings();
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: _AdminNotificationAction.deliveryReport,
+                child: ListTile(
+                  leading: Icon(Icons.monitor_heart_outlined),
+                  title: Text('Tình trạng gửi push'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              PopupMenuItem(
+                value: _AdminNotificationAction.settings,
+                child: ListTile(
+                  leading: Icon(Icons.tune_rounded),
+                  title: Text('Cài đặt thông báo'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+            ],
           ),
         ],
       ),

@@ -16,7 +16,7 @@ class DriverDocumentsScreen extends StatefulWidget {
   State<DriverDocumentsScreen> createState() => _DriverDocumentsScreenState();
 }
 
-enum _DocumentSource { camera, gallery, file }
+enum _DocumentSource { gallery, file }
 
 class _PickedDocument {
   const _PickedDocument({
@@ -272,12 +272,6 @@ class _DriverDocumentsScreenState extends State<DriverDocumentsScreen> {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: () => Navigator.pop(context, _DocumentSource.camera),
-                icon: const Icon(Icons.photo_camera_outlined),
-                label: const Text('Chụp ảnh trực tiếp'),
-              ),
-              const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: () =>
                     Navigator.pop(context, _DocumentSource.gallery),
@@ -320,9 +314,7 @@ class _DriverDocumentsScreenState extends State<DriverDocumentsScreen> {
         );
       }
       final image = await ImagePicker().pickImage(
-        source: source == _DocumentSource.camera
-            ? ImageSource.camera
-            : ImageSource.gallery,
+        source: ImageSource.gallery,
         imageQuality: 82,
         maxWidth: 4096,
         maxHeight: 4096,

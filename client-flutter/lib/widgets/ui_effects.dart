@@ -1,17 +1,27 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 
 OverlayEntry? _activeAppErrorEntry;
+Timer? _activeAppErrorTimer;
 
-void showAppError(BuildContext context, Object error, {String? title}) {
-  final overlay = Overlay.of(context, rootOverlay: true);
+void _dismissActiveAppError() {
+  _activeAppErrorTimer?.cancel();
+  _activeAppErrorTimer = null;
   final previous = _activeAppErrorEntry;
   if (previous != null) {
     previous.remove();
     previous.dispose();
+    _activeAppErrorEntry = null;
   }
+}
+
+void showAppError(BuildContext context, Object error, {String? title}) {
+  final overlay = Overlay.of(context, rootOverlay: true);
+  _dismissActiveAppError();
 
   final details = _appErrorDetails(error, title);
   late final OverlayEntry entry;
@@ -19,17 +29,19 @@ void showAppError(BuildContext context, Object error, {String? title}) {
     builder: (_) => _AppErrorNotice(
       title: details.title,
       message: details.message,
-      metadata: details.metadata,
+      metadata: const [],
       onDismiss: () {
         if (!identical(_activeAppErrorEntry, entry)) return;
-        entry.remove();
-        entry.dispose();
-        _activeAppErrorEntry = null;
+        _dismissActiveAppError();
       },
     ),
   );
   _activeAppErrorEntry = entry;
   overlay.insert(entry);
+  _activeAppErrorTimer = Timer(const Duration(seconds: 4), () {
+    if (!identical(_activeAppErrorEntry, entry)) return;
+    _dismissActiveAppError();
+  });
 }
 
 ({String title, String message, List<String> metadata}) _appErrorDetails(

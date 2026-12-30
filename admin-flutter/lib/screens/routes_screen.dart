@@ -147,16 +147,10 @@ class _RoutesScreenState extends State<RoutesScreen> {
                     subtitle: Text(
                       'Xe ${textOf(item, 'bien_so')} • TX ${textOf(item, 'ten_tai_xe')} • BM ${textOf(item, 'ten_bao_mau', '—')}',
                     ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          tooltip: 'Sửa tuyến',
-                          onPressed: () => _openRouteForm(item),
-                          icon: const Icon(Icons.edit_outlined),
-                        ),
-                        const Icon(Icons.chevron_right),
-                      ],
+                    trailing: IconButton(
+                      tooltip: 'Sửa tuyến',
+                      onPressed: () => _openRouteForm(item),
+                      icon: const Icon(Icons.edit_outlined),
                     ),
                     onTap: () => Navigator.push(
                       context,

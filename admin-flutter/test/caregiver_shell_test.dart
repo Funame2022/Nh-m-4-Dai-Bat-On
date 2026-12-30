@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:buscare_admin/screens/staff/caregiver_shell.dart';
 import 'package:buscare_admin/screens/staff/staff_screens.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -52,6 +53,40 @@ void main() {
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('caregiver shell dùng NavigationRail trên tablet', (
+    tester,
+  ) async {
+    var selectedIndex = 0;
+    tester.view.physicalSize = const Size(768, 1024);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) => CaregiverShell(
+            selectedIndex: selectedIndex,
+            onTabSelected: (index) => setState(() => selectedIndex = index),
+            pages: const [
+              Text('Hôm nay body'),
+              Text('Học sinh body'),
+              Text('Tuyến body'),
+              Text('Tài khoản body'),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+    await tester.tap(find.text('Học sinh'));
+    await tester.pumpAndSettle();
+    expect(find.text('Học sinh body'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(

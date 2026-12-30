@@ -127,58 +127,55 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'hai nút tài khoản nằm bên phải cùng hàng; menu sửa không điều hướng',
-    (tester) async {
-      final client = MockClient((request) async {
-        if (request.url.path == '/api/quan-ly/tai-xe') {
-          return _json([
-            {
-              'id': 3,
-              'nguoi_dung_id': 11,
-              'ho_ten': 'Tên tài xế dài cho kiểm tra co giãn giao diện',
-              'email': 'driver@example.com',
-              'sdt': '0900000000',
-              'dang_hoat_dong': true,
-            },
-          ]);
-        }
-        return _json([]);
-      });
-      addTearDown(client.close);
+  testWidgets('menu gọn chứa cả sửa thông tin và chi tiết tài khoản', (
+    tester,
+  ) async {
+    final client = MockClient((request) async {
+      if (request.url.path == '/api/quan-ly/tai-xe') {
+        return _json([
+          {
+            'id': 3,
+            'nguoi_dung_id': 11,
+            'ho_ten': 'Tên tài xế dài cho kiểm tra co giãn giao diện',
+            'email': 'driver@example.com',
+            'sdt': '0900000000',
+            'dang_hoat_dong': true,
+          },
+        ]);
+      }
+      return _json([]);
+    });
+    addTearDown(client.close);
 
-      await http.runWithClient(() async {
-        await _pump(tester, const FleetScreen());
-        await tester.tap(find.text('Tài xế'));
-        await tester.pumpAndSettle();
+    await http.runWithClient(() async {
+      await _pump(tester, const FleetScreen());
+      await tester.tap(find.text('Tài xế'));
+      await tester.pumpAndSettle();
 
-        final menuButton = find.byTooltip('Thao tác tài khoản');
-        final detailButton = find.byTooltip('Chi tiết tài khoản');
-        final menuRect = tester.getRect(menuButton);
-        final detailRect = tester.getRect(detailButton);
-        expect(menuRect.right, lessThan(detailRect.left));
-        expect(menuRect.center.dy, closeTo(detailRect.center.dy, 2));
+      final menuButton = find.byTooltip('Thao tác tài khoản');
+      expect(menuButton, findsOneWidget);
 
-        await tester.tap(menuButton);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Sửa thông tin'));
-        await tester.pumpAndSettle();
-        expect(find.text('Sửa tài xế'), findsOneWidget);
-        expect(find.text('Chi tiết Tài xế'), findsNothing);
-        await tester.tap(find.text('Hủy'));
-        await tester.pumpAndSettle();
+      await tester.tap(menuButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sửa thông tin'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sửa tài xế'), findsOneWidget);
+      expect(find.text('Chi tiết Tài xế'), findsNothing);
+      await tester.tap(find.text('Hủy'));
+      await tester.pumpAndSettle();
 
-        await tester.tap(detailButton);
-        await tester.pumpAndSettle();
-        expect(find.text('Chi tiết Tài xế'), findsOneWidget);
-        expect(find.text('Số GPLX'), findsOneWidget);
-        await tester.pageBack();
-        await tester.pumpAndSettle();
-        expect(find.byTooltip('Thao tác tài khoản'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      }, () => client);
-    },
-  );
+      await tester.tap(menuButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chi tiết tài khoản'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chi tiết Tài xế'), findsOneWidget);
+      expect(find.text('Số GPLX'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Thao tác tài khoản'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }, () => client);
+  });
 
   testWidgets('nút chi tiết phụ huynh mở trang chi tiết tài khoản', (
     tester,
@@ -202,14 +199,15 @@ void main() {
 
     await http.runWithClient(() async {
       await _pump(tester, const PeopleScreen());
-      await tester.tap(find.byTooltip('Chi tiết tài khoản'));
+      expect(find.text('Học sinh: 12'), findsOneWidget);
+      await tester.tap(find.text('Phụ huynh C'));
       await tester.pumpAndSettle();
 
       expect(find.text('Chi tiết Phụ huynh'), findsOneWidget);
       expect(find.text('12'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Chi tiết tài khoản'), findsOneWidget);
+      expect(find.byTooltip('Thao tác tài khoản'), findsOneWidget);
     }, () => client);
   });
 

@@ -1234,6 +1234,7 @@ router.post('/chuyen/:id/bat-dau', async (req, res) => {
         client,
         tuyenChot?.tai_xe_id,
         tuyenChot?.xe_id,
+        { chuyenDiId: chuyenHienTai.id },
       );
       if (!eligibility.duDieuKien) {
         return {

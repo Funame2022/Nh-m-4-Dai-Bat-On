@@ -1,6 +1,7 @@
 const HANG_GPLX_HOP_LE = new Set([
   'B', 'C1', 'C', 'D1', 'D2', 'D', 'BE', 'C1E', 'CE', 'D1E', 'D2E', 'DE',
 ]);
+const { kiemTraThongTinBatBuoc } = require('./driverDocumentWorkflow');
 
 function ngayHienTaiIso(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', {
@@ -34,21 +35,77 @@ function danhGiaTaiXeChoXe({ taiXe, xe, now = new Date() }) {
   } else if (taiXe?.hang_gplx !== xe.hang_gplx_yeu_cau) {
     lyDo.push('Hạng giấy phép lái xe không khớp hạng đã khai báo cho xe.');
   }
+  if (taiXe?.trang_thai_ho_so !== undefined) {
+    if (taiXe.trang_thai_ho_so !== 'ACTIVE') {
+      lyDo.push(taiXe.ho_so_ly_do || 'Hồ sơ tài xế chưa được duyệt và kích hoạt.');
+    }
+    const missingFields = kiemTraThongTinBatBuoc(taiXe);
+    if (missingFields.length > 0) {
+      lyDo.push(`Thiếu thông tin hồ sơ bắt buộc: ${missingFields.join(', ')}.`);
+    }
+    const missingDocuments = Array.isArray(taiXe.giay_to_bat_buoc_thieu)
+      ? taiXe.giay_to_bat_buoc_thieu
+      : [];
+    if (missingDocuments.length > 0) {
+      lyDo.push(`Thiếu hoặc hết hạn giấy tờ bắt buộc: ${missingDocuments.join(', ')}.`);
+    }
+    if (!taiXe.han_cccd || taiXe.han_cccd < ngay) {
+      lyDo.push('CCCD đã hết hạn hoặc chưa có ngày hết hạn.');
+    }
+  }
   return { duDieuKien: lyDo.length === 0, lyDo };
 }
 
-async function docTaiXeChoXe(db, taiXeId, xeId) {
+async function docTaiXeChoXe(db, taiXeId, xeId, now = new Date(), chuyenDiId = null) {
   const ketQua = await db.query(`
     SELECT nd.dang_hoat_dong AS tai_xe_dang_hoat_dong,
+      nd.ho_ten,
       tx.so_gplx,
       tx.hang_gplx, tx.han_gplx::text AS han_gplx,
       tx.trang_thai_gplx, tx.han_ho_so::text AS han_ho_so,
+      tx.trang_thai_ho_so, tx.ho_so_ly_do,
+      tx.ma_cccd, tx.han_cccd::text AS han_cccd,
+      tx.ngay_sinh::text AS ngay_sinh, tx.que_quan,
+      tx.dia_chi_thuong_tru, tx.nguoi_lien_he_khan_cap,
+      tx.sdt_lien_he_khan_cap,
+      COALESCE(required_docs.missing, ARRAY[]::text[]) AS giay_to_bat_buoc_thieu,
       x.id AS xe_id, x.hang_gplx_yeu_cau
     FROM tai_xe tx
     JOIN nguoi_dung nd ON nd.id = tx.nguoi_dung_id
     LEFT JOIN xe x ON x.id = $2
+    LEFT JOIN LATERAL (
+      SELECT array_agg(required_doc.type) FILTER (WHERE NOT EXISTS (
+        SELECT 1
+        FROM tai_xe_ho_so_tai_lieu document
+        JOIN tai_xe_ho_so_tai_lieu_phien_ban version
+          ON version.id = document.phien_ban_hien_tai_id
+        WHERE document.tai_xe_id = tx.id
+          AND document.loai_tai_lieu = required_doc.type
+          AND document.da_xoa_luc IS NULL
+          AND (
+            (required_doc.type = 'BIEN_BAN_NONG_DO_CON'
+              AND document.chuyen_di_id = $4)
+            OR
+            (required_doc.type <> 'BIEN_BAN_NONG_DO_CON'
+              AND document.chuyen_di_id IS NULL)
+          )
+          AND document.trang_thai = 'DAT'
+          AND version.trang_thai_chat_luong = 'DAT'
+          AND (
+            required_doc.type IN ('CCCD_TREN', 'CCCD_DUOI', 'ANH_CHAN_DUNG')
+            OR (document.han_su_dung IS NOT NULL AND document.han_su_dung >= $3::date)
+          )
+      )) AS missing
+      FROM unnest(ARRAY[
+        'CCCD_TREN', 'CCCD_DUOI', 'GPLX_TREN', 'GPLX_DUOI',
+        'KHAM_SUCKHOE', 'XET_NGHIEM_MA_TUY',
+        'BIEN_BAN_NONG_DO_CON', 'ANH_CHAN_DUNG'
+      ]::text[]) AS required_doc(type)
+      WHERE required_doc.type <> 'BIEN_BAN_NONG_DO_CON'
+        OR $4::int IS NOT NULL
+    ) required_docs ON TRUE
     WHERE tx.id = $1
-  `, [taiXeId, xeId]);
+  `, [taiXeId, xeId, ngayHienTaiIso(now), chuyenDiId]);
   const row = ketQua.rows[0];
   if (!row) return null;
   return {
@@ -59,6 +116,17 @@ async function docTaiXeChoXe(db, taiXeId, xeId) {
       han_gplx: row.han_gplx,
       trang_thai_gplx: row.trang_thai_gplx,
       han_ho_so: row.han_ho_so,
+      ho_ten: row.ho_ten,
+      trang_thai_ho_so: row.trang_thai_ho_so,
+      ho_so_ly_do: row.ho_so_ly_do,
+      ma_cccd: row.ma_cccd,
+      han_cccd: row.han_cccd,
+      ngay_sinh: row.ngay_sinh,
+      que_quan: row.que_quan,
+      dia_chi_thuong_tru: row.dia_chi_thuong_tru,
+      nguoi_lien_he_khan_cap: row.nguoi_lien_he_khan_cap,
+      sdt_lien_he_khan_cap: row.sdt_lien_he_khan_cap,
+      giay_to_bat_buoc_thieu: row.giay_to_bat_buoc_thieu,
     },
     xe: row.xe_id == null ? null : {
       hang_gplx_yeu_cau: row.hang_gplx_yeu_cau,
@@ -69,18 +137,21 @@ async function docTaiXeChoXe(db, taiXeId, xeId) {
 async function kiemTraTaiXeChoXe(db, taiXeId, xeId, {
   choPhepGiaiDoanRasoat = false,
   now = new Date(),
+  chuyenDiId = null,
 } = {}) {
-  const thongTin = await docTaiXeChoXe(db, taiXeId, xeId);
+  const thongTin = await docTaiXeChoXe(db, taiXeId, xeId, now, chuyenDiId);
   if (!thongTin) {
     return { duDieuKien: false, lyDo: ['Không tìm thấy hồ sơ tài xế.'] };
   }
   const ngay = ngayHienTaiIso(now);
   const hanRasoat = thongTin.taiXe.han_ho_so;
-  if (
+  const dangTrongGiaiDoanRasoat = Boolean(
     choPhepGiaiDoanRasoat &&
     hanRasoat &&
-    hanRasoat >= ngay
-  ) {
+    hanRasoat >= ngay &&
+    thongTin.taiXe.trang_thai_ho_so == null,
+  );
+  if (dangTrongGiaiDoanRasoat) {
     return { duDieuKien: true, dangTrongGiaiDoanRasoat: true, lyDo: [] };
   }
   return {
@@ -89,7 +160,7 @@ async function kiemTraTaiXeChoXe(db, taiXeId, xeId, {
       xe: thongTin.xe,
       now,
     }),
-    dangTrongGiaiDoanRasoat: false,
+    dangTrongGiaiDoanRasoat,
   };
 }
 

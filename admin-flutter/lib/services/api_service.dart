@@ -399,49 +399,21 @@ class ApiService {
     final extension = fileName.contains('.')
         ? fileName.split('.').last.toLowerCase()
         : '';
-    final signedData = await request(
-      'POST',
-      '/api/quan-ly/tai-xe/$driverId/ho-so-tai-lieu/upload-url',
-      body: {
-        'loaiTaiLieu': documentType,
-        'contentType': contentType,
-        'kichThuoc': bytes.length,
-        'tenGoc': fileName,
-        'ext': extension,
-        'chuyenDiId': ?tripId,
-      },
-    );
-    if (signedData is! Map<String, dynamic>) {
-      throw const ApiException(
-        'Máy chủ không tạo được link tải tài liệu.',
-        statusCode: null,
-        code: 'LINK_UPLOAD_KHONG_HOP_LE',
-      );
-    }
-    final signed = signedData['signed'];
-    final signedUrl = signed is Map<String, dynamic>
-        ? (signed['signedURL'] ??
-              signed['signedUrl'] ??
-              signed['url'] ??
-              signed['path'])
-        : null;
-    if (signedUrl is! String || signedUrl.isEmpty) {
-      throw const ApiException(
-        'Máy chủ không trả về link upload hợp lệ.',
-        statusCode: null,
-        code: 'LINK_UPLOAD_KHONG_HOP_LE',
-      );
-    }
-    final base = baseUrl;
-    final uploadUri = Uri.parse(
-      signedUrl.startsWith('http') ? signedUrl : '$base$signedUrl',
-    );
-    final uploadHeaders = <String, String>{'Content-Type': contentType};
-    if (signed is Map<String, dynamic> && signed['token'] is String) {
-      uploadHeaders['Authorization'] = 'Bearer ${signed['token']}';
-    }
+    final uploadHeaders = await _headers();
+    uploadHeaders
+      ..['Content-Type'] = 'application/octet-stream'
+      ..['x-document-type'] = documentType
+      ..['x-content-type'] = contentType
+      ..['x-extension'] = extension;
+    if (tripId != null) uploadHeaders['x-trip-id'] = tripId.toString();
     final upload = await http
-        .put(uploadUri, headers: uploadHeaders, body: bytes)
+        .post(
+          Uri.parse(
+            '$baseUrl/api/quan-ly/tai-xe/$driverId/ho-so-tai-lieu/upload-object',
+          ),
+          headers: uploadHeaders,
+          body: bytes,
+        )
         .timeout(_timeout);
     if (upload.statusCode < 200 || upload.statusCode >= 300) {
       throw ApiException(
@@ -450,12 +422,22 @@ class ApiService {
         code: 'UPLOAD_TAI_LIEU_THAT_BAI',
       );
     }
+    final uploadData =
+        jsonDecode(utf8.decode(upload.bodyBytes)) as Map<String, dynamic>;
+    final objectKey = uploadData['objectKey']?.toString();
+    if (objectKey == null || objectKey.isEmpty) {
+      throw const ApiException(
+        'Máy chủ không xác nhận được tài liệu đã tải.',
+        statusCode: null,
+        code: 'LUU_TAI_LIEU_THAT_BAI',
+      );
+    }
     final confirm = await request(
       'POST',
       '/api/quan-ly/tai-xe/$driverId/ho-so-tai-lieu',
       body: {
         'loaiTaiLieu': documentType,
-        'objectKey': signedData['objectKey'],
+        'objectKey': objectKey,
         'tenGoc': fileName,
         'contentType': contentType,
         'kichThuoc': bytes.length,

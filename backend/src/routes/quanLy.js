@@ -540,8 +540,14 @@ router.post('/tai-xe', async (req, res) => {
       for (const [field] of sourceFields) {
         await client.query(`
           INSERT INTO tai_xe_ho_so_truong_nguon
-            (tai_xe_id, ten_truong, nguon, ly_do_nhap_tay, cap_nhat_boi_id)
-          VALUES ($1, $2, 'MANUAL', 'Nhập khi tạo bản nháp; cần đối chiếu hồ sơ gốc.', $3)
+            (tai_xe_id, ten_truong, nguon, source_type,
+             is_manual_override, phien_ban_tai_lieu_id,
+             ly_do_nhap_tay, fallback_reason, confidence_score,
+             cap_nhat_boi_id)
+          VALUES ($1, $2, 'MANUAL', 'MANUAL', TRUE, NULL,
+                  'Nhập khi tạo bản nháp; cần đối chiếu hồ sơ gốc.',
+                  'Nhập khi tạo bản nháp; cần đối chiếu hồ sơ gốc.', NULL,
+                  $3)
         `, [tx.rows[0].id, field, req.nguoiDung.id]);
       }
       await client.query(
@@ -723,13 +729,23 @@ router.put('/tai-xe/:id', async (req, res) => {
           if (String(oldValue ?? '') === String(newValue ?? '')) continue;
           await client.query(`
             INSERT INTO tai_xe_ho_so_truong_nguon
-              (tai_xe_id, ten_truong, nguon, ly_do_nhap_tay, cap_nhat_boi_id)
-            VALUES ($1, $2, 'MANUAL', 'Admin cập nhật; cần đối chiếu hồ sơ gốc.', $3)
+              (tai_xe_id, ten_truong, nguon, source_type,
+               is_manual_override, phien_ban_tai_lieu_id,
+               ly_do_nhap_tay, fallback_reason, confidence_score,
+               cap_nhat_boi_id)
+            VALUES ($1, $2, 'MANUAL', 'MANUAL', TRUE, NULL,
+                    'Admin cập nhật; cần đối chiếu hồ sơ gốc.',
+                    'Admin cập nhật; cần đối chiếu hồ sơ gốc.', NULL,
+                    $3)
             ON CONFLICT (tai_xe_id, ten_truong) DO UPDATE
             SET nguon = 'MANUAL',
+                source_type = 'MANUAL',
+                is_manual_override = TRUE,
                 do_tin_cay = NULL,
                 phien_ban_tai_lieu_id = NULL,
                 ly_do_nhap_tay = EXCLUDED.ly_do_nhap_tay,
+                fallback_reason = EXCLUDED.fallback_reason,
+                confidence_score = EXCLUDED.confidence_score,
                 cap_nhat_boi_id = EXCLUDED.cap_nhat_boi_id,
                 cap_nhat_luc = NOW()
           `, [req.params.id, field, req.nguoiDung.id]);

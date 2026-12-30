@@ -822,7 +822,7 @@ router.post('/tai-xe/:id/xac-minh-gplx', async (req, res) => {
         `UPDATE tai_xe
          SET trang_thai_gplx = $1, gplx_xac_minh_luc = NOW(),
              gplx_xac_minh_boi_id = $2,
-             gplx_ly_do_tu_choi = CASE WHEN $1 = 'DAT' THEN NULL ELSE $3 END
+             gplx_ly_do_tu_choi = CASE WHEN $1 = 'DAT' THEN NULL::text ELSE $3 END
          WHERE id = $4
          RETURNING id, trang_thai_gplx, gplx_xac_minh_luc, gplx_ly_do_tu_choi`,
         [trangThai, req.nguoiDung.id, ghiChu.trim() || null, req.params.id],
@@ -832,9 +832,9 @@ router.post('/tai-xe/:id/xac-minh-gplx', async (req, res) => {
            (tai_xe_id, trang_thai, hang_gplx, han_gplx, nguoi_thuc_hien_id, ghi_chu)
          VALUES ($1, $2, $3, $4, $5, $6)`,
          [
-           req.params.id, trangThai, hoSo.hang_gplx,
-           hoSo.han_gplx ? new Date(hoSo.han_gplx).toISOString().slice(0, 10) : null,
-           req.nguoiDung.id, ghiChu.trim() || null,
+            req.params.id, trangThai, hoSo.hang_gplx,
+            hoSo.han_gplx ? hoSo.han_gplx : null,
+            req.nguoiDung.id, ghiChu.trim() || null,
          ],
       );
       return capNhat.rows[0];

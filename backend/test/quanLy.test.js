@@ -1080,6 +1080,51 @@ test('POST /tai-xe/:id/xac-minh-gplx ghi trạng thái và lịch sử khi GPLX 
   assert.ok(cacLenh.some((sql) => /INSERT INTO tai_xe_gplx_lich_su/.test(sql)));
 });
 
+test('POST /tai-xe/:id/xac-minh-gplx ép kiểu tham số PostgreSQL rõ ràng', async () => {
+  const cacLenh = [];
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql) => {
+      cacLenh.push(sql);
+      if (/SELECT \* FROM tai_xe WHERE id = \$1 FOR UPDATE/.test(sql)) {
+        return {
+          rows: [{
+            id: 3,
+            so_gplx: 'GPLX1',
+            hang_gplx: 'D2',
+            ngay_cap_gplx: '2020-01-01',
+            han_gplx: '2999-12-31',
+          }],
+        };
+      }
+      if (/UPDATE tai_xe/.test(sql)) {
+        return {
+          rows: [{
+            id: 3,
+            trang_thai_gplx: 'TU_CHOI',
+            gplx_xac_minh_luc: '2026-01-01T00:00:00.000Z',
+            gplx_ly_do_tu_choi: 'GPLX không còn hợp lệ.',
+          }],
+        };
+      }
+      if (/INSERT INTO tai_xe_gplx_lich_su/.test(sql)) return { rows: [] };
+      throw new Error(`SQL khong mong doi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/tai-xe/3/xac-minh-gplx', {
+    method: 'POST',
+    body: JSON.stringify({
+      trangThai: 'TU_CHOI',
+      ghiChu: 'GPLX không còn hợp lệ.',
+    }),
+  });
+
+  assert.equal(kq.status, 200);
+  const updateSql = cacLenh.find((sql) => /UPDATE tai_xe/.test(sql));
+  assert.match(updateSql, /trang_thai_gplx = \$1::varchar/);
+  assert.match(updateSql, /\$1::text = 'DAT'/);
+});
+
 test('POST /tai-xe/:id/xac-minh-gplx chặn xác minh đạt khi thiếu GPLX hợp lệ', async () => {
   let soLanCapNhat = 0;
   hienTai.trongGiaoDich = async (callback) => callback({

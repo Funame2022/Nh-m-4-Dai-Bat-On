@@ -40,3 +40,4 @@ databases:
     region: singapore
     databaseName: buscare_demo
     user: buscare_demo_user
+    ipAllowList: []

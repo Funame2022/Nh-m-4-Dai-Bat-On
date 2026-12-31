@@ -45,7 +45,7 @@ Dữ liệu mẫu chỉ dùng cho môi trường phát triển cục bộ, đư�
 
 Backend demo phải dùng database riêng tên `buscare_demo`, host database phải khớp `BUSCARE_DEMO_DATABASE_HOST`, `BUSCARE_DEPLOYMENT_ENV=demo`, `BUSCARE_DEMO_SWITCH_ALLOWED=true` và `NODE_ENV` khác `production`. Build APK demo trỏ đúng URL backend demo, ví dụ: `flutter build apk --dart-define=API_BASE_URL=https://<demo-api-host>`. Không thay URL production bằng backend demo.
 
-Render demo uses the free Singapore web service and PostgreSQL resources defined in [`render.yaml`](render.yaml). On its first start, the demo backend bootstraps the empty database from `backend/schema.sql` and seeds sample accounts once; Render generates the seed password and JWT secret. The seed password is visible in the demo service's Render Environment page. After the first healthy start, disable `BUSCARE_DEMO_BOOTSTRAP` and `ENABLE_DEMO_SEED` and clear `DEMO_SEED_PASSWORD` in Render so database initialization stays one-time.
+Render demo uses the free Singapore web service and PostgreSQL resources defined in [`render.yaml`](render.yaml); the database allows internal Render connections only. On its first start, the demo backend bootstraps the empty database from `backend/schema.sql` and seeds sample accounts once. Render generates the seed password and JWT secret. The seed password is visible in the demo service's Render Environment page. After the first healthy start, disable `BUSCARE_DEMO_BOOTSTRAP` and `ENABLE_DEMO_SEED` and clear `DEMO_SEED_PASSWORD` in Render so database initialization stays one-time. The free PostgreSQL database expires after 30 days, so export it or move it to a paid plan before then if the demo must persist.
 
 ---
 

@@ -41,6 +41,12 @@ Dữ liệu mẫu chỉ dùng cho môi trường phát triển cục bộ, đư�
 | **Tài xế** | `TAI_XE` | `taixe@xetruong.vn` | `12345678` (demo) | Tiếp nhận ca xe, bắt đầu/kết thúc chuyến, phát tọa độ GPS Live |
 | **Bảo mẫu** | `BAO_MAU` | `baomau@xetruong.vn` | `12345678` (demo) | Điểm danh học sinh lên/xuống xe tại từng điểm dừng, xem đơn báo nghỉ |
 
+**Công tắc demo tài xế:** Admin bật/tắt tại **Tài khoản và cài đặt → Chế độ demo**. Mặc định tắt và trạng thái được lưu ở backend. Khi bật trên backend demo riêng, hệ thống bỏ kiểm tra giấy tờ thật của tài xế; khi tắt, yêu cầu lại đầy đủ hồ sơ, giấy tờ và GPLX đã xác minh. Cả hai chế độ vẫn yêu cầu tài khoản hoạt động, hạng GPLX mô phỏng khớp xe, checklist/chốt chuyến, nhân sự và các cổng an toàn. Không bật trên production hoặc dùng để chở học sinh ngoài đời.
+
+Backend demo phải dùng database riêng tên `buscare_demo`, host database phải khớp `BUSCARE_DEMO_DATABASE_HOST`, `BUSCARE_DEPLOYMENT_ENV=demo`, `BUSCARE_DEMO_SWITCH_ALLOWED=true` và `NODE_ENV` khác `production`. Build APK demo trỏ đúng URL backend demo, ví dụ: `flutter build apk --dart-define=API_BASE_URL=https://<demo-api-host>`. Không thay URL production bằng backend demo.
+
+Render demo uses the free Singapore web service and PostgreSQL resources defined in [`render.yaml`](render.yaml). On its first start, the demo backend bootstraps the empty database from `backend/schema.sql` and seeds sample accounts once; Render generates the seed password and JWT secret. The seed password is visible in the demo service's Render Environment page. After the first healthy start, disable `BUSCARE_DEMO_BOOTSTRAP` and `ENABLE_DEMO_SEED` and clear `DEMO_SEED_PASSWORD` in Render so database initialization stays one-time.
+
 ---
 
 # Phân tích & Thiết kế hệ thống

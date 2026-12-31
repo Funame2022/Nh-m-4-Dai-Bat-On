@@ -23,6 +23,8 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   const migrationPartialDelivery = [];
   const migrationVehicleSweep = [];
   const migrationStaffing = [];
+  const migrationDriverDemo = [];
+  const migrationGlobalDemo = [];
   const client = {
     async query(sql, params = []) {
       if (sql.includes('pg_advisory_lock')) cacKhoa.push(`lock:${params[0]}`);
@@ -59,6 +61,12 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
       }
       if (sql.includes('CREATE TABLE IF NOT EXISTS chuyen_di_quyet_dinh_nhan_su')) {
         migrationStaffing.push(sql);
+      }
+      if (sql.includes('CREATE TABLE IF NOT EXISTS tai_xe_demo_phe_duyet')) {
+        migrationDriverDemo.push(sql);
+      }
+      if (sql.includes('CREATE TABLE IF NOT EXISTS buscare_demo_config')) {
+        migrationGlobalDemo.push(sql);
       }
       if (sql.includes('INSERT INTO schema_migrations')) daApDung.add(params[0]);
       return { rows: [] };
@@ -152,6 +160,15 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   assert.match(migrationStaffing[0], /uq_chuyen_di_nhan_su_pending/);
   assert.match(migrationStaffing[0], /uq_ma_qr_hoc_sinh_active_owner/);
   assert.match(migrationStaffing[0], /row_number\(\) OVER[\s\S]*PARTITION BY phu_huynh_id, hoc_sinh_id/);
+  assert.equal(migrationDriverDemo.length, 1);
+  assert.match(migrationDriverDemo[0], /trang_thai IN \('DAT', 'THU_HOI'\)/);
+  assert.match(migrationDriverDemo[0], /phien_ban_ho_so INT NOT NULL/);
+  assert.match(migrationDriverDemo[0], /ENABLE ROW LEVEL SECURITY/);
+  assert.equal(migrationGlobalDemo.length, 1);
+  assert.match(migrationGlobalDemo[0], /che_do_demo BOOLEAN NOT NULL DEFAULT FALSE/);
+  assert.match(migrationGlobalDemo[0], /ON CONFLICT \(id\) DO NOTHING/);
+  assert.match(migrationGlobalDemo[0], /che_do_demo_cu BOOLEAN NOT NULL/);
+  assert.match(migrationGlobalDemo[0], /ENABLE ROW LEVEL SECURITY/);
   const migrationFiles = fs
     .readdirSync(path.resolve(__dirname, '../migrations'))
     .filter((file) => /^\d+_.*\.sql$/.test(file));
@@ -210,6 +227,11 @@ test('schema.sql dong bo rang buoc composite va trigger bao ve diem danh', () =>
   assert.match(schema, /CREATE TABLE IF NOT EXISTS quyet_dinh_tuyen/);
   assert.match(schema, /CREATE TABLE IF NOT EXISTS nhat_ky_kiem_toan/);
   assert.match(schema, /CREATE TABLE IF NOT EXISTS chuyen_di_quyet_dinh_nhan_su/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS tai_xe_demo_phe_duyet/);
+  assert.match(schema, /idx_tai_xe_demo_phe_duyet_latest/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS buscare_demo_config/);
+  assert.match(schema, /che_do_demo BOOLEAN NOT NULL DEFAULT FALSE/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS buscare_demo_config_audit/);
   assert.match(schema, /uq_chuyen_di_nhan_su_pending/);
   assert.match(schema, /uq_ma_qr_hoc_sinh_active_owner/);
   assert.match(schema, /ALTER TABLE chuyen_di_quyet_dinh_nhan_su ENABLE ROW LEVEL SECURITY/);

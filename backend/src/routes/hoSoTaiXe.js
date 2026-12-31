@@ -348,9 +348,53 @@ router.get('/:id/ho-so-tai-lieu', async (req, res) => {
         taiLieu: taiLieu.rows,
       };
     });
+
     return res.json(kq);
   } catch (e) {
     return guiLoiTuException(res, e);
+  }
+});
+
+router.post('/:id/yeu-cau-bo-sung', async (req, res) => {
+  if (!laId(req.params.id)) {
+    return guiLoi(res, 400, 'DU_LIEU_KHONG_HOP_LE', 'Mã tài xế không hợp lệ.');
+  }
+  const noiDung = typeof req.body?.noiDung === 'string'
+    ? req.body.noiDung.trim()
+    : '';
+  if (noiDung.length < 3 || noiDung.length > 1000) {
+    return guiLoi(res, 400, 'DU_LIEU_KHONG_HOP_LE', 'Nội dung yêu cầu phải từ 3 đến 1000 ký tự.');
+  }
+  try {
+    const result = await trongGiaoDich(async (client) => {
+      const driver = await client.query(`
+        SELECT nguoi_dung_id
+        FROM tai_xe
+        WHERE id = $1
+        FOR UPDATE
+      `, [req.params.id]);
+      if (!driver.rows[0]?.nguoi_dung_id) {
+        const loi = new Error('Không tìm thấy tài khoản tài xế.');
+        loi.statusCode = 404;
+        loi.code = 'KHONG_TIM_THAY';
+        throw loi;
+      }
+      const notification = await client.query(`
+        INSERT INTO thong_bao_nhan_vien (
+          nguoi_nhan_id, tuyen_id, loai_su_kien, tieu_de, noi_dung, khoa_chong_trung
+        ) VALUES ($1, NULL, 'DRIVER_SUPPLEMENT_REQUEST', $2, $3, $4)
+        RETURNING id
+      `, [
+        driver.rows[0].nguoi_dung_id,
+        'Admin yêu cầu bổ sung hồ sơ',
+        noiDung,
+        `driver-supplement:${req.params.id}:${Date.now()}`,
+      ]);
+      return notification.rows[0];
+    });
+    res.json({ ok: true, notificationId: result.id });
+  } catch (error) {
+    guiLoiTuException(res, error);
   }
 });
 

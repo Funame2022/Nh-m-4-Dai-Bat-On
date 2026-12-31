@@ -15,7 +15,11 @@ const {
   phatSuKienAdmin,
 } = require('../giamSatSocket');
 const { xuLyQuyetDinh } = require('../routeApproval');
-const { HANG_GPLX_HOP_LE, kiemTraTaiXeChoXe } = require('../staffEligibility');
+const {
+  HANG_GPLX_HOP_LE,
+  kiemTraTaiXeChoXe,
+  laMoiTruongDemoDuocPhep,
+} = require('../staffEligibility');
 
 const router = express.Router();
 router.use(xacThuc, choPhep('QUAN_LY'));
@@ -416,6 +420,73 @@ async function ganThuTuDiemDung(client, tuyenId, danhSachIds, thuTuCaoNhat) {
 }
 
 // ================= 1. QUẢN LÝ TÀI XẾ & BẢO MẪU =================
+router.get('/demo-mode', async (req, res) => {
+  const duocPhep = laMoiTruongDemoDuocPhep();
+  if (!duocPhep) {
+    return res.json({ duocPhep: false, cheDoDemo: false });
+  }
+  try {
+    const result = await truyVan(`
+      SELECT che_do_demo
+      FROM buscare_demo_config
+      WHERE id = 1
+    `);
+    if (!result.rows[0]) {
+      return res.status(503).json({
+        loi: 'Database demo chưa được khởi tạo cấu hình.',
+      });
+    }
+    return res.json({ duocPhep: true, cheDoDemo: result.rows[0].che_do_demo === true });
+  } catch (error) {
+    return guiLoiTuException(res, error, 'Không thể đọc cài đặt demo.');
+  }
+});
+
+router.put('/demo-mode', async (req, res) => {
+  if (!laMoiTruongDemoDuocPhep()) {
+    return res.status(403).json({
+      loi: 'Công tắc demo chỉ được dùng trên backend và database demo riêng.',
+    });
+  }
+  const cheDoDemo = req.body?.cheDoDemo;
+  if (typeof cheDoDemo !== 'boolean') {
+    return res.status(400).json({ loi: 'cheDoDemo phải là true hoặc false.' });
+  }
+  try {
+    const result = await trongGiaoDich(async (client) => {
+      const current = await client.query(`
+        SELECT che_do_demo
+        FROM buscare_demo_config
+        WHERE id = 1
+        FOR UPDATE
+      `);
+      if (!current.rows[0]) {
+        const error = new Error('Database demo chưa được khởi tạo cấu hình.');
+        error.trangThai = 503;
+        throw error;
+      }
+      const previous = current.rows[0].che_do_demo === true;
+      if (previous === cheDoDemo) {
+        return { duocPhep: true, cheDoDemo, daThayDoi: false };
+      }
+      await client.query(`
+        UPDATE buscare_demo_config
+        SET che_do_demo = $1, cap_nhat_boi_id = $2, cap_nhat_luc = NOW()
+        WHERE id = 1
+      `, [cheDoDemo, req.nguoiDung.id]);
+      await client.query(`
+        INSERT INTO buscare_demo_config_audit (
+          che_do_demo_cu, che_do_demo_moi, nguoi_thuc_hien_id
+        ) VALUES ($1, $2, $3)
+      `, [previous, cheDoDemo, req.nguoiDung.id]);
+      return { duocPhep: true, cheDoDemo, daThayDoi: true };
+    });
+    return res.json(result);
+  } catch (error) {
+    return guiLoiTuException(res, error, 'Không thể cập nhật chế độ demo.');
+  }
+});
+
 router.get('/tai-xe', async (req, res) => {
   const kq = await truyVan(`
     SELECT tx.id, tx.nguoi_dung_id, nd.ho_ten, nd.email, nd.sdt, nd.dang_hoat_dong,
@@ -445,6 +516,57 @@ router.get('/tai-xe', async (req, res) => {
     ORDER BY tx.id DESC
   `);
   res.json(kq.rows);
+});
+
+router.get('/tai-xe/dieu-kien-phan-cong', async (req, res) => {
+  const { xeId } = req.query;
+  if (!laIdDuong(xeId)) {
+    return res.status(400).json({ loi: 'Mã xe không hợp lệ.' });
+  }
+  try {
+    const taiXe = await trongGiaoDich(async (client) => {
+      const danhSach = await client.query(`
+        SELECT tx.id, nd.ho_ten, nd.dang_hoat_dong
+        FROM tai_xe tx
+        JOIN nguoi_dung nd ON nd.id = tx.nguoi_dung_id
+        ORDER BY tx.id DESC
+      `);
+      const ketQua = [];
+      for (const driver of danhSach.rows) {
+        const eligibility = await kiemTraTaiXeChoXe(
+          client,
+          driver.id,
+          Number(xeId),
+          { choPhepGiaiDoanRasoat: true },
+        );
+        ketQua.push({
+          id: driver.id,
+          ho_ten: driver.ho_ten,
+          dang_hoat_dong: driver.dang_hoat_dong,
+          du_dieu_kien: eligibility.duDieuKien,
+          ly_do: eligibility.lyDo,
+          duyet_demo: eligibility.duocDuyetDemo === true,
+          che_do_demo_cho_phep: laMoiTruongDemoDuocPhep(),
+        });
+      }
+      return ketQua;
+    });
+    res.json(taiXe);
+  } catch (e) {
+    guiLoiTuException(res, e);
+  }
+});
+
+router.post('/tai-xe/:id/duyet-demo', (req, res) => {
+  return res.status(410).json({
+    loi: 'Đã thay duyệt từng tài xế bằng công tắc demo toàn cục.',
+  });
+});
+
+router.post('/tai-xe/:id/thu-hoi-duyet-demo', (req, res) => {
+  return res.status(410).json({
+    loi: 'Đã thay duyệt từng tài xế bằng công tắc demo toàn cục.',
+  });
 });
 
 router.post('/tai-xe', async (req, res) => {

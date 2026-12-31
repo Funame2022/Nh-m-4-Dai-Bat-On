@@ -21,6 +21,7 @@ const state = {
   queries: [],
   taiXeHoatDong: true,
   trangThaiGplx: 'DAT',
+  demoEnabled: false,
   coBaoMau: true,
   baoMauHoatDong: true,
   nhanSuCoNghiPhep: false,
@@ -40,6 +41,7 @@ function datLaiDuLieu() {
   state.queries = [];
   state.taiXeHoatDong = true;
   state.trangThaiGplx = 'DAT';
+  state.demoEnabled = false;
   state.coBaoMau = true;
   state.baoMauHoatDong = true;
   state.nhanSuCoNghiPhep = false;
@@ -121,6 +123,9 @@ function taoClient() {
         state.thongBao.push({ sql: lenh, params });
         return { rows: [{}] };
       }
+      if (lenh.includes('FROM buscare_demo_config')) {
+        return { rows: [{ che_do_demo: state.demoEnabled }] };
+      }
 
       if (lenh.startsWith('SELECT * FROM chuyen_di WHERE id = $1 FOR UPDATE')) {
         const chuyen = state.chuyen.get(Number(params[0]));
@@ -130,11 +135,21 @@ function taoClient() {
         return {
           rows: [{
             tai_xe_dang_hoat_dong: state.taiXeHoatDong,
+            ho_ten: 'Tài Xế Demo',
             so_gplx: 'GPLX-TEST',
             trang_thai_gplx: state.trangThaiGplx,
             han_gplx: '2027-12-31',
             hang_gplx: 'D2',
             han_ho_so: '2026-12-12',
+            trang_thai_ho_so: 'ACTIVE',
+            ma_cccd: '012345678901',
+            han_cccd: '2027-12-31',
+            ngay_sinh: '1990-01-01',
+            que_quan: 'Hà Nội',
+            dia_chi_thuong_tru: 'Hà Nội',
+            nguoi_lien_he_khan_cap: 'Người liên hệ',
+            sdt_lien_he_khan_cap: '0900000000',
+            giay_to_bat_buoc_thieu: [],
             xe_id: 3,
             hang_gplx_yeu_cau: 'D2',
           }],
@@ -864,6 +879,40 @@ test('bắt đầu chuyến bị chặn khi GPLX tài xế chưa được xác m
   assert.equal(kq.status, 409);
   assert.match(kq.body.loi, /giấy phép lái xe chưa được Admin xác minh/i);
   assert.equal(state.chuyen.get(7).trang_thai, 'CHUA_CHAY');
+});
+
+test('bật demo toàn cục bỏ qua giấy tờ thật nhưng vẫn cần checklist an toàn xe', async () => {
+  const envCu = {
+    NODE_ENV: process.env.NODE_ENV,
+    BUSCARE_DEMO_SWITCH_ALLOWED: process.env.BUSCARE_DEMO_SWITCH_ALLOWED,
+    BUSCARE_DEPLOYMENT_ENV: process.env.BUSCARE_DEPLOYMENT_ENV,
+    BUSCARE_DEMO_DATABASE_HOST: process.env.BUSCARE_DEMO_DATABASE_HOST,
+    DATABASE_URL: process.env.DATABASE_URL,
+  };
+  process.env.NODE_ENV = 'development';
+  process.env.BUSCARE_DEMO_SWITCH_ALLOWED = 'true';
+  process.env.BUSCARE_DEPLOYMENT_ENV = 'demo';
+  process.env.BUSCARE_DEMO_DATABASE_HOST = '127.0.0.1';
+  process.env.DATABASE_URL = 'postgres://demo@127.0.0.1:5433/buscare_demo';
+  state.demoEnabled = true;
+  state.trangThaiGplx = 'CHO_XAC_MINH';
+
+  try {
+    const chuaChecklist = await batDauChuyen();
+    assert.equal(chuaChecklist.status, 409);
+    assert.match(chuaChecklist.body.loi, /checklist an toàn xe/);
+    assert.equal(state.chuyen.get(7).trang_thai, 'CHUA_CHAY');
+
+    danhDauChecklistDat();
+    const daDuyetChecklist = await batDauChuyen();
+    assert.equal(daDuyetChecklist.status, 200);
+    assert.equal(state.chuyen.get(7).trang_thai, 'DANG_CHAY');
+  } finally {
+    for (const [key, value] of Object.entries(envCu)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });
 
 test('bắt đầu chuyến bị chặn khi bảo mẫu của tuyến đã bị vô hiệu hóa', async () => {

@@ -368,7 +368,7 @@ CREATE TABLE IF NOT EXISTS dang_ky_tuyen (
 
 CREATE TABLE IF NOT EXISTS chuyen_di (
   id SERIAL PRIMARY KEY,
-  tuyen_id INT NOT NULL REFERENCES tuyen(id),
+  tuyen_id INT REFERENCES tuyen(id),
   ngay DATE NOT NULL DEFAULT CURRENT_DATE,
   chieu VARCHAR(20) NOT NULL CHECK (chieu IN ('DON_SANG', 'TRA_CHIEU')),
   trang_thai VARCHAR(20) NOT NULL DEFAULT 'CHUA_CHAY' CHECK (trang_thai IN ('CHUA_CHAY', 'DANG_CHAY', 'HOAN_THANH')),
@@ -645,7 +645,7 @@ CREATE TABLE IF NOT EXISTS thong_bao_nhan_vien (
   loai_su_kien VARCHAR(30) NOT NULL
     CHECK (loai_su_kien IN (
       'ASSIGNMENT_CREATED', 'ASSIGNMENT_CHANGED', 'PARENT_NOTE_CREATED',
-      'INCIDENT_REPORT_CREATED'
+      'INCIDENT_REPORT_CREATED', 'DRIVER_SUPPLEMENT_REQUEST'
     )),
   tieu_de VARCHAR(160) NOT NULL,
   noi_dung TEXT NOT NULL,
@@ -1242,6 +1242,53 @@ ALTER TABLE tai_xe
       'SUSPENDED'
     )
   );
+
+CREATE TABLE IF NOT EXISTS tai_xe_demo_phe_duyet (
+  id BIGSERIAL PRIMARY KEY,
+  tai_xe_id INT NOT NULL REFERENCES tai_xe(id) ON DELETE CASCADE,
+  trang_thai VARCHAR(16) NOT NULL CHECK (trang_thai IN ('DAT', 'THU_HOI')),
+  phien_ban_ho_so INT NOT NULL CHECK (phien_ban_ho_so >= 1),
+  ghi_chu TEXT NOT NULL CHECK (length(btrim(ghi_chu)) BETWEEN 10 AND 500),
+  nguoi_thuc_hien_id INT NOT NULL REFERENCES nguoi_dung(id),
+  tao_luc TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_tai_xe_demo_phe_duyet_latest
+  ON tai_xe_demo_phe_duyet (tai_xe_id, id DESC);
+
+ALTER TABLE tai_xe_demo_phe_duyet ENABLE ROW LEVEL SECURITY;
+REVOKE ALL PRIVILEGES ON TABLE tai_xe_demo_phe_duyet FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON SEQUENCE tai_xe_demo_phe_duyet_id_seq
+  FROM anon, authenticated;
+
+CREATE TABLE IF NOT EXISTS buscare_demo_config (
+  id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  che_do_demo BOOLEAN NOT NULL DEFAULT FALSE,
+  cap_nhat_boi_id INT REFERENCES nguoi_dung(id) ON DELETE SET NULL,
+  cap_nhat_luc TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO buscare_demo_config (id, che_do_demo)
+VALUES (1, FALSE)
+ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS buscare_demo_config_audit (
+  id BIGSERIAL PRIMARY KEY,
+  che_do_demo_cu BOOLEAN NOT NULL,
+  che_do_demo_moi BOOLEAN NOT NULL,
+  nguoi_thuc_hien_id INT NOT NULL REFERENCES nguoi_dung(id),
+  tao_luc TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_buscare_demo_config_audit_tao_luc
+  ON buscare_demo_config_audit (tao_luc DESC, id DESC);
+
+ALTER TABLE buscare_demo_config ENABLE ROW LEVEL SECURITY;
+ALTER TABLE buscare_demo_config_audit ENABLE ROW LEVEL SECURITY;
+REVOKE ALL PRIVILEGES ON TABLE buscare_demo_config FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON TABLE buscare_demo_config_audit FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON SEQUENCE buscare_demo_config_audit_id_seq
+  FROM anon, authenticated;
 
 ALTER TABLE tai_xe_ho_so_tai_lieu
   ADD COLUMN IF NOT EXISTS da_xoa_luc TIMESTAMPTZ,

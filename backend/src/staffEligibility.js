@@ -3,6 +3,39 @@ const HANG_GPLX_HOP_LE = new Set([
 ]);
 const { kiemTraThongTinBatBuoc } = require('./driverDocumentWorkflow');
 
+function laMoiTruongDemoDuocPhep(env = process.env) {
+  if (
+    String(env.BUSCARE_DEMO_SWITCH_ALLOWED || '').trim().toLowerCase() !== 'true' ||
+    String(env.BUSCARE_DEPLOYMENT_ENV || '').trim().toLowerCase() !== 'demo' ||
+    String(env.NODE_ENV || '').trim().toLowerCase() === 'production' ||
+    !env.DATABASE_URL ||
+    !env.BUSCARE_DEMO_DATABASE_HOST
+  ) {
+    return false;
+  }
+  try {
+    const databaseUrl = new URL(env.DATABASE_URL);
+    return databaseUrl.hostname.toLowerCase() ===
+        String(env.BUSCARE_DEMO_DATABASE_HOST).trim().toLowerCase() &&
+      databaseUrl.pathname.toLowerCase() === '/buscare_demo';
+  } catch {
+    return false;
+  }
+}
+
+async function docCheDoDemo(db) {
+  if (!laMoiTruongDemoDuocPhep()) return false;
+  const result = await db.query(`
+    SELECT che_do_demo
+    FROM buscare_demo_config
+    WHERE id = 1
+  `);
+  if (!result.rows[0]) {
+    throw new Error('Thiếu cấu hình database demo; không thể xác định chế độ demo.');
+  }
+  return result.rows[0].che_do_demo === true;
+}
+
 function ngayHienTaiIso(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Ho_Chi_Minh',
@@ -12,7 +45,11 @@ function ngayHienTaiIso(now = new Date()) {
   }).format(now);
 }
 
-function danhGiaTaiXeChoXe({ taiXe, xe, now = new Date() }) {
+function danhGiaTaiXeChoXe({
+  taiXe,
+  xe,
+  now = new Date(),
+}) {
   const ngay = ngayHienTaiIso(now);
   const lyDo = [];
   if (taiXe?.dang_hoat_dong !== true) {
@@ -35,23 +72,36 @@ function danhGiaTaiXeChoXe({ taiXe, xe, now = new Date() }) {
   } else if (taiXe?.hang_gplx !== xe.hang_gplx_yeu_cau) {
     lyDo.push('Hạng giấy phép lái xe không khớp hạng đã khai báo cho xe.');
   }
-  if (taiXe?.trang_thai_ho_so !== undefined) {
-    if (taiXe.trang_thai_ho_so !== 'ACTIVE') {
-      lyDo.push(taiXe.ho_so_ly_do || 'Hồ sơ tài xế chưa được duyệt và kích hoạt.');
-    }
-    const missingFields = kiemTraThongTinBatBuoc(taiXe);
-    if (missingFields.length > 0) {
-      lyDo.push(`Thiếu thông tin hồ sơ bắt buộc: ${missingFields.join(', ')}.`);
-    }
-    const missingDocuments = Array.isArray(taiXe.giay_to_bat_buoc_thieu)
-      ? taiXe.giay_to_bat_buoc_thieu
-      : [];
-    if (missingDocuments.length > 0) {
-      lyDo.push(`Thiếu hoặc hết hạn giấy tờ bắt buộc: ${missingDocuments.join(', ')}.`);
-    }
-    if (!taiXe.han_cccd || taiXe.han_cccd < ngay) {
-      lyDo.push('CCCD đã hết hạn hoặc chưa có ngày hết hạn.');
-    }
+  if (taiXe?.trang_thai_ho_so !== 'ACTIVE') {
+    lyDo.push(taiXe?.ho_so_ly_do || 'Hồ sơ tài xế chưa được duyệt và kích hoạt.');
+  }
+  const missingFields = kiemTraThongTinBatBuoc(taiXe);
+  if (missingFields.length > 0) {
+    lyDo.push(`Thiếu thông tin hồ sơ bắt buộc: ${missingFields.join(', ')}.`);
+  }
+  const missingDocuments = Array.isArray(taiXe?.giay_to_bat_buoc_thieu)
+    ? taiXe.giay_to_bat_buoc_thieu
+    : [];
+  if (missingDocuments.length > 0) {
+    lyDo.push(`Thiếu hoặc hết hạn giấy tờ bắt buộc: ${missingDocuments.join(', ')}.`);
+  }
+  if (!taiXe?.han_cccd || taiXe.han_cccd < ngay) {
+    lyDo.push('CCCD đã hết hạn hoặc chưa có ngày hết hạn.');
+  }
+  return { duDieuKien: lyDo.length === 0, lyDo };
+}
+
+function danhGiaTaiXeDemoChoXe({ taiXe, xe }) {
+  const lyDo = [];
+  if (taiXe?.dang_hoat_dong !== true) {
+    lyDo.push('Tài khoản tài xế không hoạt động.');
+  }
+  if (!HANG_GPLX_HOP_LE.has(xe?.hang_gplx_yeu_cau)) {
+    lyDo.push('Xe chưa được khai báo hạng giấy phép lái xe yêu cầu.');
+  } else if (!HANG_GPLX_HOP_LE.has(taiXe?.hang_gplx)) {
+    lyDo.push('Cần khai báo hạng giấy phép mô phỏng cho tài xế.');
+  } else if (taiXe.hang_gplx !== xe.hang_gplx_yeu_cau) {
+    lyDo.push('Hạng giấy phép mô phỏng không khớp hạng đã khai báo cho xe.');
   }
   return { duDieuKien: lyDo.length === 0, lyDo };
 }
@@ -64,15 +114,26 @@ async function docTaiXeChoXe(db, taiXeId, xeId, now = new Date(), chuyenDiId = n
       tx.hang_gplx, tx.han_gplx::text AS han_gplx,
       tx.trang_thai_gplx, tx.han_ho_so::text AS han_ho_so,
       tx.trang_thai_ho_so, tx.ho_so_ly_do,
+      tx.ho_so_phien_ban,
       tx.ma_cccd, tx.han_cccd::text AS han_cccd,
       tx.ngay_sinh::text AS ngay_sinh, tx.que_quan,
       tx.dia_chi_thuong_tru, tx.nguoi_lien_he_khan_cap,
       tx.sdt_lien_he_khan_cap,
+      demo.trang_thai AS demo_trang_thai,
+      demo.phien_ban_ho_so AS demo_phien_ban_ho_so,
+      demo.ghi_chu AS demo_ghi_chu,
       COALESCE(required_docs.missing, ARRAY[]::text[]) AS giay_to_bat_buoc_thieu,
       x.id AS xe_id, x.hang_gplx_yeu_cau
     FROM tai_xe tx
     JOIN nguoi_dung nd ON nd.id = tx.nguoi_dung_id
     LEFT JOIN xe x ON x.id = $2
+    LEFT JOIN LATERAL (
+      SELECT trang_thai, phien_ban_ho_so, ghi_chu
+      FROM tai_xe_demo_phe_duyet
+      WHERE tai_xe_id = tx.id
+      ORDER BY id DESC
+      LIMIT 1
+    ) demo ON TRUE
     LEFT JOIN LATERAL (
       SELECT array_agg(required_doc.type) FILTER (WHERE NOT EXISTS (
         SELECT 1
@@ -119,6 +180,7 @@ async function docTaiXeChoXe(db, taiXeId, xeId, now = new Date(), chuyenDiId = n
       ho_ten: row.ho_ten,
       trang_thai_ho_so: row.trang_thai_ho_so,
       ho_so_ly_do: row.ho_so_ly_do,
+      ho_so_phien_ban: row.ho_so_phien_ban,
       ma_cccd: row.ma_cccd,
       han_cccd: row.han_cccd,
       ngay_sinh: row.ngay_sinh,
@@ -127,6 +189,9 @@ async function docTaiXeChoXe(db, taiXeId, xeId, now = new Date(), chuyenDiId = n
       nguoi_lien_he_khan_cap: row.nguoi_lien_he_khan_cap,
       sdt_lien_he_khan_cap: row.sdt_lien_he_khan_cap,
       giay_to_bat_buoc_thieu: row.giay_to_bat_buoc_thieu,
+      demo_trang_thai: row.demo_trang_thai,
+      demo_phien_ban_ho_so: row.demo_phien_ban_ho_so,
+      demo_ghi_chu: row.demo_ghi_chu,
     },
     xe: row.xe_id == null ? null : {
       hang_gplx_yeu_cau: row.hang_gplx_yeu_cau,
@@ -135,7 +200,6 @@ async function docTaiXeChoXe(db, taiXeId, xeId, now = new Date(), chuyenDiId = n
 }
 
 async function kiemTraTaiXeChoXe(db, taiXeId, xeId, {
-  choPhepGiaiDoanRasoat = false,
   now = new Date(),
   chuyenDiId = null,
 } = {}) {
@@ -143,16 +207,15 @@ async function kiemTraTaiXeChoXe(db, taiXeId, xeId, {
   if (!thongTin) {
     return { duDieuKien: false, lyDo: ['Không tìm thấy hồ sơ tài xế.'] };
   }
-  const ngay = ngayHienTaiIso(now);
-  const hanRasoat = thongTin.taiXe.han_ho_so;
-  const dangTrongGiaiDoanRasoat = Boolean(
-    choPhepGiaiDoanRasoat &&
-    hanRasoat &&
-    hanRasoat >= ngay &&
-    thongTin.taiXe.trang_thai_ho_so == null,
-  );
-  if (dangTrongGiaiDoanRasoat) {
-    return { duDieuKien: true, dangTrongGiaiDoanRasoat: true, lyDo: [] };
+  if (await docCheDoDemo(db)) {
+    return {
+      ...danhGiaTaiXeDemoChoXe({
+        taiXe: thongTin.taiXe,
+        xe: thongTin.xe,
+      }),
+      duocDuyetDemo: true,
+      dangTrongGiaiDoanRasoat: false,
+    };
   }
   return {
     ...danhGiaTaiXeChoXe({
@@ -160,12 +223,15 @@ async function kiemTraTaiXeChoXe(db, taiXeId, xeId, {
       xe: thongTin.xe,
       now,
     }),
-    dangTrongGiaiDoanRasoat,
+    dangTrongGiaiDoanRasoat: false,
   };
 }
 
 module.exports = {
   HANG_GPLX_HOP_LE,
   danhGiaTaiXeChoXe,
+  danhGiaTaiXeDemoChoXe,
+  docCheDoDemo,
   kiemTraTaiXeChoXe,
+  laMoiTruongDemoDuocPhep,
 };

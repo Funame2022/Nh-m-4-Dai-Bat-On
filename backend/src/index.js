@@ -9,6 +9,7 @@ const { ganMaLoiChoPhanHoi, guiLoi } = require('./apiErrors');
 const { batDauOutboxNeuCauHinh } = require('./outboxWorker');
 const { batDauWorkerCanhBao } = require('./routeAlertWorker');
 const { khoiDongDonDepBaoMat } = require('./authSecurity');
+const { khoiTaoDatabaseDemo } = require('./demoDatabaseBootstrap');
 
 const app = express();
 const trustProxyHops = process.env.TRUST_PROXY_HOPS === undefined
@@ -77,14 +78,17 @@ app.use((error, req, res, next) => {
   );
 });
 const PORT = process.env.PORT || 3000;
+const HOST = process.env.HOST || '0.0.0.0';
 const server = http.createServer(app);
 ganKenhGiamSat(server);
-apDungMigrations(pool)
+Promise.resolve()
+  .then(() => khoiTaoDatabaseDemo())
+  .then(() => apDungMigrations(pool))
   .then(() => {
     batDauOutboxNeuCauHinh(pool);
     batDauWorkerCanhBao(pool);
     khoiDongDonDepBaoMat();
-    server.listen(PORT, () => console.log('Server dang chay tai cong ' + PORT));
+    server.listen(PORT, HOST, () => console.log('Server dang chay tai ' + HOST + ':' + PORT));
   })
   .catch(async (error) => {
     console.error('Khong the cap nhat co so du lieu:', error.message);

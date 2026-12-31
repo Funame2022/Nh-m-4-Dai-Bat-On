@@ -9,7 +9,15 @@ const dbPath = require.resolve('../src/db');
 const pgCacheGoc = require.cache[pgPath];
 const Client = require('pg/lib/client');
 
-const CAC_BIEN = ['DATABASE_URL', 'DATABASE_SSL', 'NODE_ENV', 'PGSSLMODE'];
+const CAC_BIEN = [
+  'DATABASE_URL',
+  'DATABASE_SSL',
+  'NODE_ENV',
+  'PGSSLMODE',
+  'BUSCARE_DEMO_SWITCH_ALLOWED',
+  'BUSCARE_DEPLOYMENT_ENV',
+  'BUSCARE_DEMO_DATABASE_HOST',
+];
 const moiTruongGoc = {};
 for (const ten of CAC_BIEN) moiTruongGoc[ten] = process.env[ten];
 
@@ -178,4 +186,32 @@ test('DATABASE_SSL=verify-full vẫn bật xác thực chứng chỉ', () => {
   });
 
   assert.deepEqual(poolConfig.ssl, { rejectUnauthorized: true });
+});
+
+test('DATABASE_SSL=render-demo chi bo qua verify CA tren database demo rieng', () => {
+  taiDbVoiMoiTruong({
+    NODE_ENV: 'demo',
+    DATABASE_SSL: 'render-demo',
+    DATABASE_URL: 'postgres://demo:demo@internal-db.example.com:5432/buscare_demo',
+    BUSCARE_DEMO_SWITCH_ALLOWED: 'true',
+    BUSCARE_DEPLOYMENT_ENV: 'demo',
+    BUSCARE_DEMO_DATABASE_HOST: 'internal-db.example.com',
+  });
+
+  assert.deepEqual(poolConfig.ssl, { rejectUnauthorized: false });
+});
+
+test('DATABASE_SSL=render-demo bi tu choi neu khong khop deployment va database demo', () => {
+  assert.throws(
+    () => taiDbVoiMoiTruong({
+      NODE_ENV: 'production',
+      DATABASE_SSL: 'render-demo',
+      DATABASE_URL: URL_KHONG_SSL,
+      BUSCARE_DEMO_SWITCH_ALLOWED: 'true',
+      BUSCARE_DEPLOYMENT_ENV: 'demo',
+      BUSCARE_DEMO_DATABASE_HOST: 'db.example.com',
+    }),
+    /chi duoc phep tren database demo rieng/,
+  );
+  assert.equal(soLanTaoPool, 0);
 });

@@ -1,6 +1,7 @@
 ﻿const { Pool } = require('pg');
 const path = require('node:path');
 const fs = require('node:fs');
+const { laMoiTruongDemoDuocPhep } = require('./staffEligibility');
 
 // pg-connection-string sẽ ghi đè config.ssl bằng sslmode trong DATABASE_URL.
 // Bỏ các tham số làm yếu TLS khỏi URL để chính sách an toàn của ứng dụng quyết định.
@@ -51,6 +52,11 @@ function taoCauHinhPool(env = process.env) {
     }
     cauHinh.ssl = false;
     tatTls = true;
+  } else if (cheDoSsl === 'render-demo') {
+    if (!laMoiTruongDemoDuocPhep(env)) {
+      throw new Error('DATABASE_SSL=render-demo chi duoc phep tren database demo rieng');
+    }
+    cauHinh.ssl = { rejectUnauthorized: false };
   } else {
     throw new Error(
       `DATABASE_SSL=${cheDoSsl} khong hop le; chi ho tro verify-full hoac disable (chi local)`,

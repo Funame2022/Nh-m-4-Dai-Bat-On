@@ -23,7 +23,7 @@ async function xuLyCanhBaoHetHan({ pool, notify = taoThongBaoHeThong }) {
     await client.query('BEGIN');
     const candidates = await client.query(`
       SELECT driver.id AS tai_xe_id, driver.nguoi_dung_id,
-        driver.trang_thai_ho_so, document.id AS tai_lieu_id,
+        document.id AS tai_lieu_id,
         document.loai_tai_lieu, version.id AS phien_ban_tai_lieu_id,
         (CASE document.loai_tai_lieu
           WHEN 'CCCD_TREN' THEN driver.han_cccd
@@ -112,41 +112,6 @@ async function xuLyCanhBaoHetHan({ pool, notify = taoThongBaoHeThong }) {
         khoaChongTrung: `driver-document-expiry:${alert.id}`,
       });
 
-      if (
-        days <= 0 &&
-        ['ACTIVE', 'DAT'].includes(candidate.trang_thai_ho_so)
-      ) {
-        const suspended = await client.query(`
-          UPDATE tai_xe
-          SET trang_thai_ho_so = 'SUSPENDED',
-              ho_so_ly_do = 'Giấy tờ bắt buộc đã hết hạn.',
-              ho_so_phien_ban = ho_so_phien_ban + 1,
-              ho_so_cap_nhat_luc = NOW()
-          WHERE id = $1 AND trang_thai_ho_so IN ('ACTIVE', 'DAT')
-          RETURNING nguoi_dung_id
-        `, [candidate.tai_xe_id]);
-        if (suspended.rows[0]) {
-          await client.query(`
-            UPDATE nguoi_dung
-            SET dang_hoat_dong = FALSE,
-                auth_version = auth_version + 1
-            WHERE id = $1 AND dang_hoat_dong = TRUE
-          `, [suspended.rows[0].nguoi_dung_id]);
-          await client.query(`
-            INSERT INTO tai_xe_ho_so_audit
-              (tai_xe_id, su_kien, chi_tiet)
-            VALUES ($1, 'TAM_KHOA', jsonb_build_object(
-              'lyDo', 'Giấy tờ bắt buộc đã hết hạn.',
-              'loaiTaiLieu', $2,
-              'hanSuDung', $3
-            ))
-          `, [
-            candidate.tai_xe_id,
-            candidate.loai_tai_lieu,
-            String(candidate.han_su_dung).slice(0, 10),
-          ]);
-        }
-      }
     }
     await client.query('COMMIT');
     for (const callback of afterCommit.splice(0)) {

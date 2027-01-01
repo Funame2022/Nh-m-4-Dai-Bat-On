@@ -91,7 +91,6 @@ class _DriverDocumentsScreenState extends State<DriverDocumentsScreen> {
   };
 
   late Future<Map<String, dynamic>> _future;
-  final Set<int> _busyDocumentIds = {};
   bool _savingPolicy = false;
 
   int get _driverId => int.parse(widget.driver['id'].toString());
@@ -157,59 +156,6 @@ class _DriverDocumentsScreenState extends State<DriverDocumentsScreen> {
     );
     if (type == null || !mounted) return;
 
-    final details = await _requestUploadDetails(type);
-    if (details == null || !mounted) return;
-    if (details['hanSuDung']?.isEmpty == true &&
-        (type == 'KHAM_SUCKHOE' || type == 'XET_NGHIEM_MA_TUY')) {
-      try {
-        final code = type == 'KHAM_SUCKHOE'
-            ? 'KHOE_NGAY_HIEU_LUC'
-            : 'MA_TUY_NGAY_HIEU_LUC';
-        final policies = await ApiService.getDriverDocumentExpiryPolicies();
-        final matches = policies
-            .whereType<Map<String, dynamic>>()
-            .where(
-              (item) =>
-                  item['ma_cau_hinh'] == code &&
-                  item['xac_nhan_luc'] != null &&
-                  item['nguoi_xac_nhan_id'] != null,
-            )
-            .toList();
-        final policy = matches.isEmpty ? null : matches.first;
-        if (policy == null) {
-          _showMessage(
-            'Chưa có thời hạn được Admin xác nhận. Hãy cấu hình bằng nút điều chỉnh trước khi tải file.',
-            isError: true,
-          );
-          return;
-        }
-        final anchorDate = switch (policy['moc_ngay']) {
-          'NGAY_KHAM' => details['ngayCap'],
-          'NGAY_LAY_MAU' => details['ngayLayMau'],
-          'NGAY_KY' => details['ngayKy'],
-          _ => null,
-        };
-        if (anchorDate == null || anchorDate.isEmpty) {
-          _showMessage(
-            'Thiếu ngày gốc theo cấu hình thời hạn đã chọn.',
-            isError: true,
-          );
-          return;
-        }
-      } catch (error) {
-        final message = error is ApiException
-            ? switch (error.code) {
-                'STORAGE_NOT_CONFIGURED' => 'Tính năng lưu trữ giấy tờ chưa được cấu hình. Vui lòng liên hệ quản trị viên.',
-                'UPLOAD_TAI_LIEU_THAT_BAI' =>
-                  'Không thể tải tài liệu lên kho bảo mật. Vui lòng thử lại.',
-                _ => error.toString(),
-              }
-            : error.toString();
-        _showMessage(message, isError: true);
-        return;
-      }
-    }
-
     final picked = await _pickUploadFile();
     if (picked == null) return;
     final bytes = picked.bytes;
@@ -235,18 +181,11 @@ class _DriverDocumentsScreenState extends State<DriverDocumentsScreen> {
         fileName: picked.fileName,
         contentType: contentType,
         bytes: bytes,
-        issuedDate: _emptyToNull(details['ngayCap']),
-        expiryDate: _emptyToNull(details['hanSuDung']),
-        sampleDate: _emptyToNull(details['ngayLayMau']),
-        signedDate: _emptyToNull(details['ngayKy']),
-        tripId: int.tryParse(details['chuyenDiId'] ?? ''),
-        confirmConfiguredExpiry: details['xacNhanHanTheoCauHinh'] == 'true',
       );
-      final documentId = int.tryParse(document['id']?.toString() ?? '');
-      if (documentId != null) {
-        await _processOcr(documentId, type);
+      if (document['id'] == null) {
+        _showMessage('Đã tải file nhưng không nhận được mã tài liệu.');
       } else {
-        _showMessage('Đã tải file; không nhận được mã tài liệu để chạy OCR.');
+        _showMessage('Đã tải giấy tờ. Admin sẽ đối chiếu ảnh gốc và xác nhận.');
       }
       _reload();
     } catch (error) {
@@ -341,96 +280,9 @@ class _DriverDocumentsScreenState extends State<DriverDocumentsScreen> {
     }
   }
 
-  String? _emptyToNull(String? value) =>
-      value == null || value.trim().isEmpty ? null : value.trim();
-
-  Future<Map<String, String>?> _requestUploadDetails(String type) async {
-    final needsTrip = type == 'BIEN_BAN_NONG_DO_CON';
-    final fields = <String, TextEditingController>{
-      if (type == 'KHAM_SUCKHOE') 'ngayCap': TextEditingController(),
-      if (type == 'XET_NGHIEM_MA_TUY') ...{
-        'ngayLayMau': TextEditingController(),
-        'ngayKy': TextEditingController(),
-      },
-      if (needsTrip) ...{
-        'chuyenDiId': TextEditingController(),
-        'ngayCap': TextEditingController(),
-      },
-      if (type == 'GPLX_TREN' ||
-          type == 'CCCD_TREN' ||
-          type == 'KHAM_SUCKHOE' ||
-          type == 'XET_NGHIEM_MA_TUY')
-        'hanSuDung': TextEditingController(),
-    };
-    final values = await showDialog<Map<String, String>>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Thông tin trên giấy tờ'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final entry in fields.entries)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: TextField(
-                    controller: entry.value,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: switch (entry.key) {
-                        'ngayCap' => 'Ngày cấp / khám (YYYY-MM-DD)',
-                        'hanSuDung' =>
-                          'Ngày hết hạn nếu in trên giấy (YYYY-MM-DD)',
-                        'ngayLayMau' => 'Ngày lấy mẫu (YYYY-MM-DD)',
-                        'ngayKy' => 'Ngày ký (YYYY-MM-DD)',
-                        'chuyenDiId' => 'Mã chuyến đi',
-                        _ => entry.key,
-                      },
-                    ),
-                  ),
-                ),
-              if (type == 'KHAM_SUCKHOE' || type == 'XET_NGHIEM_MA_TUY')
-                const Text(
-                  'Nếu giấy tờ không in hạn dùng, hệ thống sẽ áp dụng thời hạn '
-                  'được Admin cấu hình và xác nhận.',
-                ),
-              if (needsTrip)
-                const Text(
-                  'Biên bản nồng độ cồn chỉ có hiệu lực cho chuyến đã chọn.',
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Hủy'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final result = {
-                for (final entry in fields.entries)
-                  entry.key: entry.value.text.trim(),
-                'xacNhanHanTheoCauHinh': 'true',
-              };
-              if (needsTrip &&
-                  (result['chuyenDiId']!.isEmpty ||
-                      result['ngayCap']!.isEmpty)) {
-                return;
-              }
-              Navigator.pop(context, result);
-            },
-            child: const Text('Tiếp tục'),
-          ),
-        ],
-      ),
-    );
-    for (final controller in fields.values) {
-      controller.dispose();
-    }
-    return values;
-  }
-
+  // OCR is kept only for compatibility with older call sites; the document
+  // workflow no longer exposes or invokes it.
+  // ignore: unused_element
   Future<void> _processOcr(int documentId, String documentType) async {
     final job = await ApiService.requestDriverDocumentOcr(
       driverId: _driverId,
@@ -698,8 +550,8 @@ class _DriverDocumentsScreenState extends State<DriverDocumentsScreen> {
   Future<void> _verifyDocument(Map<String, dynamic> document) async {
     final documentId = int.parse(document['id'].toString());
     if (!await _confirm(
-      'Xác minh tài liệu',
-      'Chỉ xác minh sau khi đã đối chiếu nội dung với file gốc.',
+      'Ghi nhận tài liệu mẫu',
+      'Tài liệu mẫu được chấp nhận và không cần đối chiếu với bản gốc.',
     )) {
       return;
     }
@@ -709,8 +561,45 @@ class _DriverDocumentsScreenState extends State<DriverDocumentsScreen> {
         '/api/quan-ly/tai-xe/$_driverId/ho-so-tai-lieu/$documentId/xac-minh',
         body: const {},
       );
-      _showMessage('Đã xác minh tài liệu.');
+      _showMessage('Đã ghi nhận tài liệu mẫu.');
       _reload();
+    } catch (error) {
+      _showMessage(error.toString(), isError: true);
+    }
+  }
+
+  Future<void> _requestSupplement() async {
+    final controller = TextEditingController();
+    final message = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Yêu cầu bổ sung hồ sơ'),
+        content: TextField(
+          controller: controller,
+          maxLines: 4,
+          maxLength: 1000,
+          decoration: const InputDecoration(
+            labelText: 'Thông tin hoặc giấy tờ cần bổ sung',
+            hintText: 'Ví dụ: vui lòng cập nhật ảnh CCCD mặt sau...',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Gửi yêu cầu'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (message == null || message.length < 3) return;
+    try {
+      await ApiService.requestDriverSupplement(_driverId, message);
+      _showMessage('Đã gửi yêu cầu bổ sung cho tài xế.');
     } catch (error) {
       _showMessage(error.toString(), isError: true);
     }
@@ -891,22 +780,6 @@ class _DriverDocumentsScreenState extends State<DriverDocumentsScreen> {
     }
   }
 
-  Future<void> _processExisting(Map<String, dynamic> document) async {
-    final id = int.parse(document['id'].toString());
-    if (_busyDocumentIds.contains(id)) return;
-    setState(() => _busyDocumentIds.add(id));
-    try {
-      await _processOcr(id, document['loai_tai_lieu']?.toString() ?? '');
-    } catch (error) {
-      _showMessage(error.toString(), isError: true);
-    } finally {
-      if (mounted) {
-        setState(() => _busyDocumentIds.remove(id));
-        _reload();
-      }
-    }
-  }
-
   String _statusText(String? value) => switch (value) {
     'DAT' => 'Đã xác minh',
     'CHO_XAC_MINH' => 'Chờ xác minh',
@@ -975,9 +848,8 @@ class _DriverDocumentsScreenState extends State<DriverDocumentsScreen> {
                         Text('Trạng thái hồ sơ: $status'),
                         const SizedBox(height: 8),
                         const Text(
-                          'Tài khoản chỉ được kích hoạt sau khi giấy tờ đạt chất lượng '
-                          'và hồ sơ được duyệt. Mỗi kết quả OCR phải được đối chiếu '
-                          'với file gốc.',
+                          'Có thể dùng giấy tờ mẫu; không cần đối chiếu bản gốc '
+                          'để tài xế được phân công hoặc bắt đầu chuyến.',
                         ),
                         const SizedBox(height: 12),
                         Wrap(
@@ -988,6 +860,11 @@ class _DriverDocumentsScreenState extends State<DriverDocumentsScreen> {
                               onPressed: _savingPolicy ? null : _uploadDocument,
                               icon: const Icon(Icons.upload_file_rounded),
                               label: const Text('Tải giấy tờ lên'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: _requestSupplement,
+                              icon: const Icon(Icons.notification_add_outlined),
+                              label: const Text('Yêu cầu bổ sung'),
                             ),
                             if (status != 'PENDING_REVIEW' &&
                                 status != 'ACTIVE')
@@ -1055,8 +932,6 @@ class _DriverDocumentsScreenState extends State<DriverDocumentsScreen> {
                           switch (action) {
                             case 'view':
                               await _openOriginal(document);
-                            case 'ocr':
-                              await _processExisting(document);
                             case 'verify':
                               await _verifyDocument(document);
                           }
@@ -1066,18 +941,10 @@ class _DriverDocumentsScreenState extends State<DriverDocumentsScreen> {
                             value: 'view',
                             child: Text('Mở file gốc'),
                           ),
-                          PopupMenuItem(
-                            value: 'ocr',
-                            child: Text(
-                              document['loai_tai_lieu'] == 'ANH_CHAN_DUNG'
-                                  ? 'Kiểm tra chất lượng ảnh'
-                                  : 'Kiểm tra ảnh & chạy OCR',
-                            ),
-                          ),
                           if (document['trang_thai'] != 'DAT')
                             const PopupMenuItem(
                               value: 'verify',
-                              child: Text('Xác minh sau khi đối chiếu'),
+                              child: Text('Xác nhận sau khi xem ảnh'),
                             ),
                         ],
                       ),

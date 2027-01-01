@@ -31,15 +31,9 @@ Toàn bộ mã nguồn được tổ chức theo mô hình Monorepo trên kho l�
 | 3 | `231A011125` | **Đỗ Thắng Lợi** | **App Admin (Android) & API Client:** Chức năng điểm danh lên/xuống xe tại từng điểm dừng; tích hợp Retrofit 2 + Gson gọi API; xử lý 3 trạng thái mạng (đang tải / thành công / lỗi); đóng gói APK release App Admin | 16 | 1,0 |
 | 4 | `231A010408` | **K' Khoa** | **App Client (Flutter – Dart):** Ứng dụng dành cho Phụ huynh; đăng nhập, lưu token (`shared_preferences`), Scaffold + Navigation; theo dõi vị trí xe trên bản đồ & xem lịch trình con; nhận thông báo lên/xuống xe, đăng ký báo nghỉ có lý do; đóng gói APK release App Client | 17 | 1,0 |
 
-## Tài khoản mẫu cho phát triển cục bộ
+## Tài khoản nhân viên
 
-Dữ liệu mẫu chỉ dùng cho môi trường phát triển cục bộ, được nạp qua `backend/src/seed.js`. Mật khẩu quản trị do người chạy seed tự đặt qua biến môi trường `DEMO_SEED_PASSWORD`; không chạy seed với `DATABASE_URL` production. Hai tài khoản nhân sự demo đã được đặt lại mật khẩu bằng script có allowlist; chỉ dùng cho mục đích trình diễn.
-
-| Vai trò | Mã vai trò | Email đăng nhập | Mật khẩu | Phạm vi chức năng |
-| :--- | :---: | :--- | :---: | :--- |
-| **Quản trị viên** | `QUAN_LY` | `admin@xetruong.vn` | `DEMO_SEED_PASSWORD` | Quản lý xe, tuyến đường, học sinh, giám sát chuyến và xem báo cáo |
-| **Tài xế** | `TAI_XE` | `taixe@xetruong.vn` | `12345678` (demo) | Tiếp nhận ca xe, bắt đầu/kết thúc chuyến, phát tọa độ GPS Live |
-| **Bảo mẫu** | `BAO_MAU` | `baomau@xetruong.vn` | `12345678` (demo) | Điểm danh học sinh lên/xuống xe tại từng điểm dừng, xem đơn báo nghỉ |
+Không có tài khoản mẫu hoặc thông tin đăng nhập mặc định trong repository. Quản lý tạo và cấp tài khoản nhân viên từ ứng dụng.
 
 ---
 
@@ -170,12 +164,8 @@ npm install
 # Backend local cần tự tạo .env từ .env.example và điền DB/JWT/Goong của bạn.
 # Bản production dùng Environment Variables trên Render, không cần .env trong repo.
 cp .env.example .env
-# Chỉ chạy seed demo với DB phát triển cục bộ:
-# ENABLE_DEMO_SEED=true DEMO_SEED_PASSWORD='<mật-khẩu-mạnh-8-72-byte>' node src/seed.js
 npm start          # Khởi chạy server tại cổng 3000 / 10000
 ```
-
-`node src/seed.js` sẽ từ chối chạy khi `NODE_ENV=production`, khi thiếu `ENABLE_DEMO_SEED=true`, hoặc khi thiếu mật khẩu demo hợp lệ. Seed không ghi đè mật khẩu/vai trò/trạng thái hoạt động của tài khoản đã tồn tại.
 
 Backend mặc định kết nối database bằng TLS và xác thực chứng chỉ (`rejectUnauthorized: true`), phù hợp với CA công khai của nhà cung cấp. Chỉ khi phát triển cục bộ với database không dùng TLS mới đặt `DATABASE_SSL=disable`; giá trị này bị từ chối khi `NODE_ENV=production`. Các giá trị `DATABASE_SSL` khác làm server dừng ngay với lỗi cấu hình. Không dùng `sslmode=no-verify` hoặc cấu hình bỏ xác thực chứng chỉ.
 
@@ -183,7 +173,7 @@ Không commit `backend/.env` hoặc service-account JSON. Trên Render, đặt `
 
 Các app chỉ truy cập dữ liệu qua backend; không dùng Supabase `anon`/`authenticated` để đọc trực tiếp bảng `public`. Migration bảo mật thu hồi quyền trên bảng, sequence và function của hai role này, bật RLS không policy trên các bảng `public`, và giữ quyền qua kết nối máy chủ. Migration mới tạo object bằng role `postgres`; nếu thêm client truy cập Supabase trực tiếp, phải thiết kế policy và cấp quyền riêng trước.
 
-Quy trình hồ sơ tài xế dùng bucket Supabase Storage riêng tư. Sau khi triển khai migration `038` và `039`, chạy thêm hai process `npm run driver-ocr-worker` và `npm run driver-document-expiry-worker` trong `backend/`. OCR worker cần `DRIVER_OCR_PRIVATE_URL` trỏ tới dịch vụ riêng dùng HTTPS và `DRIVER_OCR_PRIVATE_TOKEN`; dịch vụ phải cung cấp `POST /v1/quality-check` trước `POST /v1/recognize`. Repository hiện chỉ có worker tích hợp theo contract này, chưa đóng gói engine/dịch vụ OCR riêng; môi trường triển khai phải cung cấp dịch vụ private tương thích. Chưa cấu hình dịch vụ OCR thì file vẫn được lưu riêng tư, nhưng không thể chạy kiểm tra chất lượng/OCR và hồ sơ không đủ điều kiện kích hoạt. Worker hạn dùng tạo cảnh báo ở các mốc 60/30/7 ngày và tự khóa tài khoản khi giấy tờ bắt buộc hết hạn. Phiếu nồng độ cồn được gắn với một chuyến cụ thể và được kiểm tra lại trước khi bắt đầu chuyến.
+Quy trình hồ sơ tài xế dùng bucket Supabase Storage riêng tư. Sau khi triển khai migration `038` và `039`, chạy thêm hai process `npm run driver-ocr-worker` và `npm run driver-document-expiry-worker` trong `backend/`. OCR worker cần `DRIVER_OCR_PRIVATE_URL` trỏ tới dịch vụ riêng dùng HTTPS và `DRIVER_OCR_PRIVATE_TOKEN`; dịch vụ phải cung cấp `POST /v1/quality-check` trước `POST /v1/recognize`. Repository hiện chỉ có worker tích hợp theo contract này, chưa đóng gói engine/dịch vụ OCR riêng; môi trường triển khai phải cung cấp dịch vụ private tương thích. OCR có thể hỗ trợ nhập thông tin từ giấy tờ mẫu; việc xác minh, ngày hết hạn và giấy tờ không phải điều kiện phân công/chạy chuyến. Worker hạn dùng chỉ tạo cảnh báo, không tự khóa tài khoản. Phiếu nồng độ cồn được gắn với chuyến để lưu hồ sơ vận hành.
 
 Chuyến đã chốt có thể xóa trực tiếp bằng SQL, kể cả chuyến chưa hoàn tất; Admin không cung cấp thao tác xóa. Xóa chuyến sẽ cascade các dữ liệu con tham chiếu chuyến bằng khóa ngoại, gồm điểm danh, GPS và dữ liệu vận hành liên quan. Để tránh xóa nhầm, trước tiên kiểm tra chuyến bằng `SELECT id, tuyen_id, ngay, chieu, trang_thai, chot_luc FROM chuyen_di WHERE id = <ID>;`, rồi chỉ xóa đúng ID đã xác nhận. Ghi chú/audit không ràng buộc khóa ngoại có thể vẫn còn.
 
@@ -276,4 +266,4 @@ Các công tắc loại thông báo chỉ điều khiển push; thông báo vẫ
 | **8–9** | Thiết kế CSDL Supabase, dựng khung Express, deploy Render | Dựng khung Android Java, đăng nhập & phân quyền | Cấu hình Retrofit 2 + Gson, xử lý 3 trạng thái mạng | Dựng khung Flutter, đăng nhập, lưu token `shared_preferences` |
 | **10–11** | Hoàn thiện API Quản lý, Vận hành, Phụ huynh & `seed.js` | Màn hình quản lý xe, tài xế, tuyến, xếp học sinh | Màn hình danh sách điểm dừng & điểm danh lên/xuống xe | Màn hình lịch trình con & theo dõi vị trí xe trên bản đồ |
 | **12–13** | Xây dựng Safety Gate HTTP 409 chống bỏ quên học sinh | Giám sát chuyến thời gian thực & biểu đồ MPAndroidChart | Xử lý cảnh báo an toàn 409 & kiểm thử API thực tế | Thông báo lên/xuống xe & chức năng đăng ký báo nghỉ |
-| **14–15** | Kiểm thử toàn luồng, rà soát bảo mật JWT & tài liệu | Kiểm thử chức năng, tối ưu giao diện Admin | Đóng gói APK release App Admin & viết HDSD vận hành | Đóng gói APK release App Client & quay video demo |
+| **14–15** | Kiểm thử toàn luồng, rà soát bảo mật JWT & tài liệu | Kiểm thử chức năng, tối ưu giao diện Admin | Đóng gói APK release App Admin & viết HDSD vận hành | Đóng gói APK release App Client & quay video hướng dẫn |

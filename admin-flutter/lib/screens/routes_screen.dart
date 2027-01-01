@@ -194,6 +194,10 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
   String? _nameError;
   String? _vehicleError;
   String? _driverError;
+  Map<int, Map<String, dynamic>> _driverEligibility = {};
+  bool _loadingDriverEligibility = false;
+  Object? _driverEligibilityLoadError;
+  int _driverEligibilityRequest = 0;
 
   @override
   void initState() {
@@ -214,6 +218,10 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
       widget.baoMau,
       route == null ? null : intOf(route, 'bao_mau_id'),
     );
+    if (_xeId != null) {
+      _loadingDriverEligibility = true;
+      _loadDriverEligibility();
+    }
   }
 
   @override
@@ -222,11 +230,73 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
     super.dispose();
   }
 
+  String _driverEligibilityErrorMessage(Object error) {
+    if (error is ApiException && error.statusCode == 404) {
+      return 'Backend chưa có API kiểm tra điều kiện tài xế. '
+          'Hãy cập nhật backend và kiểm tra API_BASE_URL của app.';
+    }
+    return 'Không thể kiểm tra điều kiện tài xế: $error';
+  }
+
+  Future<void> _loadDriverEligibility() async {
+    final xeId = _xeId;
+    final requestId = ++_driverEligibilityRequest;
+    if (xeId == null) {
+      setState(() {
+        _driverEligibility = {};
+        _loadingDriverEligibility = false;
+        _driverEligibilityLoadError = null;
+      });
+      return;
+    }
+    setState(() {
+      _driverEligibility = {};
+      _loadingDriverEligibility = true;
+      _driverEligibilityLoadError = null;
+    });
+    try {
+      final items = await ApiService.list(
+        '/api/quan-ly/tai-xe/dieu-kien-phan-cong?xeId=$xeId',
+      );
+      if (!mounted || requestId != _driverEligibilityRequest) return;
+      setState(() {
+        _driverEligibility = {
+          for (final value in items)
+            if (value is Map<String, dynamic>)
+              if (intOf(value, 'id') case final int id) id: value,
+        };
+        _loadingDriverEligibility = false;
+      });
+    } catch (error) {
+      if (!mounted || requestId != _driverEligibilityRequest) return;
+      setState(() {
+        _loadingDriverEligibility = false;
+        _driverEligibilityLoadError = error;
+      });
+    }
+  }
+
   void _submit() {
+    final route = widget.route;
+    final assignmentChanged =
+        route == null ||
+        _xeId != intOf(route, 'xe_id') ||
+        _taiXeId != intOf(route, 'tai_xe_id');
+    final driverStatus = _taiXeId == null
+        ? null
+        : _driverEligibility[_taiXeId]?['du_dieu_kien'] == true;
     setState(() {
       _nameError = _ten.text.trim().isEmpty ? 'Nhập tên tuyến.' : null;
       _vehicleError = _xeId == null ? 'Chọn xe.' : null;
-      _driverError = _taiXeId == null ? 'Chọn tài xế.' : null;
+      _driverError = _taiXeId == null
+          ? 'Chọn tài xế.'
+          : assignmentChanged && _loadingDriverEligibility
+          ? 'Đang kiểm tra điều kiện phân công.'
+          : assignmentChanged && _driverEligibilityLoadError != null
+          ? 'Không thể xác minh điều kiện tài xế. Vui lòng thử lại.'
+          : assignmentChanged && driverStatus != true
+          ? 'Chọn tài xế đủ điều kiện với xe này.'
+          : null;
     });
     if (_nameError != null || _vehicleError != null || _driverError != null) {
       return;
@@ -276,26 +346,35 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
                   ),
                 );
               }).toList(),
-              onChanged: (v) => setState(() {
-                _xeId = v;
-                _vehicleError = null;
-              }),
+              onChanged: (v) {
+                setState(() {
+                  _xeId = v;
+                  _vehicleError = null;
+                  _driverError = null;
+                });
+                _loadDriverEligibility();
+              },
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<int>(
               initialValue: _taiXeId,
               isExpanded: true,
               decoration: InputDecoration(
-                labelText: 'Tài xế đang hoạt động',
+                labelText: 'Tài xế đủ điều kiện với xe',
                 errorText: _driverError,
               ),
               items: widget.taiXe.map((e) {
                 final item = e as Map<String, dynamic>;
                 final active = boolOf(item, 'dang_hoat_dong', true);
+                final eligibility = _driverEligibility[intOf(item, 'id')];
+                final eligible = eligibility?['du_dieu_kien'] == true;
+                final currentlyAssigned =
+                    intOf(item, 'id') == intOf(widget.route ?? {}, 'tai_xe_id');
                 return DropdownMenuItem<int>(
                   value: item['id'] as int,
+                  enabled: eligible || currentlyAssigned,
                   child: Text(
-                    '${textOf(item, 'ho_ten')}${active ? '' : ' (đã khóa)'}',
+                    '${textOf(item, 'ho_ten')}${active ? '' : ' (đã khóa)'}${eligibility != null && !eligible ? ' (chưa đủ điều kiện)' : ''}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -306,6 +385,78 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
                 _driverError = null;
               }),
             ),
+            if (_loadingDriverEligibility)
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: LinearProgressIndicator(),
+                ),
+              )
+            else if (_driverEligibilityLoadError != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _driverEligibilityErrorMessage(
+                          _driverEligibilityLoadError!,
+                        ),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: _loadingDriverEligibility
+                            ? null
+                            : _loadDriverEligibility,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Thử kiểm tra lại'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else if (_taiXeId != null &&
+                _driverEligibility[_taiXeId]?['du_dieu_kien'] == false)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Tài xế chưa đủ điều kiện phân công: '
+                    '${((_driverEligibility[_taiXeId]?['ly_do'] as List?) ?? const []).join(' ')}',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              )
+            else if (_xeId != null &&
+                _driverEligibility.isNotEmpty &&
+                !_driverEligibility.values.any(
+                  (driver) => driver['du_dieu_kien'] == true,
+                ))
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Không có tài xế đủ điều kiện cho xe này. '
+                    'Mở mục Tài xế để xem và hoàn thiện hồ sơ.\n'
+                    '${_driverEligibility.values.where((driver) => driver['du_dieu_kien'] != true).map((driver) {
+                      final reasons = ((driver['ly_do'] as List?) ?? const []).join(' ');
+                      return '${textOf(driver, 'ho_ten')}: $reasons';
+                    }).join('\n')}',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              ),
             const SizedBox(height: 10),
             DropdownButtonFormField<int?>(
               initialValue: _baoMauId,

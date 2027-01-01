@@ -4,6 +4,6 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- Backend demo chạy HTTP trong mạng LAN; chỉ mở cho bản debug. -->
+    <!-- Backend local may use HTTP in the LAN; only enabled for debug builds. -->
     <application android:usesCleartextTraffic="true" />
 </manifest>

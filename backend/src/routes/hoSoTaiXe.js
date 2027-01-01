@@ -17,8 +17,6 @@ const {
 } = require('../staffCredentialStorage');
 const {
   DRIVER_DOCUMENT_LABELS,
-  REQUIRED_DRIVER_DOCUMENTS,
-  danhSachGiayToThieu,
   kiemTraThongTinBatBuoc,
   laNgayIso,
   ngayHienTaiIso,
@@ -268,22 +266,13 @@ function loiTruongHoSo(field, value) {
   return null;
 }
 
-async function docKiemTraHoSo(client, driverId, today) {
-  const [profileResult, documentsResult, manualResult] = await Promise.all([
+async function docKiemTraHoSo(client, driverId) {
+  const [profileResult, manualResult] = await Promise.all([
     client.query(`
       SELECT driver.*, account.ho_ten, account.dang_hoat_dong
       FROM tai_xe driver
       JOIN nguoi_dung account ON account.id = driver.nguoi_dung_id
       WHERE driver.id = $1
-    `, [driverId]),
-    client.query(`
-      SELECT document.loai_tai_lieu, document.trang_thai,
-        document.han_su_dung, document.da_xoa_luc,
-        version.trang_thai_chat_luong
-      FROM tai_xe_ho_so_tai_lieu document
-      LEFT JOIN tai_xe_ho_so_tai_lieu_phien_ban version
-        ON version.id = document.phien_ban_hien_tai_id
-      WHERE document.tai_xe_id = $1 AND document.da_xoa_luc IS NULL
     `, [driverId]),
     client.query(`
       SELECT EXISTS (
@@ -300,11 +289,9 @@ async function docKiemTraHoSo(client, driverId, today) {
     throw loi;
   }
   const missingFields = kiemTraThongTinBatBuoc(profile);
-  const missingDocuments = danhSachGiayToThieu(documentsResult.rows, today);
   return {
     profile,
     missingFields,
-    missingDocuments,
     requiresTwoReviews: Boolean(manualResult.rows[0]?.co_truong_nhap_tay),
   };
 }
@@ -348,9 +335,53 @@ router.get('/:id/ho-so-tai-lieu', async (req, res) => {
         taiLieu: taiLieu.rows,
       };
     });
+
     return res.json(kq);
   } catch (e) {
     return guiLoiTuException(res, e);
+  }
+});
+
+router.post('/:id/yeu-cau-bo-sung', async (req, res) => {
+  if (!laId(req.params.id)) {
+    return guiLoi(res, 400, 'DU_LIEU_KHONG_HOP_LE', 'Mã tài xế không hợp lệ.');
+  }
+  const noiDung = typeof req.body?.noiDung === 'string'
+    ? req.body.noiDung.trim()
+    : '';
+  if (noiDung.length < 3 || noiDung.length > 1000) {
+    return guiLoi(res, 400, 'DU_LIEU_KHONG_HOP_LE', 'Nội dung yêu cầu phải từ 3 đến 1000 ký tự.');
+  }
+  try {
+    const result = await trongGiaoDich(async (client) => {
+      const driver = await client.query(`
+        SELECT nguoi_dung_id
+        FROM tai_xe
+        WHERE id = $1
+        FOR UPDATE
+      `, [req.params.id]);
+      if (!driver.rows[0]?.nguoi_dung_id) {
+        const loi = new Error('Không tìm thấy tài khoản tài xế.');
+        loi.statusCode = 404;
+        loi.code = 'KHONG_TIM_THAY';
+        throw loi;
+      }
+      const notification = await client.query(`
+        INSERT INTO thong_bao_nhan_vien (
+          nguoi_nhan_id, tuyen_id, loai_su_kien, tieu_de, noi_dung, khoa_chong_trung
+        ) VALUES ($1, NULL, 'DRIVER_SUPPLEMENT_REQUEST', $2, $3, $4)
+        RETURNING id
+      `, [
+        driver.rows[0].nguoi_dung_id,
+        'Admin yêu cầu bổ sung hồ sơ',
+        noiDung,
+        `driver-supplement:${req.params.id}:${Date.now()}`,
+      ]);
+      return notification.rows[0];
+    });
+    res.json({ ok: true, notificationId: result.id });
+  } catch (error) {
+    guiLoiTuException(res, error);
   }
 });
 
@@ -469,7 +500,7 @@ router.put('/:id/ho-so-truong', async (req, res) => {
       await client.query(`
         UPDATE tai_xe
         SET trang_thai_ho_so = CASE
-              WHEN trang_thai_ho_so IN ('ACTIVE', 'DAT') THEN 'SUSPENDED'
+              WHEN trang_thai_ho_so IN ('ACTIVE', 'DAT') THEN trang_thai_ho_so
               ELSE 'DRAFT'
             END,
             ho_so_ly_do = 'Có trường nhập tay cần duyệt độc lập.',
@@ -480,12 +511,6 @@ router.put('/:id/ho-so-truong', async (req, res) => {
             ho_so_gui_duyet_luc = NULL
         WHERE id = $1
       `, [req.params.id, req.nguoiDung.id]);
-      await client.query(`
-        UPDATE nguoi_dung
-        SET dang_hoat_dong = FALSE,
-            auth_version = auth_version + CASE WHEN dang_hoat_dong THEN 1 ELSE 0 END
-        WHERE id = $1
-      `, [driver.rows[0].nguoi_dung_id]);
       await client.query(`
         INSERT INTO tai_xe_ho_so_audit
           (tai_xe_id, su_kien, chi_tiet, nguoi_thuc_hien_id)
@@ -609,7 +634,7 @@ router.post('/:id/ho-so-tai-lieu/:taiLieuId/truong-manual', async (req, res) => 
       await client.query(`
         UPDATE tai_xe
         SET trang_thai_ho_so = CASE
-              WHEN trang_thai_ho_so IN ('ACTIVE', 'DAT') THEN 'SUSPENDED'
+              WHEN trang_thai_ho_so IN ('ACTIVE', 'DAT') THEN trang_thai_ho_so
               ELSE 'DRAFT'
             END,
             ho_so_ly_do = 'Có ngày giấy tờ nhập tay cần duyệt độc lập.',
@@ -620,12 +645,6 @@ router.post('/:id/ho-so-tai-lieu/:taiLieuId/truong-manual', async (req, res) => 
             ho_so_gui_duyet_luc = NULL
         WHERE id = $1
       `, [req.params.id, req.nguoiDung.id]);
-      await client.query(`
-        UPDATE nguoi_dung
-        SET dang_hoat_dong = FALSE,
-            auth_version = auth_version + CASE WHEN dang_hoat_dong THEN 1 ELSE 0 END
-        WHERE id = $1
-      `, [current.nguoi_dung_id]);
       await client.query(`
         INSERT INTO tai_xe_ho_so_audit
           (tai_xe_id, su_kien, chi_tiet, nguoi_thuc_hien_id)
@@ -656,31 +675,12 @@ router.post('/:id/gui-duyet-ho-so', async (req, res) => {
         loi.trangThai = 404;
         throw loi;
       }
-      const check = await docKiemTraHoSo(
-        client,
-        req.params.id,
-        ngayHienTaiIso(),
-      );
-      const missingFields = [...check.missingFields];
-      if (
-        check.profile.trang_thai_gplx !== 'DAT' ||
-        !check.profile.han_gplx ||
-        String(check.profile.han_gplx).slice(0, 10) < ngayHienTaiIso()
-      ) {
-        missingFields.push('GPLX đã được xác minh và còn hạn');
-      }
-      if (check.profile.han_cccd &&
-          String(check.profile.han_cccd).slice(0, 10) < ngayHienTaiIso()) {
-        missingFields.push('CCCD còn hạn');
-      }
-      if (check.missingDocuments.length > 0 || missingFields.length > 0) {
-        const loi = new Error('Hồ sơ còn thiếu hoặc có giấy tờ không hợp lệ.');
+      const check = await docKiemTraHoSo(client, req.params.id);
+      if (check.missingFields.length > 0) {
+        const loi = new Error('Hồ sơ còn thiếu thông tin bắt buộc.');
         loi.trangThai = 409;
         loi.chiTiet = {
-          truongThieu: [...new Set(missingFields)],
-          giayToThieu: check.missingDocuments.map(
-            (type) => DRIVER_DOCUMENT_LABELS[type] || type,
-          ),
+          truongThieu: check.missingFields,
         };
         throw loi;
       }
@@ -788,35 +788,12 @@ router.post('/:id/duyet-ho-so', async (req, res) => {
         throw loi;
       }
       if (quyetDinh === 'DUYET') {
-        const check = await docKiemTraHoSo(
-          client,
-          req.params.id,
-          ngayHienTaiIso(),
-        );
-        const today = ngayHienTaiIso();
-        const missingFields = [...check.missingFields];
-        if (
-          check.profile.trang_thai_gplx !== 'DAT' ||
-          !check.profile.han_gplx ||
-          String(check.profile.han_gplx).slice(0, 10) < today
-        ) {
-          missingFields.push('GPLX đã xác minh và còn hạn');
-        }
-        if (
-          !check.profile.han_cccd ||
-          String(check.profile.han_cccd).slice(0, 10) < today
-        ) {
-          missingFields.push('CCCD còn hạn');
-        }
-        const missingDocuments = check.missingDocuments;
-        if (missingFields.length || missingDocuments.length) {
-          const loi = new Error('Hồ sơ không còn đủ điều kiện duyệt.');
+        const check = await docKiemTraHoSo(client, req.params.id);
+        if (check.missingFields.length) {
+          const loi = new Error('Hồ sơ còn thiếu thông tin bắt buộc.');
           loi.trangThai = 409;
           loi.chiTiet = {
-            truongThieu: [...new Set(missingFields)],
-            giayToThieu: missingDocuments.map(
-              (type) => DRIVER_DOCUMENT_LABELS[type] || type,
-            ),
+            truongThieu: check.missingFields,
           };
           throw loi;
         }
@@ -1196,9 +1173,9 @@ router.post('/:id/ho-so-tai-lieu', async (req, res) => {
         `UPDATE tai_xe
          SET trang_thai_ho_so = CASE
                WHEN trang_thai_ho_so = 'DRAFT' THEN 'DRAFT'
-               ELSE 'SUSPENDED'
+               ELSE trang_thai_ho_so
              END,
-             ho_so_ly_do = 'Tài liệu mới cần kiểm tra và duyệt lại.',
+             ho_so_ly_do = 'Đã cập nhật tài liệu mẫu.',
              ho_so_phien_ban = ho_so_phien_ban + 1,
              ho_so_cap_nhat_boi_id = $2,
              ho_so_cap_nhat_luc = NOW(),
@@ -1207,12 +1184,6 @@ router.post('/:id/ho-so-tai-lieu', async (req, res) => {
          WHERE id = $1`,
         [req.params.id, req.nguoiDung.id],
       );
-      await client.query(`
-        UPDATE nguoi_dung
-        SET dang_hoat_dong = FALSE, auth_version = auth_version + 1
-        WHERE id = (SELECT nguoi_dung_id FROM tai_xe WHERE id = $1)
-          AND dang_hoat_dong = TRUE
-      `, [req.params.id]);
       await client.query(`
         INSERT INTO tai_xe_ho_so_audit
           (tai_xe_id, su_kien, chi_tiet, nguoi_thuc_hien_id)
@@ -1481,10 +1452,10 @@ router.post('/:id/ocr-jobs/:jobId/xac-nhan', async (req, res) => {
       await client.query(`
         UPDATE tai_xe
         SET trang_thai_ho_so = CASE
-              WHEN trang_thai_ho_so = 'ACTIVE' THEN 'SUSPENDED'
+              WHEN trang_thai_ho_so = 'ACTIVE' THEN 'ACTIVE'
               ELSE 'DRAFT'
             END,
-            ho_so_ly_do = 'Kết quả OCR đã được xác nhận; cần duyệt hồ sơ.',
+            ho_so_ly_do = 'Đã cập nhật thông tin từ giấy tờ mẫu.',
             ho_so_phien_ban = ho_so_phien_ban + 1,
             ho_so_cap_nhat_boi_id = $2,
             ho_so_cap_nhat_luc = NOW(),
@@ -1492,12 +1463,6 @@ router.post('/:id/ocr-jobs/:jobId/xac-nhan', async (req, res) => {
             ho_so_gui_duyet_luc = NULL
         WHERE id = $1
       `, [req.params.id, req.nguoiDung.id, twoReview.rows[0].required]);
-      await client.query(`
-        UPDATE nguoi_dung
-        SET dang_hoat_dong = FALSE,
-            auth_version = auth_version + CASE WHEN dang_hoat_dong THEN 1 ELSE 0 END
-        WHERE id = $1
-      `, [job.nguoi_dung_id]);
       await client.query(`
         INSERT INTO tai_xe_ho_so_audit
           (tai_xe_id, su_kien, chi_tiet, nguoi_thuc_hien_id)
@@ -1584,23 +1549,6 @@ router.delete('/:id/ho-so-tai-lieu/:taiLieuId', async (req, res) => {
         SET trang_thai = 'DA_XOA', da_xoa_luc = NOW(), cap_nhat_luc = NOW()
         WHERE id = $1
       `, [req.params.taiLieuId]);
-      await client.query(`
-        UPDATE tai_xe
-        SET trang_thai_ho_so = 'SUSPENDED',
-            ho_so_ly_do = 'Tài liệu đã bị gỡ khỏi hồ sơ.',
-            ho_so_phien_ban = ho_so_phien_ban + 1,
-            ho_so_cap_nhat_boi_id = $2,
-            ho_so_cap_nhat_luc = NOW(),
-            ho_so_can_duyet_hai_cap = FALSE,
-            ho_so_gui_duyet_luc = NULL
-        WHERE id = $1
-      `, [req.params.id, req.nguoiDung.id]);
-      await client.query(`
-        UPDATE nguoi_dung
-        SET dang_hoat_dong = FALSE, auth_version = auth_version + 1
-        WHERE id = (SELECT nguoi_dung_id FROM tai_xe WHERE id = $1)
-          AND dang_hoat_dong = TRUE
-      `, [req.params.id]);
     });
     return res.json({ thongBao: 'Đã ẩn tài liệu; bản gốc được giữ theo chính sách lưu trữ.' });
   } catch (e) {

@@ -241,9 +241,9 @@ test('payload FCM dùng FID, kênh âm thanh BusCare và dữ liệu dạng chu�
 test('cấu hình Firebase chỉ bật khi có service account hoặc ADC', () => {
   assert.equal(docCauHinhFirebase({}), null);
   const cfg = docCauHinhFirebase({
-    FIREBASE_SERVICE_ACCOUNT: JSON.stringify({ project_id: 'buscare-demo' }),
+    FIREBASE_SERVICE_ACCOUNT: JSON.stringify({ project_id: 'buscare-test' }),
   });
-  assert.equal(cfg.projectId, 'buscare-demo');
+  assert.equal(cfg.projectId, 'buscare-test');
   assert.ok(cfg.serviceAccount);
 });
 
@@ -259,14 +259,14 @@ test('khởi tạo Firebase Admin với service account theo API firebase-admin 
   try {
     const messaging = khoiTaoFirebase({
       FIREBASE_SERVICE_ACCOUNT: JSON.stringify({
-        project_id: 'buscare-demo',
-        client_email: 'firebase-adminsdk@buscare-demo.iam.gserviceaccount.com',
+        project_id: 'buscare-test',
+        client_email: 'firebase-adminsdk@buscare-test.iam.gserviceaccount.com',
         private_key: privateKey,
       }),
     });
     assert.equal(typeof messaging?.send, 'function');
     assert.equal(getApps().length, 1);
-    assert.equal(getApp().options.projectId, 'buscare-demo');
+    assert.equal(getApp().options.projectId, 'buscare-test');
   } finally {
     datLaiChoTest();
     for (const app of getApps()) {

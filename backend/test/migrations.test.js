@@ -23,6 +23,7 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   const migrationPartialDelivery = [];
   const migrationVehicleSweep = [];
   const migrationStaffing = [];
+  const migrationDemoRemoval = [];
   const client = {
     async query(sql, params = []) {
       if (sql.includes('pg_advisory_lock')) cacKhoa.push(`lock:${params[0]}`);
@@ -59,6 +60,9 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
       }
       if (sql.includes('CREATE TABLE IF NOT EXISTS chuyen_di_quyet_dinh_nhan_su')) {
         migrationStaffing.push(sql);
+      }
+      if (sql.includes('DROP TABLE IF EXISTS buscare_demo_config_audit')) {
+        migrationDemoRemoval.push(sql);
       }
       if (sql.includes('INSERT INTO schema_migrations')) daApDung.add(params[0]);
       return { rows: [] };
@@ -152,6 +156,12 @@ test('chạy mỗi migration một lần và giải phóng khóa khi chạy lặ
   assert.match(migrationStaffing[0], /uq_chuyen_di_nhan_su_pending/);
   assert.match(migrationStaffing[0], /uq_ma_qr_hoc_sinh_active_owner/);
   assert.match(migrationStaffing[0], /row_number\(\) OVER[\s\S]*PARTITION BY phu_huynh_id, hoc_sinh_id/);
+  assert.equal(migrationDemoRemoval.length, 1);
+  assert.match(migrationDemoRemoval[0], /DROP TABLE IF EXISTS buscare_demo_config_audit/);
+  assert.match(migrationDemoRemoval[0], /DROP TABLE IF EXISTS buscare_demo_config/);
+  assert.match(migrationDemoRemoval[0], /DROP TABLE IF EXISTS tai_xe_demo_phe_duyet/);
+  assert.match(migrationDemoRemoval[0], /Giấy tờ bắt buộc đã hết hạn/);
+  assert.match(migrationDemoRemoval[0], /auth_version = auth_version \+ 1/);
   const migrationFiles = fs
     .readdirSync(path.resolve(__dirname, '../migrations'))
     .filter((file) => /^\d+_.*\.sql$/.test(file));
@@ -210,6 +220,7 @@ test('schema.sql dong bo rang buoc composite va trigger bao ve diem danh', () =>
   assert.match(schema, /CREATE TABLE IF NOT EXISTS quyet_dinh_tuyen/);
   assert.match(schema, /CREATE TABLE IF NOT EXISTS nhat_ky_kiem_toan/);
   assert.match(schema, /CREATE TABLE IF NOT EXISTS chuyen_di_quyet_dinh_nhan_su/);
+  assert.doesNotMatch(schema, /tai_xe_demo_phe_duyet|buscare_demo_config/);
   assert.match(schema, /uq_chuyen_di_nhan_su_pending/);
   assert.match(schema, /uq_ma_qr_hoc_sinh_active_owner/);
   assert.match(schema, /ALTER TABLE chuyen_di_quyet_dinh_nhan_su ENABLE ROW LEVEL SECURITY/);

@@ -1,33 +1,27 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  REQUIRED_DRIVER_DOCUMENTS,
-  danhSachGiayToThieu,
+  kiemTraThongTinBatBuoc,
   tinhHanSuDung,
 } = require('../src/driverDocumentWorkflow');
 
-test('hồ sơ đủ giấy tờ thường không bắt biên bản nồng độ cồn trước khi phân tuyến', () => {
-  const documents = REQUIRED_DRIVER_DOCUMENTS.map((type) => ({
-    loai_tai_lieu: type,
-    trang_thai: 'DAT',
-    trang_thai_chat_luong: 'DAT',
-    han_su_dung: [
-      'GPLX_TREN',
-      'GPLX_DUOI',
-      'KHAM_SUCKHOE',
-      'XET_NGHIEM_MA_TUY',
-    ].includes(type)
-      ? '2099-12-31'
-      : null,
-  }));
-  assert.deepEqual(danhSachGiayToThieu(documents, '2026-01-01'), []);
-  assert.equal(
-    REQUIRED_DRIVER_DOCUMENTS.includes('BIEN_BAN_NONG_DO_CON'),
-    false,
-  );
+test('hồ sơ mẫu không cần ngày hết hạn giấy tờ để hoàn tất thông tin', () => {
+  assert.deepEqual(kiemTraThongTinBatBuoc({
+    ho_ten: 'Tài Xế Mẫu',
+    ma_cccd: '012345678901',
+    que_quan: 'Hà Nội',
+    dia_chi_thuong_tru: 'Hà Nội',
+    so_gplx: 'GPLX-MAU',
+    hang_gplx: 'D2',
+    nguoi_lien_he_khan_cap: 'Người liên hệ',
+    sdt_lien_he_khan_cap: '0900000000',
+    ngay_sinh: '1990-01-01',
+    han_gplx: null,
+    han_cccd: null,
+  }), []);
 });
 
-test('biên bản nồng độ cồn bắt buộc có ngày lập và chỉ hiệu lực trong ca chuyến', () => {
+test('giữ ngày lập làm dữ liệu nguồn cho giấy tờ mẫu theo ca chuyến', () => {
   assert.equal(
     tinhHanSuDung({
       loaiTaiLieu: 'BIEN_BAN_NONG_DO_CON',

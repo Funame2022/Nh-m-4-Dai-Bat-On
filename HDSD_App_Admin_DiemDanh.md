@@ -51,8 +51,7 @@ flowchart TD
 ### Bước 1: Đăng nhập phân quyền nhân viên vận hành
 1. Mở ứng dụng **BusCare Admin**.
 2. Nhập thông tin tài khoản nhân viên vận hành:
-   - **Tài khoản Tài xế**: `taixe@xetruong.vn` / Mật khẩu: `123456`
-   - **Tài khoản Bảo mẫu**: `baomau@xetruong.vn` / Mật khẩu: `123456`
+   - Dùng tài khoản nhân viên do Quản lý tạo và cấp.
 3. Hệ thống kiểm tra vai trò:
    - Tài khoản có quyền `TAI_XE` hoặc `BAO_MAU` sẽ được tự động điều hướng vào giao diện chuyên biệt **Vận hành Ca xe (`VanHanhShell`)**.
    - Nếu đăng nhập bằng tài khoản Quản lý (`ADMIN`), hệ thống sẽ mở phân hệ Quản lý Tuyến và Báo cáo hạm đội.
@@ -119,7 +118,7 @@ flowchart TD
 | **Bố cục Xoay ngang (Landscape Mode)** | Sử dụng `OrientationBuilder` chia giao diện thành 2 cột Master-Detail khi xoay ngang máy | Tối ưu hiển thị hoàn hảo khi tài xế gắn điện thoại/tablet nằm ngang trên táp-lô xe buýt, không bị lỗi tràn màn hình (overflow) |
 | **Chống mất dữ liệu (State Preservation)** | Tích hợp `AutomaticKeepAliveClientMixin` và `PageStorageKey` | Giữ nguyên từ khóa tìm kiếm, vị trí cuộn và các trạm đang mở rộng khi người dùng chuyển qua lại giữa các tab |
 | **Tự động ngắt phiên (401 Interceptor)** | `AuthHttpInterceptor` bắt mã lỗi 401 Unauthorized trên toàn bộ các API gọi đi | Tự động đăng xuất và xóa Token an toàn khi phiên đăng nhập hết hạn |
-| **Mô phỏng GPS thực tế** | Thuật toán nội suy tọa độ bám sát các trạm dừng của tuyến | Cho phép demo trơn tru trên thiết bị giả lập (Emulator) mà không cần di chuyển xe thực tế ngoài đường |
+| **Mô phỏng GPS thực tế** | Thuật toán nội suy tọa độ bám sát các trạm dừng của tuyến | Cho phép kiểm thử trên thiết bị giả lập (Emulator) mà không cần di chuyển xe thực tế ngoài đường |
 
 ---
 

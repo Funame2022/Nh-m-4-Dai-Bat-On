@@ -71,12 +71,12 @@ void main() {
     expect(find.text('Tài xế A'), findsOneWidget);
     expect(find.text('GPLX-123'), findsOneWidget);
     expect(find.text('D2'), findsOneWidget);
-    expect(find.text('GPLX đã xác minh'), findsOneWidget);
+    expect(find.text('GPLX mẫu được ghi nhận'), findsOneWidget);
     expect(find.text('2030-01-01'), findsOneWidget);
     expect(find.text('Hoạt động'), findsOneWidget);
     expect(find.text('secret-hash'), findsNothing);
     expect(find.text('secret-token'), findsNothing);
-    await tester.tap(find.text('Lịch sử xác minh GPLX'));
+    await tester.tap(find.text('Lịch sử trạng thái GPLX mẫu'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Thực hiện: Admin A'), findsOneWidget);
     expect(find.textContaining('Đã đối chiếu giấy phép gốc.'), findsOneWidget);

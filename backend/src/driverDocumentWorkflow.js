@@ -1,20 +1,3 @@
-const REQUIRED_DRIVER_DOCUMENTS = Object.freeze([
-  'CCCD_TREN',
-  'CCCD_DUOI',
-  'GPLX_TREN',
-  'GPLX_DUOI',
-  'KHAM_SUCKHOE',
-  'XET_NGHIEM_MA_TUY',
-  'ANH_CHAN_DUNG',
-]);
-
-const EXPIRY_REQUIRED_DOCUMENTS = new Set([
-  'GPLX_TREN',
-  'GPLX_DUOI',
-  'KHAM_SUCKHOE',
-  'XET_NGHIEM_MA_TUY',
-]);
-
 const DRIVER_DOCUMENT_LABELS = Object.freeze({
   CCCD_TREN: 'CCCD mặt trước',
   CCCD_DUOI: 'CCCD mặt sau',
@@ -117,33 +100,6 @@ function tinhHanSuDung({
   };
 }
 
-function danhSachGiayToThieu(documents, today) {
-  const byType = new Map(
-    (Array.isArray(documents) ? documents : []).map((document) => [
-      document.loai_tai_lieu,
-      document,
-    ]),
-  );
-  return REQUIRED_DRIVER_DOCUMENTS.filter((type) => {
-    const document = byType.get(type);
-    if (
-      !document ||
-      document.da_xoa_luc ||
-      document.trang_thai !== 'DAT' ||
-      document.trang_thai_chat_luong !== 'DAT'
-    ) {
-      return true;
-    }
-    if (EXPIRY_REQUIRED_DOCUMENTS.has(type)) {
-      return !document.han_su_dung || String(document.han_su_dung).slice(0, 10) < today;
-    }
-    return Boolean(
-      document.han_su_dung &&
-      String(document.han_su_dung).slice(0, 10) < today,
-    );
-  });
-}
-
 function kiemTraThongTinBatBuoc(profile) {
   const missing = [];
   const requiredText = [
@@ -163,19 +119,14 @@ function kiemTraThongTinBatBuoc(profile) {
   }
   if (!/^\d{9,12}$/.test(String(profile?.ma_cccd || ''))) missing.push('Số CCCD hợp lệ');
   if (!laNgayIso(String(profile?.ngay_sinh || ''))) missing.push('Ngày sinh');
-  if (!laNgayIso(String(profile?.han_cccd || ''))) missing.push('Ngày hết hạn CCCD');
-  if (!laNgayIso(String(profile?.han_gplx || ''))) missing.push('Ngày hết hạn GPLX');
   return [...new Set(missing)];
 }
 
 module.exports = {
-  REQUIRED_DRIVER_DOCUMENTS,
   DRIVER_DOCUMENT_LABELS,
-  EXPIRY_REQUIRED_DOCUMENTS,
   laNgayIso,
   ngayHienTaiIso,
   themNgay,
   tinhHanSuDung,
-  danhSachGiayToThieu,
   kiemTraThongTinBatBuoc,
 };

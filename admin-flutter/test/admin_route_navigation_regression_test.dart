@@ -161,6 +161,110 @@ void main() {
     }, () => client);
   });
 
+  testWidgets('form tạo tuyến chặn tài xế không đủ điều kiện với xe', (
+    tester,
+  ) async {
+    final calls = <http.Request>[];
+    final client = MockClient((request) async {
+      calls.add(request);
+      if (request.url.path == '/api/quan-ly/tuyen') return _json([]);
+      if (request.url.path == '/api/quan-ly/xe') return _json([_vehicle]);
+      if (request.url.path == '/api/quan-ly/tai-xe') {
+        return _json([
+          {'id': 7, 'ho_ten': 'Tài Xế Thiếu', 'dang_hoat_dong': true},
+        ]);
+      }
+      if (request.url.path == '/api/quan-ly/tai-xe/dieu-kien-phan-cong') {
+        return _json([
+          {
+            'id': 7,
+            'ho_ten': 'Tài Xế Thiếu',
+            'dang_hoat_dong': true,
+            'du_dieu_kien': false,
+            'ly_do': ['Hồ sơ tài xế chưa được duyệt và kích hoạt.'],
+          },
+        ]);
+      }
+      if (request.url.path == '/api/quan-ly/bao-mau') return _json([]);
+      return _json([]);
+    });
+    addTearDown(client.close);
+
+    await http.runWithClient(() async {
+      await _pump(tester, const Scaffold(body: RoutesScreen()));
+      await tester.tap(find.byIcon(Icons.add_road));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Thêm tuyến'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, 'Tuyến mới');
+      await tester.tap(find.byType(DropdownButtonFormField<int>).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('51A-12345').last);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('Không có tài xế đủ điều kiện cho xe này.'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          'Tài Xế Thiếu: Hồ sơ tài xế chưa được duyệt và kích hoạt.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Lưu'));
+      await tester.pumpAndSettle();
+
+      expect(
+        calls.where(
+          (request) =>
+              request.method == 'POST' &&
+              request.url.path == '/api/quan-ly/tuyen',
+        ),
+        isEmpty,
+      );
+    }, () => client);
+  });
+
+  testWidgets('form tuyến giải thích 404 khi backend chưa có API điều kiện', (
+    tester,
+  ) async {
+    final client = MockClient((request) async {
+      if (request.url.path == '/api/quan-ly/tuyen') return _json([]);
+      if (request.url.path == '/api/quan-ly/xe') return _json([_vehicle]);
+      if (request.url.path == '/api/quan-ly/tai-xe') {
+        return _json([
+          {'id': 7, 'ho_ten': 'Tài Xế Mẫu', 'dang_hoat_dong': true},
+        ]);
+      }
+      if (request.url.path == '/api/quan-ly/tai-xe/dieu-kien-phan-cong') {
+        return _json({
+          'maLoi': 'KHONG_TIM_THAY',
+          'loi': 'Không tìm thấy API được yêu cầu.',
+        }, 404);
+      }
+      if (request.url.path == '/api/quan-ly/bao-mau') return _json([]);
+      return _json([]);
+    });
+    addTearDown(client.close);
+
+    await http.runWithClient(() async {
+      await _pump(tester, const Scaffold(body: RoutesScreen()));
+      await tester.tap(find.byIcon(Icons.add_road));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(DropdownButtonFormField<int>).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('51A-12345').last);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('Backend chưa có API kiểm tra điều kiện tài xế.'),
+        findsOneWidget,
+      );
+      expect(find.text('Thử kiểm tra lại'), findsOneWidget);
+    }, () => client);
+  });
+
   testWidgets(
     'mở phân công tuyến không crash khi API trả id điểm dừng bị trùng',
     (tester) async {

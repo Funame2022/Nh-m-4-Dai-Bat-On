@@ -21,6 +21,10 @@ const state = {
   queries: [],
   taiXeHoatDong: true,
   trangThaiGplx: 'DAT',
+  hanGplx: '2027-12-31',
+  hanCccd: '2027-12-31',
+  trangThaiHoSo: 'ACTIVE',
+  giayToThieu: [],
   coBaoMau: true,
   baoMauHoatDong: true,
   nhanSuCoNghiPhep: false,
@@ -40,6 +44,10 @@ function datLaiDuLieu() {
   state.queries = [];
   state.taiXeHoatDong = true;
   state.trangThaiGplx = 'DAT';
+  state.hanGplx = '2027-12-31';
+  state.hanCccd = '2027-12-31';
+  state.trangThaiHoSo = 'ACTIVE';
+  state.giayToThieu = [];
   state.coBaoMau = true;
   state.baoMauHoatDong = true;
   state.nhanSuCoNghiPhep = false;
@@ -121,7 +129,6 @@ function taoClient() {
         state.thongBao.push({ sql: lenh, params });
         return { rows: [{}] };
       }
-
       if (lenh.startsWith('SELECT * FROM chuyen_di WHERE id = $1 FOR UPDATE')) {
         const chuyen = state.chuyen.get(Number(params[0]));
         return { rows: chuyen ? [{ ...chuyen }] : [] };
@@ -130,11 +137,21 @@ function taoClient() {
         return {
           rows: [{
             tai_xe_dang_hoat_dong: state.taiXeHoatDong,
+            ho_ten: 'Tài Xế Mẫu',
             so_gplx: 'GPLX-TEST',
             trang_thai_gplx: state.trangThaiGplx,
-            han_gplx: '2027-12-31',
+            han_gplx: state.hanGplx,
             hang_gplx: 'D2',
             han_ho_so: '2026-12-12',
+            trang_thai_ho_so: state.trangThaiHoSo,
+            ma_cccd: '012345678901',
+            han_cccd: state.hanCccd,
+            ngay_sinh: '1990-01-01',
+            que_quan: 'Hà Nội',
+            dia_chi_thuong_tru: 'Hà Nội',
+            nguoi_lien_he_khan_cap: 'Người liên hệ',
+            sdt_lien_he_khan_cap: '0900000000',
+            giay_to_bat_buoc_thieu: state.giayToThieu,
             xe_id: 3,
             hang_gplx_yeu_cau: 'D2',
           }],
@@ -855,15 +872,18 @@ test('bắt đầu chuyến bị chặn khi tài xế của tuyến đã bị v�
   assert.equal(state.chuyen.get(7).trang_thai, 'CHUA_CHAY');
 });
 
-test('bắt đầu chuyến bị chặn khi GPLX tài xế chưa được xác minh', async () => {
+test('bắt đầu chuyến chấp nhận giấy tờ mẫu chưa xác minh hoặc hết hạn', async () => {
   danhDauChecklistDat();
   state.trangThaiGplx = 'CHO_XAC_MINH';
+  state.hanGplx = null;
+  state.hanCccd = null;
+  state.trangThaiHoSo = 'DRAFT';
+  state.giayToThieu = ['CCCD_TREN', 'GPLX_TREN', 'KHAM_SUCKHOE'];
 
   const kq = await batDauChuyen();
 
-  assert.equal(kq.status, 409);
-  assert.match(kq.body.loi, /giấy phép lái xe chưa được Admin xác minh/i);
-  assert.equal(state.chuyen.get(7).trang_thai, 'CHUA_CHAY');
+  assert.equal(kq.status, 200);
+  assert.equal(state.chuyen.get(7).trang_thai, 'DANG_CHAY');
 });
 
 test('bắt đầu chuyến bị chặn khi bảo mẫu của tuyến đã bị vô hiệu hóa', async () => {

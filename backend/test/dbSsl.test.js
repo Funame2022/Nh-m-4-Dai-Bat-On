@@ -9,7 +9,12 @@ const dbPath = require.resolve('../src/db');
 const pgCacheGoc = require.cache[pgPath];
 const Client = require('pg/lib/client');
 
-const CAC_BIEN = ['DATABASE_URL', 'DATABASE_SSL', 'NODE_ENV', 'PGSSLMODE'];
+const CAC_BIEN = [
+  'DATABASE_URL',
+  'DATABASE_SSL',
+  'NODE_ENV',
+  'PGSSLMODE',
+];
 const moiTruongGoc = {};
 for (const ten of CAC_BIEN) moiTruongGoc[ten] = process.env[ten];
 
@@ -61,7 +66,7 @@ afterEach(() => {
 });
 
 const URL_KHONG_SSL =
-  'postgres://demo:demo@db.example.com:5432/app';
+  'postgres://test:test@db.example.com:5432/app';
 
 test('gói backend có CA Supabase tại đường dẫn tương đối dùng trên Render', () => {
   const certPath = path.join(__dirname, '../prod-ca-2021.crt');
@@ -156,8 +161,8 @@ test('từ chối DATABASE_SSL=disable khi NODE_ENV=production', () => {
   assert.equal(soLanTaoPool, 0);
 });
 
-test('giá trị DATABASE_SSL lạ bị từ chối và không tạo pool', () => {
-  for (const giaTri of ['require', 'no-verify', 'insecure', 'bogus']) {
+test('giá trị DATABASE_SSL lạ hoặc mode legacy bị từ chối', () => {
+  for (const giaTri of ['require', 'no-verify', 'insecure', 'bogus', 'render-demo']) {
     assert.throws(
       () => taiDbVoiMoiTruong({
         NODE_ENV: 'development',

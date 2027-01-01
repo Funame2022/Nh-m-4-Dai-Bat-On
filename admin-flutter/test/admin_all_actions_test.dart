@@ -344,10 +344,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Thao tác tài khoản'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Xác minh đạt'));
+      await tester.tap(find.text('Ghi nhận mẫu đạt'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Xác minh GPLX'), findsOneWidget);
+      expect(find.text('Ghi nhận GPLX mẫu'), findsOneWidget);
       await tester.tap(find.text('Đồng ý'));
       await tester.pumpAndSettle();
 
@@ -357,7 +357,7 @@ void main() {
       );
       expect(jsonDecode(request.body), {
         'trangThai': 'DAT',
-        'ghiChu': 'Đã đối chiếu với giấy tờ gốc hoặc nguồn xác minh hợp lệ.',
+        'ghiChu': 'Đã ghi nhận giấy phép mẫu.',
       });
       expect(tester.takeException(), isNull);
     }, () => client);

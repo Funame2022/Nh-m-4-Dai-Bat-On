@@ -228,6 +228,22 @@ class ApiService {
     );
   }
 
+  static Future<Map<String, dynamic>> requestDriverSupplement(
+    int driverId,
+    String message,
+  ) async {
+    final data = await request(
+      'POST',
+      '/api/quan-ly/tai-xe/$driverId/yeu-cau-bo-sung',
+      body: {'noiDung': message},
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw const ApiException(
+      'Máy chủ không tạo được yêu cầu bổ sung.',
+      code: 'YEU_CAU_BO_SUNG_THAT_BAI',
+    );
+  }
+
   static Future<Map<String, dynamic>> getCredentialViewUrl(
     int driverId,
     int documentId,
@@ -416,10 +432,19 @@ class ApiService {
         )
         .timeout(_timeout);
     if (upload.statusCode < 200 || upload.statusCode >= 300) {
+      final payload = upload.bodyBytes.isEmpty
+          ? null
+          : jsonDecode(utf8.decode(upload.bodyBytes));
+      final serverMessage = payload is Map
+          ? payload['loi']?.toString() ?? payload['message']?.toString()
+          : null;
+      final serverCode = payload is Map ? payload['code']?.toString() : null;
       throw ApiException(
-        'Không thể tải tài liệu lên kho riêng tư.',
+        serverMessage?.isNotEmpty == true
+            ? serverMessage!
+            : 'Không thể tải tài liệu lên kho riêng tư.',
         statusCode: upload.statusCode,
-        code: 'UPLOAD_TAI_LIEU_THAT_BAI',
+        code: serverCode ?? 'UPLOAD_TAI_LIEU_THAT_BAI',
       );
     }
     final uploadData =

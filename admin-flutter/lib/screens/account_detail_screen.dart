@@ -124,10 +124,10 @@ class _DriverLicenseStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, icon, color) = switch (status) {
-      'DAT' => ('GPLX đã xác minh', Icons.verified_outlined, Colors.green),
-      'TU_CHOI' => ('GPLX bị từ chối', Icons.error_outline, Colors.red),
-      'BI_THU_HOI' => ('GPLX đã thu hồi', Icons.block_outlined, Colors.red),
-      _ => ('GPLX chờ xác minh', Icons.pending_outlined, Colors.orange),
+      'DAT' => ('GPLX mẫu được ghi nhận', Icons.verified_outlined, Colors.green),
+      'TU_CHOI' => ('GPLX mẫu bị từ chối', Icons.error_outline, Colors.red),
+      'BI_THU_HOI' => ('GPLX mẫu đã thu hồi', Icons.block_outlined, Colors.red),
+      _ => ('GPLX mẫu chưa ghi nhận', Icons.pending_outlined, Colors.orange),
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -152,17 +152,17 @@ class _DriverLicenseHistory extends StatelessWidget {
   const _DriverLicenseHistory({required this.entries});
 
   String _statusLabel(String? status) => switch (status) {
-    'DAT' => 'Đã xác minh',
-    'TU_CHOI' => 'Từ chối',
-    'BI_THU_HOI' => 'Thu hồi',
-    _ => 'Chờ xác minh',
+    'DAT' => 'Mẫu được ghi nhận',
+    'TU_CHOI' => 'Từ chối mẫu',
+    'BI_THU_HOI' => 'Thu hồi trạng thái mẫu',
+    _ => 'Chờ ghi nhận mẫu',
   };
 
   @override
   Widget build(BuildContext context) {
     return ExpansionTile(
       tilePadding: EdgeInsets.zero,
-      title: const Text('Lịch sử xác minh GPLX'),
+      title: const Text('Lịch sử trạng thái GPLX mẫu'),
       subtitle: Text('${entries.length} lần cập nhật'),
       children: [
         if (entries.isEmpty)

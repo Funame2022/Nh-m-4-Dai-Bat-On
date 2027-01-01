@@ -6,10 +6,10 @@ import 'common.dart';
 import 'driver_documents_screen.dart';
 
 String _gplxStatus(String? status) => switch (status) {
-  'DAT' => 'đã xác minh',
-  'TU_CHOI' => 'bị từ chối',
-  'BI_THU_HOI' => 'đã thu hồi',
-  _ => 'chờ xác minh',
+  'DAT' => 'mẫu được ghi nhận',
+  'TU_CHOI' => 'mẫu bị từ chối',
+  'BI_THU_HOI' => 'mẫu bị thu hồi',
+  _ => 'chưa ghi nhận mẫu',
 };
 
 enum _FleetVehicleAction { edit, delete }
@@ -592,14 +592,14 @@ class _DriverTabState extends State<_DriverTab> {
     String status,
   ) async {
     final note = switch (status) {
-      'DAT' => 'Đã đối chiếu với giấy tờ gốc hoặc nguồn xác minh hợp lệ.',
+      'DAT' => 'Đã ghi nhận giấy phép mẫu.',
       _ => null,
     };
     if (status == 'DAT' &&
         !await confirmAction(
           context,
-          title: 'Xác minh GPLX',
-          message: 'Chỉ xác nhận sau khi đã đối chiếu GPLX với giấy tờ gốc hoặc nguồn xác minh hợp lệ.',
+          title: 'Ghi nhận GPLX mẫu',
+          message: 'Giấy phép mẫu được chấp nhận; xác minh này không ảnh hưởng điều kiện phân công.',
         )) {
       return;
     }
@@ -608,7 +608,7 @@ class _DriverTabState extends State<_DriverTab> {
         note ??
         (await showInputDialog(
           context,
-          status == 'TU_CHOI' ? 'Từ chối GPLX' : 'Thu hồi xác minh GPLX',
+          status == 'TU_CHOI' ? 'Từ chối GPLX mẫu' : 'Thu hồi trạng thái GPLX mẫu',
           [
             InputField(
               'ghiChu',
@@ -634,9 +634,9 @@ class _DriverTabState extends State<_DriverTab> {
       );
       if (!mounted) return;
       showSuccess(context, switch (status) {
-        'DAT' => 'Đã xác minh GPLX',
-        'TU_CHOI' => 'Đã từ chối GPLX',
-        _ => 'Đã thu hồi xác minh GPLX',
+        'DAT' => 'Đã ghi nhận GPLX mẫu',
+        'TU_CHOI' => 'Đã cập nhật trạng thái GPLX mẫu',
+        _ => 'Đã cập nhật trạng thái GPLX mẫu',
       });
       _reload();
     } catch (e) {
@@ -839,7 +839,7 @@ class _DriverTabState extends State<_DriverTab> {
                                 value: _FleetAccountAction.verifyLicense,
                                 child: _FleetMenuItem(
                                   icon: Icons.verified_outlined,
-                                  label: 'Xác minh đạt',
+                                  label: 'Ghi nhận mẫu đạt',
                                 ),
                               ),
                             if (licenseStatus != 'TU_CHOI')
@@ -847,7 +847,7 @@ class _DriverTabState extends State<_DriverTab> {
                                 value: _FleetAccountAction.rejectLicense,
                                 child: _FleetMenuItem(
                                   icon: Icons.gpp_bad_outlined,
-                                  label: 'Từ chối GPLX',
+                                  label: 'Từ chối GPLX mẫu',
                                 ),
                               ),
                             if (licenseStatus == 'DAT')
@@ -855,7 +855,7 @@ class _DriverTabState extends State<_DriverTab> {
                                 value: _FleetAccountAction.revokeLicense,
                                 child: _FleetMenuItem(
                                   icon: Icons.remove_moderator_outlined,
-                                  label: 'Thu hồi xác minh',
+                                  label: 'Thu hồi trạng thái mẫu',
                                 ),
                               ),
                           ],

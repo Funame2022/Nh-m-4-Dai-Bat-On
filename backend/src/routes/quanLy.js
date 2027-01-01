@@ -15,7 +15,10 @@ const {
   phatSuKienAdmin,
 } = require('../giamSatSocket');
 const { xuLyQuyetDinh } = require('../routeApproval');
-const { HANG_GPLX_HOP_LE, kiemTraTaiXeChoXe } = require('../staffEligibility');
+const {
+  HANG_GPLX_HOP_LE,
+  kiemTraTaiXeChoXe,
+} = require('../staffEligibility');
 
 const router = express.Router();
 router.use(xacThuc, choPhep('QUAN_LY'));
@@ -447,6 +450,42 @@ router.get('/tai-xe', async (req, res) => {
   res.json(kq.rows);
 });
 
+router.get('/tai-xe/dieu-kien-phan-cong', async (req, res) => {
+  const { xeId } = req.query;
+  if (!laIdDuong(xeId)) {
+    return res.status(400).json({ loi: 'Mã xe không hợp lệ.' });
+  }
+  try {
+    const taiXe = await trongGiaoDich(async (client) => {
+      const danhSach = await client.query(`
+        SELECT tx.id, nd.ho_ten, nd.dang_hoat_dong
+        FROM tai_xe tx
+        JOIN nguoi_dung nd ON nd.id = tx.nguoi_dung_id
+        ORDER BY tx.id DESC
+      `);
+      const ketQua = [];
+      for (const driver of danhSach.rows) {
+        const eligibility = await kiemTraTaiXeChoXe(
+          client,
+          driver.id,
+          Number(xeId),
+        );
+        ketQua.push({
+          id: driver.id,
+          ho_ten: driver.ho_ten,
+          dang_hoat_dong: driver.dang_hoat_dong,
+          du_dieu_kien: eligibility.duDieuKien,
+          ly_do: eligibility.lyDo,
+        });
+      }
+      return ketQua;
+    });
+    res.json(taiXe);
+  } catch (e) {
+    guiLoiTuException(res, e);
+  }
+});
+
 router.post('/tai-xe', async (req, res) => {
   try {
     const {
@@ -670,7 +709,7 @@ router.put('/tai-xe/:id', async (req, res) => {
              gplx_xac_minh_boi_id = CASE WHEN $13 THEN NULL ELSE gplx_xac_minh_boi_id END,
              gplx_ly_do_tu_choi = CASE WHEN $13 THEN NULL ELSE gplx_ly_do_tu_choi END,
              trang_thai_ho_so = CASE
-               WHEN $14 AND trang_thai_ho_so IN ('ACTIVE', 'DAT') THEN 'SUSPENDED'
+               WHEN $14 AND trang_thai_ho_so IN ('ACTIVE', 'DAT') THEN trang_thai_ho_so
                WHEN $14 THEN 'DRAFT'
                ELSE trang_thai_ho_so
              END,
@@ -705,12 +744,6 @@ router.put('/tai-xe/:id', async (req, res) => {
         [next.hoTen, next.sdt, tx.rows[0].nguoi_dung_id]
       );
       if (thayDoiTruong) {
-        await client.query(`
-          UPDATE nguoi_dung
-          SET dang_hoat_dong = FALSE,
-              auth_version = auth_version + CASE WHEN dang_hoat_dong THEN 1 ELSE 0 END
-          WHERE id = $1
-        `, [tx.rows[0].nguoi_dung_id]);
         const fields = [
           ['ho_ten', current.ho_ten, next.hoTen],
           ['ma_cccd', current.ma_cccd, next.maCccd],
@@ -811,21 +844,6 @@ router.post('/tai-xe/:id/xac-minh-gplx', async (req, res) => {
       );
       const hoSo = taiXe.rows[0];
       if (!hoSo) throw loiKhongTimThay('tài xế');
-      if (
-        trangThai === 'DAT' &&
-        (
-          !hoSo.so_gplx ||
-          !HANG_GPLX_HOP_LE.has(hoSo.hang_gplx) ||
-          !hoSo.han_gplx ||
-          new Date(hoSo.han_gplx).toISOString().slice(0, 10) < new Date().toISOString().slice(0, 10) ||
-          (hoSo.ngay_cap_gplx &&
-            new Date(hoSo.ngay_cap_gplx).toISOString().slice(0, 10) > new Date().toISOString().slice(0, 10))
-        )
-      ) {
-        return {
-          loi: 'Chỉ có thể xác minh đạt khi số GPLX, hạng và ngày hết hạn hợp lệ; ngày cấp không được ở tương lai.',
-        };
-      }
       const capNhat = await client.query(
         `UPDATE tai_xe
          SET trang_thai_gplx = $1::varchar, gplx_xac_minh_luc = NOW(),
@@ -1160,17 +1178,6 @@ async function moKhoaTheoHoSo(req, res, bangHoSo, vaiTro) {
 
   try {
     const kq = await trongGiaoDich(async (client) => {
-      if (bangHoSo === 'tai_xe') {
-        const profile = await client.query(`
-          SELECT trang_thai_ho_so FROM tai_xe WHERE id = $1 FOR UPDATE
-        `, [Number(id)]);
-        if (!profile.rows[0]) return { rows: [] };
-        if (profile.rows[0].trang_thai_ho_so !== 'ACTIVE') {
-          const loi = new Error('Chỉ mở khóa được tài xế có hồ sơ đã duyệt và đang hoạt động.');
-          loi.trangThai = 409;
-          throw loi;
-        }
-      }
       return client.query(
         `UPDATE nguoi_dung
          SET dang_hoat_dong = TRUE,
@@ -1223,21 +1230,6 @@ router.patch('/tai-khoan/:nguoiDungId/mo-khoa', async (req, res) => {
 
   try {
     const kq = await trongGiaoDich(async (client) => {
-      const profile = await client.query(`
-        SELECT nd.vai_tro, tx.trang_thai_ho_so
-        FROM nguoi_dung nd
-        LEFT JOIN tai_xe tx ON tx.nguoi_dung_id = nd.id
-        WHERE nd.id = $1
-        FOR UPDATE OF nd
-      `, [Number(nguoiDungId)]);
-      if (
-        profile.rows[0]?.vai_tro === 'TAI_XE' &&
-        profile.rows[0].trang_thai_ho_so !== 'ACTIVE'
-      ) {
-        const loi = new Error('Chỉ mở khóa được tài xế có hồ sơ đã duyệt và đang hoạt động.');
-        loi.trangThai = 409;
-        throw loi;
-      }
       return client.query(
         `UPDATE nguoi_dung
          SET dang_hoat_dong = TRUE,
@@ -1487,9 +1479,7 @@ router.post('/tuyen', async (req, res) => {
       ) {
         throw loiPhanCongKhongHoatDong();
       }
-      const eligibility = await kiemTraTaiXeChoXe(client, taiXeId, xeId, {
-        choPhepGiaiDoanRasoat: true,
-      });
+      const eligibility = await kiemTraTaiXeChoXe(client, taiXeId, xeId);
       if (!eligibility.duDieuKien) {
         throw loiTaiXeChuaDuDieuKien(eligibility.lyDo);
       }
@@ -1559,9 +1549,7 @@ router.put('/tuyen/:id', async (req, res) => {
         (cu.bao_mau_id == null ? null : Number(cu.bao_mau_id)) !==
           (baoMauMoi == null ? null : Number(baoMauMoi));
       if (thayDoiPhanCong) {
-        const eligibility = await kiemTraTaiXeChoXe(client, taiXeId, xeId, {
-          choPhepGiaiDoanRasoat: true,
-        });
+        const eligibility = await kiemTraTaiXeChoXe(client, taiXeId, xeId);
         if (!eligibility.duDieuKien) {
           throw loiTaiXeChuaDuDieuKien(eligibility.lyDo);
         }

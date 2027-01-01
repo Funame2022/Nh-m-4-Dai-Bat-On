@@ -477,9 +477,9 @@ test('đăng nhập cấp thời hạn JWT theo vai trò', async () => {
       hienTai.truyVan = async () => ({
         rows: [{
           id: 1,
-          email: 'demo@example.com',
+          email: 'test@example.com',
           mat_khau_hash: hashCu,
-          ho_ten: 'Demo',
+          ho_ten: 'Người dùng kiểm thử',
           sdt: '',
           vai_tro: vaiTro,
           dang_hoat_dong: true,
@@ -488,7 +488,7 @@ test('đăng nhập cấp thời hạn JWT theo vai trò', async () => {
       const response = await fetch(baseUrl + '/api/auth/dang-nhap', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'demo@example.com', matKhau: matKhauCu }),
+        body: JSON.stringify({ email: 'test@example.com', matKhau: matKhauCu }),
       });
       assert.equal(response.status, 200);
       const body = await response.json();

@@ -90,6 +90,30 @@ const BODY_DIEM_DUNG = {
   gioDuKien: '07:15',
 };
 
+function taiXeDatTheoXe(overrides = {}) {
+  return {
+    tai_xe_dang_hoat_dong: true,
+    ho_ten: 'Tài Xế Đạt',
+    so_gplx: 'GPLX-TEST',
+    trang_thai_gplx: 'DAT',
+    han_gplx: '2999-12-31',
+    hang_gplx: 'D2',
+    han_ho_so: '2999-12-31',
+    trang_thai_ho_so: 'ACTIVE',
+    ma_cccd: '012345678901',
+    han_cccd: '2999-12-31',
+    ngay_sinh: '1990-01-01',
+    que_quan: 'Hà Nội',
+    dia_chi_thuong_tru: 'Hà Nội',
+    nguoi_lien_he_khan_cap: 'Người liên hệ',
+    sdt_lien_he_khan_cap: '0900000000',
+    giay_to_bat_buoc_thieu: [],
+    xe_id: 1,
+    hang_gplx_yeu_cau: 'D2',
+    ...overrides,
+  };
+}
+
 function goiCapNhat(tuyenId = 2, diemDungId = 5, body = BODY_DIEM_DUNG) {
   return goi(`/api/quan-ly/tuyen/${tuyenId}/diem-dung/${diemDungId}`, {
     method: 'PUT',
@@ -1186,7 +1210,7 @@ test('POST /tai-xe/:id/xac-minh-gplx ép kiểu tham số PostgreSQL rõ ràng',
   assert.match(updateSql, /\$1::text = 'DAT'/);
 });
 
-test('POST /tai-xe/:id/xac-minh-gplx chặn xác minh đạt khi thiếu GPLX hợp lệ', async () => {
+test('POST /tai-xe/:id/xac-minh-gplx chấp nhận ghi nhận GPLX mẫu không có hạn dùng', async () => {
   let soLanCapNhat = 0;
   hienTai.trongGiaoDich = async (callback) => callback({
     query: async (sql) => {
@@ -1201,18 +1225,21 @@ test('POST /tai-xe/:id/xac-minh-gplx chặn xác minh đạt khi thiếu GPLX h�
           }],
         };
       }
-      if (/UPDATE tai_xe/.test(sql)) soLanCapNhat += 1;
+      if (/UPDATE tai_xe/.test(sql)) {
+        soLanCapNhat += 1;
+        return { rows: [{ id: 3, trang_thai_gplx: 'DAT' }] };
+      }
       return { rows: [] };
     },
   });
 
   const kq = await goi('/api/quan-ly/tai-xe/3/xac-minh-gplx', {
     method: 'POST',
-    body: JSON.stringify({ trangThai: 'DAT', ghiChu: 'Đã kiểm tra GPLX gốc.' }),
+    body: JSON.stringify({ trangThai: 'DAT', ghiChu: 'Đã ghi nhận giấy phép mẫu.' }),
   });
 
-  assert.equal(kq.status, 409);
-  assert.equal(soLanCapNhat, 0);
+  assert.equal(kq.status, 200);
+  assert.equal(soLanCapNhat, 1);
 });
 
 test('DELETE /tai-xe vo hieu hoa tai khoan thay vi xoa cung du lieu lich su', async () => {
@@ -1322,19 +1349,22 @@ test('PATCH mo-khoa tu choi id sai, tai khoan khong ton tai va nguoi khong co qu
   assert.equal(khongTonTai.body.maLoi, 'KHONG_TIM_THAY_TAI_KHOAN');
   assert.equal(khongCoQuyen.status, 403);
   assert.equal(khongCoQuyen.body.maLoi, 'KHONG_CO_QUYEN');
-  assert.equal(soLanGoiDb, 2);
+  assert.equal(soLanGoiDb, 1);
 });
 
-test('PATCH mo-khoa chặn tài xế chưa được duyệt ở cả hai endpoint', async () => {
+test('PATCH mo-khoa cho phép mở tài khoản khi hồ sơ dùng giấy tờ mẫu', async () => {
   const statements = [];
   hienTai.trongGiaoDich = async (callback) => callback({
-    query: async (sql) => {
+    query: async (sql, params) => {
       statements.push(sql);
-      if (/SELECT (?:nd\.vai_tro, tx\.trang_thai_ho_so|trang_thai_ho_so FROM tai_xe)/.test(sql)) {
+      if (/UPDATE nguoi_dung/.test(sql)) {
         return {
           rows: [{
+            id: Number(params[0]),
+            email: 'driver@example.com',
+            ho_ten: 'Tài xế mẫu',
             vai_tro: 'TAI_XE',
-            trang_thai_ho_so: 'DRAFT',
+            dang_hoat_dong: true,
           }],
         };
       }
@@ -1349,9 +1379,9 @@ test('PATCH mo-khoa chặn tài xế chưa được duyệt ở cả hai endpoin
     method: 'PATCH',
   });
 
-  assert.equal(byProfile.status, 409);
-  assert.equal(byAccount.status, 409);
-  assert.equal(statements.filter((sql) => /UPDATE nguoi_dung/.test(sql)).length, 0);
+  assert.equal(byProfile.status, 200);
+  assert.equal(byAccount.status, 200);
+  assert.equal(statements.filter((sql) => /UPDATE nguoi_dung/.test(sql)).length, 2);
 });
 
 test('PATCH mo-khoa theo ID ho so tai xe va bao mau, khong phu thuoc nguoi_dung_id tu client', async () => {
@@ -1674,6 +1704,53 @@ test('PATCH /bao-nghi/:id/chap-nhan không thể chấp nhận đơn đã bị t
 
 // ================= PHÂN CÔNG NHÂN SỰ ĐANG HOẠT ĐỘNG =================
 
+test('GET điều kiện phân công liệt kê trạng thái theo xe và lý do không đạt', async () => {
+  hienTai.trongGiaoDich = async (callback) => callback({
+    query: async (sql, params) => {
+      if (/SELECT tx\.id, nd\.ho_ten, nd\.dang_hoat_dong/.test(sql)) {
+        return {
+          rows: [
+            { id: 7, ho_ten: 'Tài xế đạt', dang_hoat_dong: true },
+            { id: 8, ho_ten: 'Tài xế thiếu hồ sơ', dang_hoat_dong: true },
+          ],
+        };
+      }
+      if (/AS tai_xe_dang_hoat_dong/.test(sql)) {
+        const eligible = Number(params[0]) === 7;
+        return {
+          rows: [{
+            tai_xe_dang_hoat_dong: true,
+            ho_ten: eligible ? 'Tài xế đạt' : 'Tài xế thiếu hồ sơ',
+            so_gplx: eligible ? 'GPLX-7' : null,
+            hang_gplx: eligible ? 'D2' : null,
+            han_gplx: eligible ? '2999-12-31' : null,
+            trang_thai_gplx: eligible ? 'DAT' : 'CHO_XAC_MINH',
+            han_ho_so: '2999-12-31',
+            trang_thai_ho_so: eligible ? 'ACTIVE' : 'CHO_DUYET',
+            ma_cccd: eligible ? '012345678901' : null,
+            han_cccd: eligible ? '2999-12-31' : null,
+            ngay_sinh: eligible ? '1990-01-01' : null,
+            que_quan: eligible ? 'Hà Nội' : null,
+            dia_chi_thuong_tru: eligible ? 'Hà Nội' : null,
+            nguoi_lien_he_khan_cap: eligible ? 'Người liên hệ' : null,
+            sdt_lien_he_khan_cap: eligible ? '0900000000' : null,
+            giay_to_bat_buoc_thieu: [],
+            xe_id: 3,
+            hang_gplx_yeu_cau: 'D2',
+          }],
+        };
+      }
+      throw new Error(`SQL không mong đợi: ${sql}`);
+    },
+  });
+
+  const kq = await goi('/api/quan-ly/tai-xe/dieu-kien-phan-cong?xeId=3');
+
+  assert.equal(kq.status, 200);
+  assert.deepEqual(kq.body.map((driver) => driver.du_dieu_kien), [true, false]);
+  assert.match(kq.body[1].ly_do.join(' '), /Chưa khai báo hạng giấy phép mô phỏng/);
+});
+
 test('POST /tuyen tu choi tai xe da bi vo hieu hoa truoc khi tao tuyen', async () => {
   const cacLenh = [];
   hienTai.trongGiaoDich = async (callback) => callback({
@@ -1703,16 +1780,7 @@ test('phân công tắt push vẫn lưu thông báo cho nhân viên', async () =
         return { rows: [{ tai_xe_nguoi_dung_id: 10, bao_mau_nguoi_dung_id: null }] };
       }
       if (/AS tai_xe_dang_hoat_dong/.test(sql)) {
-        return { rows: [{
-          tai_xe_dang_hoat_dong: true,
-          so_gplx: 'GPLX-TEST',
-          trang_thai_gplx: 'DAT',
-          han_gplx: '2999-12-31',
-          hang_gplx: 'D2',
-          han_ho_so: '2000-01-01',
-          xe_id: 1,
-          hang_gplx_yeu_cau: 'D2',
-        }] };
+        return { rows: [taiXeDatTheoXe({ han_ho_so: '2000-01-01' })] };
       }
       if (/FROM tai_xe tx/.test(sql)) return { rows: [{ '?column?': 1 }] };
       if (/INSERT INTO tuyen/.test(sql)) {
@@ -1786,16 +1854,7 @@ test('POST /tuyen tao mot thong bao cho tai xe va mot cho bao mau', async () => 
         return { rows: [{ tai_xe_nguoi_dung_id: 10, bao_mau_nguoi_dung_id: 20 }] };
       }
       if (/AS tai_xe_dang_hoat_dong/.test(sql)) {
-        return { rows: [{
-          tai_xe_dang_hoat_dong: true,
-          so_gplx: 'GPLX-TEST',
-          trang_thai_gplx: 'DAT',
-          han_gplx: '2999-12-31',
-          hang_gplx: 'D2',
-          han_ho_so: '2000-01-01',
-          xe_id: 1,
-          hang_gplx_yeu_cau: 'D2',
-        }] };
+        return { rows: [taiXeDatTheoXe({ han_ho_so: '2000-01-01' })] };
       }
       if (/FROM tai_xe tx/.test(sql) || /FROM bao_mau bm/.test(sql)) {
         return { rows: [{ '?column?': 1 }] };
@@ -1908,16 +1967,7 @@ test('PUT /tuyen doi phan cong bump revision va tao thong bao cho nguoi moi', as
         return { rows: [{ tai_xe_nguoi_dung_id: 30, bao_mau_nguoi_dung_id: 40 }] };
       }
       if (/AS tai_xe_dang_hoat_dong/.test(sql)) {
-        return { rows: [{
-          tai_xe_dang_hoat_dong: true,
-          so_gplx: 'GPLX-TEST',
-          trang_thai_gplx: 'DAT',
-          han_gplx: '2999-12-31',
-          hang_gplx: 'D2',
-          han_ho_so: '2000-01-01',
-          xe_id: 2,
-          hang_gplx_yeu_cau: 'D2',
-        }] };
+        return { rows: [taiXeDatTheoXe({ han_ho_so: '2000-01-01', xe_id: 2 })] };
       }
       if (/FROM tai_xe tx/.test(sql) || /FROM bao_mau bm/.test(sql)) {
         return { rows: [{ '?column?': 1 }] };

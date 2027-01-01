@@ -80,4 +80,4 @@ Helper mặc định dùng Maptiles Key đi kèm dự án, không cần `.env`; 
 - Tài khoản `PHU_HUYNH` không đăng nhập được vào Admin; phụ huynh tiếp tục dùng App Client. Luồng đăng nhập nhân viên trên Client còn được duy trì tạm thời trong giai đoạn chuyển đổi.
 - Tài khoản nhân viên tự hết phiên sau 10 phút không hoạt động. Tài xế cần cấp quyền vị trí chính xác; Android yêu cầu quyền nền/foreground service để tiếp tục gửi GPS khi app chạy nền.
 - Token được lưu bằng `flutter_secure_storage`; hồ sơ/theme không nhạy cảm vẫn dùng `SharedPreferences`.
-- Không chạy seed demo hoặc trỏ ứng dụng vào production khi chưa cấu hình HTTPS/credential đúng.
+- Không có tài khoản mẫu mặc định; cần dùng tài khoản do quản lý tạo và bảo đảm endpoint production dùng HTTPS.

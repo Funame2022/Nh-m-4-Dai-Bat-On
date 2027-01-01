@@ -5,85 +5,75 @@ const {
   kiemTraTaiXeChoXe,
 } = require('../src/staffEligibility');
 
-const NGAY = new Date('2027-01-15T00:00:00.000Z');
+const XE = { hang_gplx_yeu_cau: 'D2' };
 
 function hoSoTaiXe(overrides = {}) {
   return {
     dang_hoat_dong: true,
-    so_gplx: 'GPLX-123',
-    trang_thai_gplx: 'DAT',
-    han_gplx: '2027-12-31',
     hang_gplx: 'D2',
     ...overrides,
   };
 }
 
-test('cho phép tài xế đã xác minh với GPLX còn hạn đúng hạng xe', () => {
+test('cho phép hồ sơ mẫu không có giấy tờ đã xác minh hoặc còn hạn', () => {
   assert.deepEqual(
     danhGiaTaiXeChoXe({
-      taiXe: hoSoTaiXe(),
-      xe: { hang_gplx_yeu_cau: 'D2' },
-      now: NGAY,
+      taiXe: hoSoTaiXe({
+        so_gplx: null,
+        trang_thai_gplx: 'CHO_XAC_MINH',
+        han_gplx: null,
+        han_cccd: null,
+        trang_thai_ho_so: 'DRAFT',
+        giay_to_bat_buoc_thieu: ['GPLX_TREN', 'KHAM_SUCKHOE'],
+      }),
+      xe: XE,
     }),
     { duDieuKien: true, lyDo: [] },
   );
 });
 
-test('chặn GPLX thiếu, hết hạn, sai hạng hoặc chưa xác minh', () => {
-  const caKiemTra = [
-    [hoSoTaiXe({ trang_thai_gplx: 'CHO_XAC_MINH' }), 'D2'],
-    [hoSoTaiXe({ so_gplx: '' }), 'D2'],
-    [hoSoTaiXe({ han_gplx: '2027-01-14' }), 'D2'],
-    [hoSoTaiXe({ hang_gplx: null }), 'D2'],
-    [hoSoTaiXe(), null],
-    [hoSoTaiXe(), 'D'],
-  ];
+test('vẫn chặn tài khoản không hoạt động', () => {
+  const result = danhGiaTaiXeChoXe({
+    taiXe: hoSoTaiXe({ dang_hoat_dong: false }),
+    xe: XE,
+  });
+  assert.equal(result.duDieuKien, false);
+  assert.match(result.lyDo.join(' '), /không hoạt động/);
+});
 
-  for (const [taiXe, hangYeuCau] of caKiemTra) {
-    assert.equal(
-      danhGiaTaiXeChoXe({
-        taiXe,
-        xe: { hang_gplx_yeu_cau: hangYeuCau },
-        now: NGAY,
-      }).duDieuKien,
-      false,
-    );
+test('vẫn cần hạng mẫu khớp với hạng xe', () => {
+  for (const [taiXe, xe] of [
+    [hoSoTaiXe({ hang_gplx: null }), XE],
+    [hoSoTaiXe({ hang_gplx: 'B' }), XE],
+    [hoSoTaiXe(), { hang_gplx_yeu_cau: null }],
+  ]) {
+    assert.equal(danhGiaTaiXeChoXe({ taiXe, xe }).duDieuKien, false);
   }
 });
 
-test('chỉ cho phép chuẩn bị phân công trong thời hạn rà soát hồ sơ cũ', async () => {
-  const db = {
-    query: async () => ({
-      rows: [{
-        tai_xe_dang_hoat_dong: true,
-        so_gplx: 'GPLX-123',
-        trang_thai_gplx: 'CHO_XAC_MINH',
-        han_gplx: null,
-        hang_gplx: null,
-        han_ho_so: '2027-01-30',
-        xe_id: 7,
-        hang_gplx_yeu_cau: 'D2',
-      }],
-    }),
-  };
-
-  const trongGiaiDoan = await kiemTraTaiXeChoXe(db, 3, 7, {
-    choPhepGiaiDoanRasoat: true,
-    now: NGAY,
-  });
-  const hetGiaiDoan = await kiemTraTaiXeChoXe(db, 3, 7, {
-    choPhepGiaiDoanRasoat: true,
-    now: new Date('2027-02-01T00:00:00.000Z'),
-  });
-
-  assert.equal(trongGiaiDoan.duDieuKien, true);
-  assert.equal(trongGiaiDoan.dangTrongGiaiDoanRasoat, true);
-  assert.equal(hetGiaiDoan.duDieuKien, false);
-  assert.equal(hetGiaiDoan.dangTrongGiaiDoanRasoat, false);
+test('không tìm thấy hồ sơ thì không cho phân công hoặc bắt đầu', async () => {
+  const result = await kiemTraTaiXeChoXe(
+    { query: async () => ({ rows: [] }) },
+    5,
+    6,
+  );
+  assert.equal(result.duDieuKien, false);
+  assert.match(result.lyDo[0], /Không tìm thấy/);
 });
 
-test('không tìm thấy hồ sơ thì không cho phân công hoặc bắt đầu', async () => {
-  const ketQua = await kiemTraTaiXeChoXe({ query: async () => ({ rows: [] }) }, 5, 6);
-  assert.equal(ketQua.duDieuKien, false);
-  assert.match(ketQua.lyDo[0], /Không tìm thấy/);
+test('điều kiện phân công chỉ đọc trạng thái tài khoản và hạng mẫu', async () => {
+  const result = await kiemTraTaiXeChoXe({
+    query: async (sql) => {
+      assert.doesNotMatch(sql, /ho_so_tai_lieu|buscare_demo|trang_thai_gplx|han_gplx/);
+      return {
+        rows: [{
+          tai_xe_dang_hoat_dong: true,
+          hang_gplx: 'D2',
+          xe_id: 7,
+          hang_gplx_yeu_cau: 'D2',
+        }],
+      };
+    },
+  }, 3, 7);
+  assert.deepEqual(result, { duDieuKien: true, lyDo: [] });
 });

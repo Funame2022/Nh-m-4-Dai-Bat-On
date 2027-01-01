@@ -6,8 +6,7 @@
     "start": "node src/index.js",
     "test": "node --test",
     "driver-ocr-worker": "node src/driverOcrWorker.js",
-    "driver-document-expiry-worker": "node src/driverDocumentExpiryWorker.js",
-    "reset-demo-staff-password": "node scripts/reset-demo-staff-password.js"
+    "driver-document-expiry-worker": "node src/driverDocumentExpiryWorker.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

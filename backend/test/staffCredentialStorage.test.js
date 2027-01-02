@@ -11,6 +11,7 @@ const {
   hopLeContentType,
   xacMinhObject,
   taiLenObject,
+  taoSignedViewUrl,
 } = require('../src/staffCredentialStorage');
 
 test('storage private chỉ nhận định dạng tài liệu nhạy cảm được phép', () => {
@@ -24,6 +25,39 @@ test('storage private chỉ nhận định dạng tài liệu nhạy cảm đư�
   assert.equal(MAX_PDF_FILE_BYTES, 20 * 1024 * 1024);
   assert.equal(gioiHanFile('image/jpeg'), 10 * 1024 * 1024);
   assert.equal(gioiHanFile('application/pdf'), 20 * 1024 * 1024);
+});
+
+test('signed view URL chuyển đường dẫn tương đối sang Supabase Storage', async () => {
+  const oldUrl = process.env.SUPABASE_URL;
+  const oldKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const oldFetch = global.fetch;
+  process.env.SUPABASE_URL = 'https://storage.example.test';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-role';
+  global.fetch = async () => new Response(
+    JSON.stringify({
+      signedURL:
+        '/object/sign/staff-credentials/staff-documents/13/ANH_CHAN_DUNG/test.png?token=abc',
+    }),
+    {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    },
+  );
+  try {
+    const result = await taoSignedViewUrl(
+      'staff-documents/13/ANH_CHAN_DUNG/test.png',
+    );
+    assert.equal(
+      result.signedURL,
+      'https://storage.example.test/storage/v1/object/sign/staff-credentials/staff-documents/13/ANH_CHAN_DUNG/test.png?token=abc',
+    );
+  } finally {
+    global.fetch = oldFetch;
+    if (oldUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = oldUrl;
+    if (oldKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = oldKey;
+  }
 });
 
 test('nhận diện chữ ký file thay vì tin MIME do client khai báo', async () => {

@@ -93,11 +93,29 @@ async function taiLenObject(objectKey, bytes, contentType) {
 }
 
 async function taoSignedViewUrl(objectKey, expiresIn = 900) {
-  return storageRequest(
+  const { baseUrl } = cauHinhStorage();
+  const response = await storageRequest(
     'POST',
     `/storage/v1/object/sign/${BUCKET}/${objectKey}`,
     { expiresIn },
   );
+  const rawSignedUrl = response.signedURL || response.signedUrl;
+  if (typeof rawSignedUrl !== 'string' || rawSignedUrl.trim() === '') {
+    return response;
+  }
+  const value = rawSignedUrl.trim();
+  if (/^https?:\/\//i.test(value)) {
+    response.signedURL = value;
+    return response;
+  }
+  const path = value.startsWith('/') ? value : `/${value}`;
+  const absolutePath = path.startsWith('/storage/v1/')
+    ? path
+    : path.startsWith('/object/sign/')
+      ? `/storage/v1${path}`
+      : `/storage/v1${path}`;
+  response.signedURL = `${baseUrl}${absolutePath}`;
+  return response;
 }
 
 async function xoaObject(objectKey) {

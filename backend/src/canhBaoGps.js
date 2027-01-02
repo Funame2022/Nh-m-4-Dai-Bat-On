@@ -57,7 +57,7 @@ async function phatCanhBaoTre({
   const [diemDung, hocSinh] = await Promise.all([
     db.query(`
       SELECT id, thu_tu, ten, vi_do, kinh_do,
-        CASE WHEN $2 IN ('TRA', 'TRA_CHIEU')
+        CASE WHEN $2::text IN ('TRA', 'TRA_CHIEU')
           THEN COALESCE(gio_du_kien_tra_chieu, gio_du_kien)
           ELSE COALESCE(gio_du_kien_don_sang, gio_du_kien)
         END AS gio_du_kien

@@ -38,8 +38,8 @@ test('GPS mới phát cảnh báo trễ tới đúng học sinh và mang ETA và
   const lenh = [];
   const thongBao = [];
   const db = {
-    query: async (sql) => {
-      lenh.push(sql);
+    query: async (sql, params) => {
+      lenh.push({ sql, params });
       if (/SELECT cd\.id, cd\.chieu/.test(sql)) {
         return { rows: [{ id: 31, chieu: 'DON_SANG', ngay: '2026-12-19' }] };
       }
@@ -77,6 +77,9 @@ test('GPS mới phát cảnh báo trễ tới đúng học sinh và mang ETA và
 
   assert.equal(count, 1);
   assert.equal(lenh.length, 3);
+  const queryDiemDung = lenh.find(({ sql }) => /FROM diem_dung/.test(sql));
+  assert.match(queryDiemDung.sql, /CASE WHEN \$2::text IN/);
+  assert.deepEqual(queryDiemDung.params, [31, 'DON_SANG']);
   assert.equal(thongBao[0].loai, 'TRIP_DELAYED');
   assert.equal(thongBao[0].hocSinhId, 7);
   assert.deepEqual(thongBao[0].chiTiet, {

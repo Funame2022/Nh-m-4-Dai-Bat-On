@@ -514,7 +514,7 @@ router.put('/:id/ho-so-truong', async (req, res) => {
       await client.query(`
         INSERT INTO tai_xe_ho_so_audit
           (tai_xe_id, su_kien, chi_tiet, nguoi_thuc_hien_id)
-        VALUES ($1, 'SUA_TRUONG', jsonb_build_object('truong', $2), $3)
+        VALUES ($1, 'SUA_TRUONG', jsonb_build_object('truong', $2::text[]), $3)
       `, [req.params.id, Object.keys(fields), req.nguoiDung.id]);
       return { trangThaiHoSo: 'DRAFT', canDuyetHaiCap: true };
     });
@@ -649,7 +649,7 @@ router.post('/:id/ho-so-tai-lieu/:taiLieuId/truong-manual', async (req, res) => 
         INSERT INTO tai_xe_ho_so_audit
           (tai_xe_id, su_kien, chi_tiet, nguoi_thuc_hien_id)
         VALUES ($1, 'SUA_TRUONG', jsonb_build_object(
-          'taiLieuId', $2, 'truong', $3
+          'taiLieuId', $2::bigint, 'truong', $3::text[]
         ), $4)
       `, [req.params.id, req.params.taiLieuId, updates.map((item) => item.field), req.nguoiDung.id]);
       return { trangThaiHoSo: 'DRAFT', canDuyetHaiCap: true };
@@ -696,7 +696,7 @@ router.post('/:id/gui-duyet-ho-so', async (req, res) => {
         INSERT INTO tai_xe_ho_so_audit
           (tai_xe_id, su_kien, chi_tiet, nguoi_thuc_hien_id)
         VALUES ($1, 'GUI_DUYET', jsonb_build_object(
-          'phienBan', $2, 'canDuyetHaiCap', $3
+          'phienBan', $2::integer, 'canDuyetHaiCap', $3::boolean
         ), $4)
       `, [
         req.params.id,
@@ -825,7 +825,7 @@ router.post('/:id/duyet-ho-so', async (req, res) => {
         await client.query(`
           INSERT INTO tai_xe_ho_so_audit
             (tai_xe_id, su_kien, chi_tiet, nguoi_thuc_hien_id)
-          VALUES ($1, 'TRA_BO_SUNG', jsonb_build_object('capDuyet', $2), $3)
+          VALUES ($1, 'TRA_BO_SUNG', jsonb_build_object('capDuyet', $2::integer), $3)
         `, [req.params.id, stage, req.nguoiDung.id]);
         return { trangThaiHoSo: 'DRAFT', capDuyet: stage };
       }
@@ -853,7 +853,7 @@ router.post('/:id/duyet-ho-so', async (req, res) => {
       await client.query(`
         INSERT INTO tai_xe_ho_so_audit
           (tai_xe_id, su_kien, chi_tiet, nguoi_thuc_hien_id)
-        VALUES ($1, 'KICH_HOAT', jsonb_build_object('capDuyet', $2), $3)
+        VALUES ($1, 'KICH_HOAT', jsonb_build_object('capDuyet', $2::integer), $3)
       `, [req.params.id, stage, req.nguoiDung.id]);
       return { trangThaiHoSo: 'ACTIVE', capDuyet: stage };
     });
@@ -1188,7 +1188,7 @@ router.post('/:id/ho-so-tai-lieu', async (req, res) => {
         INSERT INTO tai_xe_ho_so_audit
           (tai_xe_id, su_kien, chi_tiet, nguoi_thuc_hien_id)
         VALUES ($1, 'SUA_TRUONG', jsonb_build_object(
-          'loaiTaiLieu', $2, 'phienBan', $3
+          'loaiTaiLieu', $2::text, 'phienBan', $3::integer
         ), $4)
       `, [req.params.id, loaiTaiLieu, phienBan.rows[0].phien_ban, req.nguoiDung.id]);
       const safeRow = { ...taiLieu.rows[0] };
@@ -1466,7 +1466,7 @@ router.post('/:id/ocr-jobs/:jobId/xac-nhan', async (req, res) => {
       await client.query(`
         INSERT INTO tai_xe_ho_so_audit
           (tai_xe_id, su_kien, chi_tiet, nguoi_thuc_hien_id)
-        VALUES ($1, 'OCR_XAC_NHAN', jsonb_build_object('truong', $2), $3)
+        VALUES ($1, 'OCR_XAC_NHAN', jsonb_build_object('truong', $2::text[]), $3)
       `, [req.params.id, fields, req.nguoiDung.id]);
       return {
         trangThaiHoSo: 'DRAFT',
@@ -1635,7 +1635,7 @@ router.post('/:id/ho-so-tai-lieu/:taiLieuId/:hanhDong', async (req, res) => {
         INSERT INTO tai_xe_ho_so_audit
           (tai_xe_id, su_kien, chi_tiet, nguoi_thuc_hien_id)
         VALUES ($1, 'SUA_TRUONG', jsonb_build_object(
-          'loaiTaiLieu', $2, 'trangThai', $3
+          'loaiTaiLieu', $2::text, 'trangThai', $3::text
         ), $4)
       `, [
         req.params.id,
